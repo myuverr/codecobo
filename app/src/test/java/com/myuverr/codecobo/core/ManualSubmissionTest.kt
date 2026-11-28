@@ -14,7 +14,7 @@ class ManualSubmissionTest {
     private fun submit(
         intent: SubmissionIntent,
         pause: ApplyEngine.Pause = ApplyEngine.Pause {},
-    ) = ManualSubmission(pause).execute(device, aac48Request, intent, gate, token)
+    ) = ManualSubmission(pause).execute(device, aac48Request, intent) { gate.isCurrent(token) }
 
     @Test
     fun saveVerifiesActualOutputWithoutWritingBluetooth() {
@@ -22,8 +22,8 @@ class ManualSubmissionTest {
 
         val result = submit(SubmissionIntent.SAVE)
 
-        assertEquals(ApplyEngine.Status.VERIFIED, result.status())
-        assertEquals(aac48State, result.actual())
+        assertEquals(ApplyEngine.Status.VERIFIED, result.status)
+        assertEquals(aac48State, result.actual)
         assertTrue(device.writes.isEmpty())
     }
 
@@ -31,7 +31,7 @@ class ManualSubmissionTest {
     fun saveDoesNotApplyWhenActualOutputHasChanged() {
         val result = submit(SubmissionIntent.SAVE)
 
-        assertEquals(ApplyEngine.Status.DIFFERENT, result.status())
+        assertEquals(ApplyEngine.Status.DIFFERENT, result.status)
         assertTrue(device.writes.isEmpty())
     }
 
@@ -42,8 +42,8 @@ class ManualSubmissionTest {
             if (++waits == 2) device.actual = aac48State
         }
 
-        assertEquals(ApplyEngine.Status.VERIFIED, result.status())
-        assertEquals(aac48State, result.actual())
+        assertEquals(ApplyEngine.Status.VERIFIED, result.status)
+        assertEquals(aac48State, result.actual)
         assertEquals(listOf(aac48Request), device.writes)
     }
 
@@ -51,8 +51,8 @@ class ManualSubmissionTest {
     fun mismatchedReadbackDoesNotClaimSuccessOrRewrite() {
         val result = submit(SubmissionIntent.APPLY)
 
-        assertEquals(ApplyEngine.Status.DIFFERENT, result.status())
-        assertEquals(aac44State, result.actual())
+        assertEquals(ApplyEngine.Status.DIFFERENT, result.status)
+        assertEquals(aac44State, result.actual)
         assertEquals(listOf(aac48Request), device.writes)
     }
 
@@ -62,7 +62,7 @@ class ManualSubmissionTest {
 
         val result = submit(SubmissionIntent.APPLY)
 
-        assertEquals(ApplyEngine.Status.UNVERIFIED, result.status())
+        assertEquals(ApplyEngine.Status.UNVERIFIED, result.status)
         assertEquals(listOf(aac48Request), device.writes)
     }
 
@@ -70,7 +70,7 @@ class ManualSubmissionTest {
     fun expiredOperationDoesNotWrite() {
         gate.invalidate()
 
-        assertEquals(ApplyEngine.Status.CANCELLED, submit(SubmissionIntent.APPLY).status())
+        assertEquals(ApplyEngine.Status.CANCELLED, submit(SubmissionIntent.APPLY).status)
         assertTrue(device.writes.isEmpty())
     }
 
@@ -78,7 +78,7 @@ class ManualSubmissionTest {
     fun invalidationDuringReadbackStopsTheOperation() {
         val result = submit(SubmissionIntent.APPLY) { gate.invalidate() }
 
-        assertEquals(ApplyEngine.Status.CANCELLED, result.status())
+        assertEquals(ApplyEngine.Status.CANCELLED, result.status)
         assertEquals(listOf(aac48Request), device.writes)
     }
 }

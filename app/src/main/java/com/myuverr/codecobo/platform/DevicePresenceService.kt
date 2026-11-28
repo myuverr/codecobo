@@ -19,20 +19,20 @@ class DevicePresenceService : CompanionDeviceService() {
         lease = BluetoothRuntime.acquire(this) {
             val current = lease
             if (!closed && current != null) {
-                val generation = current.repository().connectionGeneration()
+                val generation = current.repository().connectionGeneration
                 if (generation != lastGeneration) {
                     lastGeneration = generation
                     val store = ProfileStore(this)
                     store.execute {
                         val wanted = StatusNotifications.enabled(this) || store.active()
-                        if (wanted && !closed && current.repository().connectionGeneration() == generation)
+                        if (wanted && !closed && current.repository().connectionGeneration == generation)
                             DeviceConnectionChecks.request(this, null, false, true, "companion_connection_change", null)
                     }
                 }
             }
         }
         val current = requireNotNull(lease)
-        lastGeneration = current.repository().connectionGeneration()
+        lastGeneration = current.repository().connectionGeneration
         current.repository().bind()
         ServiceDiagnostics.record(this, "companion_presence", "connection.presence_handler_created")
     }

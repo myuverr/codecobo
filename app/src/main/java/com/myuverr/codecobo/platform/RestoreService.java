@@ -161,7 +161,7 @@ public final class RestoreService extends Service {
                     Trace owner = activeTrace == null ? lastTrace : activeTrace;
                     owner.log(this, "bluetooth.changed",
                         "generation="
-                            + (bluetooth == null ? "unavailable" : bluetooth.connectionGeneration()));
+                            + (bluetooth == null ? "unavailable" : bluetooth.getConnectionGeneration()));
                 });
                 bluetooth = bluetoothLease.repository();
                 trace.log(this, "bluetooth.bind_requested", "");
@@ -240,17 +240,17 @@ public final class RestoreService extends Service {
                 trace.log(this, "restore.scan_cancelled", "reason=closed_or_profiles_inactive");
                 return;
             }
-            restore(device.address(), profiles.connection(device.address(), true), trace);
+            restore(device.getAddress(), profiles.connection(device.getAddress(), true), trace);
         }
     }
     private void restore(String address, long session, Trace trace) {
         DeviceProfile profile = profiles.get(address);
-        if (profile == null || !profile.enabled() || profiles.paused() || closed) {
+        if (profile == null || !profile.getEnabled() || profiles.paused() || closed) {
             trace.log(this, "restore.device_skipped",
                 "device=" + address + " reason=profile_inactive_or_handler_closed");
             return;
         }
-        long revision = profile.revision();
+        long revision = profile.getRevision();
         String attempt = "device=" + address + " session=" + session + " revision=" + revision;
         trace.log(this, "restore.claim_started", attempt + " " + profiles.describeSession(address));
         if (!profiles.claim(address, session, revision)) {
@@ -268,7 +268,7 @@ public final class RestoreService extends Service {
             return;
         }
         activeLease = lease;
-        long generation = bluetooth.connectionGeneration();
+        long generation = bluetooth.getConnectionGeneration();
         var mode = getSharedPreferences("mode", MODE_PRIVATE);
         boolean requestedMode = mode.getBoolean("shizuku", false);
         trace.log(this, "restore.check", attempt + " generation=" + generation + " shizuku=" + requestedMode);
@@ -281,9 +281,9 @@ public final class RestoreService extends Service {
                 reason = "reason=write_lease_invalid";
             else if (!profiles.current(address, session, revision))
                 reason = "reason=session_or_profile_invalid";
-            else if (bluetooth.connectionGeneration() != generation)
+            else if (bluetooth.getConnectionGeneration() != generation)
                 reason = "reason=connection_generation_changed previous=" + generation + " -> "
-                    + bluetooth.connectionGeneration();
+                    + bluetooth.getConnectionGeneration();
             else if (mode.getBoolean("shizuku", false) != requestedMode)
                 reason = "reason=mode_changed";
             if (reason == null)
@@ -321,9 +321,9 @@ public final class RestoreService extends Service {
                     try {
                         var s = bluetooth.read(address);
                         trace.log(RestoreService.this, "restore.snapshot_read_finished",
-                            "actual=" + s.actual() + " capabilities="
-                                + s.capabilities().size());
-                        return new RestoreEngine.Ready(s.actual(), s.capabilities());
+                            "actual=" + s.getActual() + " capabilities="
+                                + s.getCapabilities().size());
+                        return new RestoreEngine.Ready(s.getActual(), s.getCapabilities());
                     } catch (Exception | LinkageError e) {
                         trace.failure(RestoreService.this, "restore.snapshot_read_failed", e);
                         throw e;
@@ -352,15 +352,15 @@ public final class RestoreService extends Service {
                     }
                 }
             };
-            var result = new RestoreEngine(() -> Thread.sleep(500)).restore(profile.request(), host, current);
+            var result = new RestoreEngine(() -> Thread.sleep(500)).restore(profile.getRequest(), host, current);
             trace.log(this, "restore.finished",
-                attempt + " status=" + result.status() + " actual=" + result.actual());
+                attempt + " status=" + result.getStatus() + " actual=" + result.getActual());
             if (current.getAsBoolean()) {
                 bluetooth.automaticRestoreFinished(address, generation);
                 profiles.recordResult(address, session, revision,
-                    result.status() + " · " + result.detail() + "\nTarget: " + profile.request()
+                    result.getStatus() + " · " + result.getDetail() + "\nTarget: " + profile.getRequest()
                         + "\nVerified actual: "
-                        + (result.actual() == null ? "Unavailable" : result.actual()));
+                        + (result.getActual() == null ? "Unavailable" : result.getActual()));
                 profiles.backgroundError("");
             }
         } finally {

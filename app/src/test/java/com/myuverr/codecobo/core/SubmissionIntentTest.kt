@@ -30,11 +30,11 @@ class SubmissionIntentTest {
 
     @Test
     fun unspecifiedSavedFieldsAreOnlyUpdatedForAnActualParameterChange() {
-        val saved = CodecRequest(1, 2)
+        val saved = CodecRequest(CodecId.Legacy(1), 2)
         assertEquals(NONE, SubmissionIntent.choose(aac48Request, aac48State, saved, true, false))
         assertEquals(
             APPLY_AND_SAVE,
-            SubmissionIntent.choose(aac48Request, CodecState(1, 2, 2, 2, 0), saved, true, false),
+            SubmissionIntent.choose(aac48Request, CodecState(CodecId.Legacy(1), 2, 2, 2), saved, true, false),
         )
     }
 

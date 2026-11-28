@@ -6,9 +6,11 @@ import android.content.Context
 import androidx.lifecycle.LiveData
 import androidx.lifecycle.MutableLiveData
 import androidx.room.*
+import com.myuverr.codecobo.core.CodecId
 import com.myuverr.codecobo.core.CodecRequest
 import com.myuverr.codecobo.core.CodecRules
 import com.myuverr.codecobo.core.DeviceProfile
+import com.myuverr.codecobo.core.LdacQuality
 import java.util.concurrent.Callable
 import java.util.concurrent.ExecutionException
 import java.util.concurrent.ArrayBlockingQueue
@@ -20,13 +22,29 @@ import java.util.concurrent.RejectedExecutionException
 internal data class StoredProfile(
     @PrimaryKey val address: String,
     val name: String, val codecName: String,
-    val codec: Int, val rate: Int, val bits: Int, val channel: Int, val quality: Long,
+    val extended: Boolean, val codecId: Long,
+    val rate: Int, val bits: Int, val channel: Int, val quality: Long?,
     val enabled: Boolean, val revision: Long,
 ) {
     fun profile(): DeviceProfile? {
-        val request = CodecRequest(codec, rate, bits, channel, quality)
+        val id = if (extended) CodecId.Extended(codecId) else {
+            val type = codecId.toInt()
+            if (type.toLong() != codecId) return null
+            CodecId.Legacy(type)
+        }
+        val tuning = quality?.let { LdacQuality.decode(it) ?: return null }
+        val request = CodecRequest(id, rate, bits, channel, tuning)
         if (ProfileStore.address(address) != address || revision <= 0 || !CodecRules.sane(request)) return null
         return DeviceProfile(address, name, codecName, request, enabled, revision)
+    }
+
+    companion object {
+        fun from(address: String, name: String, codecName: String, target: CodecRequest,
+            enabled: Boolean, revision: Long): StoredProfile = StoredProfile(
+            address, name, codecName, target.id is CodecId.Extended, target.id.rawValue,
+            target.sampleRate, target.bitsPerSample, target.channelMode, target.ldacQuality?.code,
+            enabled, revision,
+        )
     }
 }
 
@@ -68,7 +86,7 @@ internal interface ProfileDao {
 
 @Database(
     entities = [StoredProfile::class, StoredSession::class, StoredResult::class, RestoreState::class],
-    version = 1,
+    version = 2,
 )
 internal abstract class ProfileDatabase : RoomDatabase() {
     abstract fun profiles(): ProfileDao
@@ -76,7 +94,7 @@ internal abstract class ProfileDatabase : RoomDatabase() {
 
 /** Immutable committed facts; the observable holder belongs to ProfilePersistence. */
 data class ProfileFacts(val profiles: List<DeviceProfile>, val paused: Boolean) {
-    fun profile(address: String?): DeviceProfile? = profiles.firstOrNull { it.address() == address }
+    fun profile(address: String?): DeviceProfile? = profiles.firstOrNull { it.address == address }
 }
 
 internal class ProfilePersistence private constructor(private val context: Context) {
@@ -85,7 +103,9 @@ internal class ProfilePersistence private constructor(private val context: Conte
 
     private fun database(): ProfileDatabase {
         database?.let { return it }
-        val opened = Room.databaseBuilder(context, ProfileDatabase::class.java, "profiles.db").build()
+        val opened = Room.databaseBuilder<ProfileDatabase>(context, "profiles.db")
+            .fallbackToDestructiveMigrationFrom(true, 1)
+            .build()
         try {
             opened.runInTransaction {
                 val dao = opened.profiles()

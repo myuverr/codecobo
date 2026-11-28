@@ -4,7 +4,8 @@ package com.myuverr.codecobo.platform
 
 import android.content.Context
 import androidx.lifecycle.LiveData
-import com.myuverr.codecobo.core.*
+import com.myuverr.codecobo.core.CodecRequest
+import com.myuverr.codecobo.core.DeviceProfile
 import java.text.DateFormat
 import java.util.Date
 import java.util.Locale
@@ -28,26 +29,20 @@ class ProfileStore(context: Context) {
         !checkNotNull(dao.state()).paused && dao.profiles().any { it.enabled && it.profile() != null }
     }
 
-    fun saveVerified(
-        value: String?,
-        name: String?,
-        codecName: String?,
-        target: CodecRequest?,
-        actual: CodecState?,
+    internal fun commitVerified(
+        value: String,
+        name: String,
+        codecName: String,
+        target: CodecRequest,
         enableRestore: Boolean,
         eligible: BooleanSupplier,
     ): Boolean {
         val address = address(value) ?: return false
-        if (target == null || !CodecRules.sane(target) || !CodecRules.matches(target, actual)) return false
         return persistence.access(changed = true) { dao ->
             if (!eligible.asBoolean) return@access false
             val state = checkNotNull(dao.state())
             val revision = Math.addExact(state.revision, 1)
-            dao.put(StoredProfile(
-                address, name ?: address, codecName ?: "System codec #" + target.type(),
-                target.type(), target.sampleRate(), target.bitsPerSample(), target.channelMode(), target.ldacQuality(),
-                enableRestore, revision,
-            ))
+            dao.put(StoredProfile.from(address, name, codecName, target, enableRestore, revision))
             dao.put(state.copy(revision = revision))
             if (!eligible.asBoolean) throw CancellationException("Profile request expired")
             true
