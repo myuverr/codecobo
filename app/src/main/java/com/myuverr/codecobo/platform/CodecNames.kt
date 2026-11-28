@@ -3,36 +3,54 @@
 package com.myuverr.codecobo.platform
 
 import android.bluetooth.BluetoothCodecConfig
-import android.bluetooth.BluetoothCodecType
-import android.content.Context
+import android.content.res.Resources
 import android.os.Build
 import com.myuverr.codecobo.R
+import com.myuverr.codecobo.core.CodecId
+import com.myuverr.codecobo.core.DeviceProfile
+import org.lsposed.hiddenapibypass.HiddenApiBypass
 
 internal object CodecNames {
-    // Savitech uses the same vendor codec ID (0x4C33) for LHDC V3 and V4.
-    private const val LHDC_V3_V4_ID = 0x4C33_053A_FFL
+    fun actual(resources: Resources, snapshot: BluetoothRepository.Snapshot): String =
+        label(resources, snapshot.actual.id, snapshot.actualConfig)
 
-    @JvmStatic
-    @Suppress("DEPRECATION") // Older Android versions and some stacks expose only the native type.
-    fun name(context: Context, config: BluetoothCodecConfig): String {
-        if (Build.VERSION.SDK_INT >= 35) {
-            config.extendedCodecType?.let { return extendedName(it.codecId, it.codecName) }
+    fun saved(resources: Resources, profile: DeviceProfile): String =
+        label(resources, profile.request.id, profile.codecName)
+
+    fun candidates(resources: Resources, snapshot: BluetoothRepository.Snapshot): Map<CodecId, String> {
+        val names = snapshot.capabilities.map { it.id }.distinctBy { it.key }.associateWith {
+            label(resources, it, snapshot.candidateConfigs[it.key])
         }
-        return when (val type = config.codecType) {
-            BluetoothCodecConfig.SOURCE_CODEC_TYPE_SBC -> "SBC"
-            BluetoothCodecConfig.SOURCE_CODEC_TYPE_AAC -> "AAC"
-            BluetoothCodecConfig.SOURCE_CODEC_TYPE_APTX -> "aptX"
-            BluetoothCodecConfig.SOURCE_CODEC_TYPE_APTX_HD -> "aptX HD"
-            BluetoothCodecConfig.SOURCE_CODEC_TYPE_LDAC -> "LDAC"
-            BluetoothCodecConfig.SOURCE_CODEC_TYPE_LC3 -> "LC3"
-            BluetoothCodecConfig.SOURCE_CODEC_TYPE_OPUS -> "Opus"
-            else -> context.getString(R.string.notification_codec_unknown, type)
-        }
+        val counts = names.values.groupingBy { it }.eachCount()
+        return names.mapValues { (id, name) -> if (counts.getValue(name) > 1) "$name #${id.rawValue}" else name }
     }
 
-    fun extendedName(codecId: Long, platformName: String): String = when (codecId) {
-        LHDC_V3_V4_ID -> "LHDC V3/V4"
-        BluetoothCodecType.CODEC_ID_LHDCV5 -> "LHDC V5"
-        else -> platformName
+    private fun label(resources: Resources, id: CodecId?, config: BluetoothCodecConfig?): String =
+        label(resources, id, if (config == null || id == null) null else systemName(config, id))
+
+    private fun label(resources: Resources, id: CodecId?, name: String?): String =
+        usableName(name) ?: if (id == null) resources.getString(R.string.notice_unknown)
+        else resources.getString(R.string.notification_codec_unknown, id.rawValue)
+
+    internal fun usableName(name: String?): String? = name?.trim()?.takeUnless {
+        it.isEmpty() || it.equals("Unknown", ignoreCase = true) ||
+            it.equals("INVALID CODEC", ignoreCase = true) || it.startsWith("UNKNOWN CODEC(", ignoreCase = true)
+    }
+
+    private fun systemName(config: BluetoothCodecConfig, id: CodecId): String? = try {
+        when (id) {
+            is CodecId.Legacy -> HiddenApiBypass.invoke(
+                BluetoothCodecConfig::class.java, null, "getCodecName", id.type,
+            ) as? String
+            is CodecId.Extended -> if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.VANILLA_ICE_CREAM) {
+                config.extendedCodecType?.codecName
+            } else null
+        }
+    } catch (_: ReflectiveOperationException) {
+        null
+    } catch (_: RuntimeException) {
+        null
+    } catch (_: LinkageError) {
+        null
     }
 }

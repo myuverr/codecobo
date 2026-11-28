@@ -2,7 +2,9 @@
 
 package com.myuverr.codecobo.ui.home
 
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalResources
+import com.myuverr.codecobo.platform.CodecNames
 import com.myuverr.codecobo.presentation.AudioText
 
 import androidx.compose.foundation.background
@@ -36,13 +38,17 @@ private const val CodecNameReserve = 7
 
 @Composable
 internal fun ActualOutputCard(state: HomeState) {
-    val audio = AudioText(LocalResources.current)
-    val snapshot = state.connection?.snapshot()
+    val resources = LocalResources.current
+    val audio = AudioText(resources)
+    val snapshot = state.snapshot
+    val name = remember(snapshot, resources, LocalConfiguration.current) {
+        snapshot?.let { CodecNames.actual(resources, it) }.orEmpty()
+    }
     val colors = LocalWorkbenchColors.current
     val type = LocalAppTypeScale.current
     val preferredTextWidth = with(LocalDensity.current) { type.codec.toDp() * CodecNameReserve }
     val actualDescription = if (snapshot != null) {
-        stringResource(R.string.home_actual_description, snapshot.codecName(), audio.rate(snapshot.actual().sampleRate())) + audio.suffix(snapshot.actual())
+        stringResource(R.string.home_actual_description, name, audio.rate(snapshot.actual.sampleRate)) + audio.suffix(snapshot.actual)
     } else stringResource(R.string.home_actual_unreadable_description)
     Column(
         Modifier.fillMaxWidth()
@@ -63,7 +69,7 @@ internal fun ActualOutputCard(state: HomeState) {
                     if (snapshot == null) {
                         Text(stringResource(R.string.home_actual_unreadable), color = colors.onTint, fontSize = 21.adaptiveSp, lineHeight = 29.adaptiveSp, fontWeight = FontWeight.SemiBold)
                     } else {
-                        val codec = codecLabel(snapshot.codecName())
+                        val codec = codecLabel(name)
                         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             Text(
                                 codec.family,
@@ -75,14 +81,14 @@ internal fun ActualOutputCard(state: HomeState) {
                             }
                         }
                         Spacer(Modifier.height(7.dp))
-                        val rate = snapshot.actual().sampleRate()
+                        val rate = snapshot.actual.sampleRate
                         CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
                             Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                                 Text(audio.rateValue(rate), Modifier.alignByBaseline(), color = colors.onTint, fontSize = 20.adaptiveSp, lineHeight = 25.adaptiveSp)
-                                if (AudioParameters.single(rate, 63)) Text(stringResource(R.string.audio_rate_unit), Modifier.alignByBaseline(), color = colors.onTint, fontSize = 11.adaptiveSp)
+                                if (AudioParameters.isRate(rate)) Text(stringResource(R.string.audio_rate_unit), Modifier.alignByBaseline(), color = colors.onTint, fontSize = 11.adaptiveSp)
                             }
                         }
-                        val details = audio.details(snapshot.actual())
+                        val details = audio.details(snapshot.actual)
                         if (details.isNotEmpty()) {
                             Spacer(Modifier.height(6.dp))
                             Text(details, Modifier.testTag("actual-details"), color = colors.onTint,

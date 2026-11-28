@@ -16,6 +16,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.unit.dp
 import com.myuverr.codecobo.R
+import com.myuverr.codecobo.platform.CodecNames
 import com.myuverr.codecobo.presentation.AudioText
 import com.myuverr.codecobo.ui.components.*
 import com.myuverr.codecobo.ui.home.HeadphoneIllustration
@@ -41,7 +42,7 @@ internal fun DeviceDetailsScreen(
         ?: detail.key.associationId?.let { stringResource(R.string.notice_unnamed_association, it) }
         ?: stringResource(R.string.notification_unnamed_device)
     val profile = detail.saved
-    val busy = state.connection?.busy() == true
+    val busy = state.connection?.busy == true
     val paused = state.data.restorePaused
     PageLayout(name, onBack = onBack) {
         state.data.readError?.let {
@@ -75,11 +76,11 @@ internal fun DeviceDetailsScreen(
                     color = colors.onSurfaceVariant)
                 if (profile == null) Text(stringResource(R.string.library_no_saved), style = MaterialTheme.typography.bodyMedium)
                 else FlowRow(horizontalArrangement = Arrangement.spacedBy(LibraryTightGap)) {
-                    Text(profile.codecName(), Modifier.alignByBaseline(), style = MaterialTheme.typography.headlineSmall)
-                    Text(audio.rate(profile.request().sampleRate()), Modifier.alignByBaseline(),
+                    Text(CodecNames.saved(LocalResources.current, profile), Modifier.alignByBaseline(), style = MaterialTheme.typography.headlineSmall)
+                    Text(audio.rate(profile.request.sampleRate), Modifier.alignByBaseline(),
                         style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant)
                 }
-                val savedDetails = profile?.request()?.let { audio.details(it) }.orEmpty()
+                val savedDetails = profile?.request?.let { audio.details(it) }.orEmpty()
                 if (savedDetails.isNotEmpty()) Text(savedDetails, style = MaterialTheme.typography.bodySmall,
                     color = colors.onSurfaceVariant)
             }
@@ -97,7 +98,7 @@ internal fun DeviceDetailsScreen(
                         style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
                     val actual = detail.actual
                     if (actual == null) PageNote(stringResource(R.string.library_actual_unknown))
-                    else Text(audio.codecLine(actual.codecName(), actual.actual()),
+                    else Text(audio.codecLine(CodecNames.actual(LocalResources.current, actual), actual.actual),
                         style = MaterialTheme.typography.titleMedium)
                 }
             }
@@ -106,7 +107,7 @@ internal fun DeviceDetailsScreen(
         Surface(shape = LibraryCardShape,
             color = if (paused) colors.surfaceContainerHighest else colors.surfaceContainerLow) {
             LibraryRestoreControl(profile, paused, busy,
-                { enabled -> profile?.let { onRestore(it.address(), enabled) } },
+                { enabled -> profile?.let { onRestore(it.address, enabled) } },
                 Modifier.testTag("detail-restore"))
         }
         Spacer(Modifier.height(LibraryBlockGap))

@@ -61,11 +61,11 @@ internal fun LibraryRestoreControl(
     explainPause: Boolean = true,
 ) {
     val colors = MaterialTheme.colorScheme
-    val checked = profile?.enabled() == true
+    val checked = profile?.enabled == true
     val namesPause = paused && explainPause
     val mutedHeading = paused && !explainPause
     val label = if (profile == null) stringResource(R.string.home_restore_description)
-        else stringResource(R.string.library_restore_label, profile.name())
+        else stringResource(R.string.library_restore_label, profile.name)
     val pausedDescription = if (paused) stringResource(R.string.library_restore_paused_description,
         stringResource(if (checked) R.string.library_restore_paused_on_hint else R.string.library_restore_paused_off_hint)) else null
     // No explicit minimum height: the switch already provides the touch target.

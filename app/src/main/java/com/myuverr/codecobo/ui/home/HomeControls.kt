@@ -3,6 +3,7 @@
 package com.myuverr.codecobo.ui.home
 
 import androidx.compose.ui.platform.LocalResources
+import com.myuverr.codecobo.platform.CodecNames
 import com.myuverr.codecobo.presentation.AudioText
 
 import androidx.compose.foundation.background
@@ -53,7 +54,7 @@ internal fun DeviceSelector(state: HomeState, onClick: () -> Unit) {
             Icon(painterResource(R.drawable.ic_home_expand), stringResource(R.string.home_select_connected), Modifier.size(16.dp), tint = colors.onSurfaceVariant)
         },
         content = {
-            Text(selected?.name() ?: stringResource(R.string.home_select_device))
+            Text(selected?.name ?: stringResource(R.string.home_select_device))
         },
     )
 }
@@ -66,9 +67,9 @@ internal fun RestorePreference(state: HomeState, onRestoreChanged: (Boolean) -> 
     // Compare the draft, not new readings, against the saved configuration.
     val pending = state.restorePending
     val caption = if (saved != null)
-        stringResource(R.string.home_saved_caption, saved.codecName(), audio.rate(saved.request().sampleRate())) + audio.suffix(saved.request())
+        stringResource(R.string.home_saved_caption, CodecNames.saved(LocalResources.current, saved), audio.rate(saved.request.sampleRate)) + audio.suffix(saved.request)
     else stringResource(R.string.home_restore_no_saved)
-    val storedStatus = stringResource(if (saved?.enabled() == true)
+    val storedStatus = stringResource(if (saved?.enabled == true)
         R.string.home_restore_stored_on else R.string.home_restore_stored_off)
     val status = if (state.restorePending) stringResource(
         if (state.restoreEnabled) R.string.home_restore_pending else R.string.home_restore_pending_off) else storedStatus

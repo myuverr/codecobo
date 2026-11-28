@@ -33,16 +33,16 @@ internal data class LibraryState(
         copy(data = metadata.copy(restorePaused = latestPaused ?: metadata.restorePaused))
 
     fun detail(key: DeviceKey): DeviceDetail? {
-        val saved = data.profiles.find { sameAddress(it.address(), key.address) }
+        val saved = data.profiles.find { sameAddress(it.address, key.address) }
         val association = data.associations.find {
             if (key.associationId != null) it.id == key.associationId else sameAddress(it.address, key.address)
         }
-        val device = connection?.devices()?.find { sameAddress(it.address(), key.address) }
+        val device = connection?.devices?.find { sameAddress(it.address, key.address) }
         if (saved == null && association == null && device == null) return null
         return DeviceDetail(
-            key, saved?.name() ?: device?.name() ?: association?.name?.takeIf { it.isNotBlank() },
+            key, saved?.name ?: device?.name ?: association?.name?.takeIf { it.isNotBlank() },
             saved, device != null,
-            connection?.snapshot()?.takeIf { device != null && sameAddress(connection.selectedAddress(), key.address) },
+            connection?.snapshot?.takeIf { device != null && sameAddress(connection.selectedAddress, key.address) },
         )
     }
 }

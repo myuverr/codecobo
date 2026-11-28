@@ -28,6 +28,7 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import com.myuverr.codecobo.R
 import com.myuverr.codecobo.core.DeviceProfile
+import com.myuverr.codecobo.platform.CodecNames
 import com.myuverr.codecobo.presentation.AudioText
 import com.myuverr.codecobo.ui.components.*
 import com.myuverr.codecobo.ui.theme.LocalWorkbenchColors
@@ -42,10 +43,10 @@ internal fun LibraryScreen(
     val resources = LocalResources.current
     val colors = MaterialTheme.colorScheme
     val data = state.data
-    val busy = state.connection?.busy() == true
+    val busy = state.connection?.busy == true
     val paused = data.restorePaused
     val summaryColor = if (paused) LocalWorkbenchColors.current.tint else colors.surfaceContainerLow
-    val enabledCount = data.profiles.count { it.enabled() }
+    val enabledCount = data.profiles.count { it.enabled }
     PageLayout(stringResource(R.string.home_nav_headphones)) {
         if (data.loading) LinearProgressIndicator(Modifier.fillMaxWidth())
         else if (data.readError == null) {
@@ -97,13 +98,13 @@ internal fun LibraryScreen(
             }
         }
         Column(verticalArrangement = Arrangement.spacedBy(LibraryBlockGap)) {
-            for (profile in data.profiles) key(profile.address()) {
+            for (profile in data.profiles) key(profile.address) {
                 SavedProfileCard(
                     profile = profile,
-                    connected = state.connection?.devices()?.any { sameAddress(it.address(), profile.address()) } == true,
+                    connected = state.connection?.devices?.any { sameAddress(it.address, profile.address) } == true,
                     busy = busy, paused = paused,
-                    onOpen = { onOpen(DeviceKey(profile.address())) },
-                    onRestore = { onRestore(profile.address(), it) },
+                    onOpen = { onOpen(DeviceKey(profile.address)) },
+                    onRestore = { onRestore(profile.address, it) },
                 )
             }
         }
@@ -124,13 +125,13 @@ private fun SavedProfileCard(
     val upperColor = if (connected) LocalWorkbenchColors.current.tint else colors.surfaceContainerLow
     val cardColor = if (paused) colors.surfaceContainerHighest else colors.surfaceContainer
     Card(
-        Modifier.fillMaxWidth().testTag("profile-card-" + profile.address()), shape = LibraryCardShape,
+        Modifier.fillMaxWidth().testTag("profile-card-" + profile.address), shape = LibraryCardShape,
         colors = CardDefaults.cardColors(containerColor = cardColor),
     ) {
         // The restore switch is not a descendant of the navigation target.
         ListItem(
             onClick = onOpen,
-            modifier = Modifier.fillMaxWidth().testTag("profile-" + profile.address()).semantics { role = Role.Button },
+            modifier = Modifier.fillMaxWidth().testTag("profile-" + profile.address).semantics { role = Role.Button },
             shapes = libraryConfigurationShapes(),
             colors = ListItemDefaults.colors(containerColor = upperColor),
             contentPadding = PaddingValues(LibraryInset),
@@ -147,7 +148,7 @@ private fun SavedProfileCard(
                         }
                     }
                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        Text(profile.name(), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                        Text(profile.name, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
                         FlowRow(horizontalArrangement = Arrangement.spacedBy(LibraryTightGap),
                             verticalArrangement = Arrangement.spacedBy(2.dp)) {
                             Row(verticalAlignment = Alignment.CenterVertically,
@@ -159,7 +160,7 @@ private fun SavedProfileCard(
                                     color = if (connected) colors.primary else colors.onSurfaceVariant,
                                 )
                             }
-                            Text(profile.address(),
+                            Text(profile.address,
                                 style = MaterialTheme.typography.bodySmall.copy(textDirection = TextDirection.Ltr),
                                 color = colors.onSurfaceVariant)
                         }
@@ -171,12 +172,12 @@ private fun SavedProfileCard(
                 Spacer(Modifier.height(LibraryBlockGap))
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(LibraryTightGap),
                     verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text(profile.codecName(), Modifier.alignByBaseline(), style = MaterialTheme.typography.headlineMedium,
+                    Text(CodecNames.saved(LocalResources.current, profile), Modifier.alignByBaseline(), style = MaterialTheme.typography.headlineMedium,
                         fontWeight = FontWeight.SemiBold, color = colors.primary)
-                    Text(audio.rate(profile.request().sampleRate()), Modifier.alignByBaseline(),
+                    Text(audio.rate(profile.request.sampleRate), Modifier.alignByBaseline(),
                         style = MaterialTheme.typography.bodyMedium.copy(textDirection = TextDirection.Ltr), color = colors.onSurfaceVariant)
                 }
-                val details = audio.details(profile.request())
+                val details = audio.details(profile.request)
                 if (details.isNotEmpty()) {
                     Spacer(Modifier.height(4.dp))
                     Text(details, style = MaterialTheme.typography.bodySmall.copy(textDirection = TextDirection.Ltr), color = colors.onSurfaceVariant)
@@ -184,6 +185,6 @@ private fun SavedProfileCard(
             }
         }
         LibraryRestoreControl(profile, paused, busy, onRestore,
-            Modifier.testTag("library-restore-" + profile.address()), explainPause = false)
+            Modifier.testTag("library-restore-" + profile.address), explainPause = false)
     }
 }
