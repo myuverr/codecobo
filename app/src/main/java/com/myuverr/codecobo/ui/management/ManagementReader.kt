@@ -51,12 +51,12 @@ class ManagementReader(context: Context) {
             append("\n[Associations]\n").append(associationObservation).append(" count=").append(associationCount)
             append("\n[Saved configurations]\n")
             for (profile in profiles) {
-                append("device=").append(RestoreTrace.safe(profile.address()))
-                append(" restore_enabled=").append(profile.enabled())
-                append(" revision=").append(profile.revision())
-                append(" target=").append(profile.request())
-                append(' ').append(store.describeSession(profile.address()))
-                append(" result=").append(if (store.result(profile.address()) != null) "available" else "none")
+                append("device=").append(RestoreTrace.safe(profile.address))
+                append(" restore_enabled=").append(profile.enabled)
+                append(" revision=").append(profile.revision)
+                append(" target=").append(profile.request)
+                append(' ').append(store.describeSession(profile.address))
+                append(" result=").append(if (store.result(profile.address) != null) "available" else "none")
                 append('\n')
             }
             append("Device names and localized result/error text are not exported; stored originals are retained.\n")

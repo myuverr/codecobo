@@ -207,10 +207,10 @@ public final class DeviceConnectionChecks {
             }
             if (request.restore() && store.active()) {
                 for (var device : devices) {
-                    var profile = store.get(device.getAddress());
-                    if (profile == null || !profile.getEnabled())
+                    // Presence can retry a recorded A2DP connection, but observing an online device isn't a new connection.
+                    long session = store.pendingRestoreSession(device.getAddress());
+                    if (session == 0)
                         continue;
-                    long session = store.connection(device.getAddress(), true);
                     if (valid && !request.done().expired
                         && observedGeneration == lease.repository().getConnectionGeneration())
                         // Keep the receipt through dispatch, not merely through I/O queue admission.

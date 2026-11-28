@@ -34,8 +34,8 @@ internal class LibraryPanel(private val context: Context, private val actions: A
     private var localError by mutableStateOf<String?>(null)
 
     fun render(state: ScreenState, restorePaused: Boolean) {
-        if (awaitingResult && !state.busy()) {
-            localError = when (state.operationFailure()) {
+        if (awaitingResult && !state.busy) {
+            localError = when (state.operationFailure) {
                 ScreenState.OperationFailure.PROFILE_CHANGED -> context.getString(R.string.library_changed)
                 ScreenState.OperationFailure.PROFILE -> context.getString(R.string.notice_profile_operation_failed)
                 ScreenState.OperationFailure.RESTORE -> context.getString(R.string.notice_profile_restore_failed)
@@ -97,7 +97,7 @@ internal class LibraryPanel(private val context: Context, private val actions: A
         deleting?.let { requested ->
             DeleteSheet(state, requested, onDismiss = { deleting = null }) {
                 deleting = null
-                command { actions.remove(requested.address(), requested.revision()) }
+                command { actions.remove(requested.address, requested.revision) }
             }
         }
     }
@@ -123,8 +123,8 @@ internal class LibraryPanel(private val context: Context, private val actions: A
         onDismiss: () -> Unit,
         onConfirm: () -> Unit,
     ) {
-        val current = state.data.profiles.find { it.address() == requested.address() }
-        val unchanged = current?.revision() == requested.revision()
+        val current = state.data.profiles.find { it.address == requested.address }
+        val unchanged = current?.revision == requested.revision
         val sheetState = rememberBottomSheetState(initialValue = SheetValue.Hidden)
         val scope = rememberCoroutineScope()
         val colors = MaterialTheme.colorScheme
@@ -134,7 +134,7 @@ internal class LibraryPanel(private val context: Context, private val actions: A
                 PageNote(stringResource(if (unchanged) R.string.profile_delete_explanation else R.string.library_changed))
                 Button(
                     onConfirm, Modifier.fillMaxWidth().testTag("confirm-delete"),
-                    enabled = unchanged && state.connection?.busy() != true,
+                    enabled = unchanged && state.connection?.busy != true,
                     colors = ButtonDefaults.buttonColors(
                         containerColor = colors.error,
                         contentColor = colors.onError,
@@ -152,7 +152,7 @@ internal class LibraryPanel(private val context: Context, private val actions: A
     }
 
     private inline fun command(action: () -> Unit) {
-        if (connection?.busy() == true) return
+        if (connection?.busy == true) return
         awaitingResult = true
         localError = null
         action()

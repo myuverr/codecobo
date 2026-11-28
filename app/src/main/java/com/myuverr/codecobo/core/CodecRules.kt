@@ -33,10 +33,18 @@ object CodecRules {
         required.matchesAudio(request.id, request.sampleRate, request.bitsPerSample, request.channelMode) &&
             (required.ldacQuality == null || required.ldacQuality == request.ldacQuality)
 
-    fun needsSave(target: CodecRequest, actual: CodecState, saved: CodecRequest?): Boolean =
-        saved == null || !savedMatches(target, saved) ||
-            (saved.bitsPerSample == 0 && target.bitsPerSample != 0 && target.bitsPerSample != actual.bitsPerSample) ||
-            (saved.channelMode == 0 && target.channelMode != 0 && target.channelMode != actual.channelMode)
+    fun needsSave(target: CodecRequest, actual: CodecState, saved: CodecRequest): Boolean {
+        val captured = confirmedRequest(target, actual)
+        // An implicit LDAC policy after applying audio cannot be predicted from the current output.
+        if (captured == null && target.ldacQuality == null && LdacQuality.supports(target.id)) return true
+        return !sameSavedTarget(captured ?: target, saved)
+    }
+
+    fun sameSavedTarget(first: CodecRequest, second: CodecRequest): Boolean = when {
+        first.id == second.id -> first == second
+        first.id.key == second.id.key -> first.copy(id = second.id) == second
+        else -> false
+    }
 
     private fun CodecRequest.matchesAudio(id: CodecId?, rate: Int, bits: Int, channel: Int): Boolean =
         this.id.key == id?.key && sampleRate == rate &&

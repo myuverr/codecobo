@@ -51,8 +51,12 @@ internal data class StoredProfile(
 @Entity(tableName = "sessions")
 internal data class StoredSession(
     @PrimaryKey val address: String,
-    val connected: Boolean, val generation: Long, val attempted: Long,
-)
+    val connected: Boolean, val generation: Long, val attempted: Long = 0,
+) {
+    fun pending(revision: Long): Boolean = connected && attempted != revision
+
+    fun handled(revision: Long): StoredSession = copy(attempted = revision)
+}
 
 @Entity(tableName = "restore_results")
 internal data class StoredResult(@PrimaryKey val address: String, val text: String)

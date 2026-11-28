@@ -18,7 +18,7 @@ import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.activity.viewModels
+import androidx.lifecycle.ViewModelProvider
 import androidx.core.content.edit
 import androidx.core.net.toUri
 import androidx.lifecycle.LiveData
@@ -41,7 +41,8 @@ import java.util.concurrent.atomic.AtomicInteger
 
 internal class MainActivity : ComponentActivity(), LibraryPanel.Actions, SettingsPanel.Actions {
     private val uiTraceId = RestoreTrace.id()
-    private val home by viewModels<HomeViewModel>()
+    // Use a new handle, not just a new field key: AndroidX eagerly reads entries in the old handle.
+    private val home by lazy { ViewModelProvider(this)["codecobo.home.v2", HomeViewModel::class] }
     private lateinit var library: LibraryPanel
     private lateinit var settings: SettingsPanel
     private lateinit var controller: CodecController
@@ -110,7 +111,7 @@ internal class MainActivity : ComponentActivity(), LibraryPanel.Actions, Setting
         if (facts != null) library.render(state, facts.paused)
         settings.render(state)
         if (::notificationControl.isInitialized) settings.renderNotification(notificationControl.state())
-        val accessMode = state.accessMode()
+        val accessMode = state.accessMode
         if (accessMode == ScreenState.AccessMode.AUTHORIZATION_FAILED && accessMode != lastAccessMode) {
             Toast.makeText(this, R.string.notice_access_denied_fallback, Toast.LENGTH_LONG).show()
         }
@@ -119,8 +120,9 @@ internal class MainActivity : ComponentActivity(), LibraryPanel.Actions, Setting
 
     private fun submit(submission: HomeSubmission) = when (submission) {
         HomeSubmission.Prepare -> controller.prepareEdit(::openAssociation, ::submissionCompleted)
+        is HomeSubmission.DisableRestore -> enabled(submission.address, false)
         is HomeSubmission.Submit -> controller.submit(submission.request, submission.intent,
-            submission.enableRestore, ::openAssociation, ::submissionCompleted)
+            ::openAssociation, ::submissionCompleted)
     }
 
     private fun submissionCompleted(text: String) {
@@ -133,9 +135,8 @@ internal class MainActivity : ComponentActivity(), LibraryPanel.Actions, Setting
     override fun mode(enabled: Boolean) = controller.setShizukuMode(enabled)
     override fun notification(enabled: Boolean) = notificationControl.setEnabled(enabled)
 
-    override fun enabled(address: String, enabled: Boolean) = controller.setAutoRestore(address, enabled) {
-        submissionCompleted(getString(controller.state().messageId()))
-    }
+    override fun enabled(address: String, enabled: Boolean) =
+        controller.setAutoRestore(address, enabled, ::openAssociation, ::submissionCompleted)
 
     override fun paused(paused: Boolean) = controller.pauseRestore(paused)
 
@@ -266,7 +267,7 @@ internal class MainActivity : ComponentActivity(), LibraryPanel.Actions, Setting
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
         notificationControl.save(outState)
-        outState.putString("selectedDevice", controller.state().selectedAddress())
+        outState.putString("selectedDevice", controller.state().selectedAddress)
     }
 
     override fun onDestroy() {

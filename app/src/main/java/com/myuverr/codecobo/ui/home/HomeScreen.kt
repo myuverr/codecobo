@@ -13,6 +13,8 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -26,6 +28,8 @@ import androidx.window.core.layout.WindowSizeClass.Companion.HEIGHT_DP_MEDIUM_LO
 import androidx.window.core.layout.WindowSizeClass.Companion.WIDTH_DP_EXPANDED_LOWER_BOUND
 import com.myuverr.codecobo.ui.theme.adaptiveSp
 import com.myuverr.codecobo.R
+import com.myuverr.codecobo.core.CodecId
+import com.myuverr.codecobo.platform.CodecNames
 import com.myuverr.codecobo.ui.theme.LocalWorkbenchColors
 import com.myuverr.codecobo.ui.theme.LocalAppTypeScale
 import com.myuverr.codecobo.ui.theme.LocalPageSurface
@@ -51,6 +55,11 @@ internal fun HomeScreen(
     modifier: Modifier = Modifier,
 ) {
     val showEditor = state.canShowEditor
+    val resources = LocalResources.current
+    val snapshot = state.snapshot.takeIf { showEditor }
+    val names = remember(snapshot, resources, LocalConfiguration.current) {
+        snapshot?.let { CodecNames.candidates(resources, it, state.codecIds) }.orEmpty()
+    }
     val type = LocalAppTypeScale.current
     val navigationClearance = LocalFloatingNavigationClearance.current
     var choosingDevice by rememberSaveable { mutableStateOf(false) }
@@ -68,7 +77,7 @@ internal fun HomeScreen(
                     )
                     when {
                         showEditor && wide -> WideHomeEditor(
-                            state, Modifier.weight(1f), { choosingDevice = true }, actions,
+                            state, Modifier.weight(1f), { choosingDevice = true }, actions, names,
                         )
                         showEditor -> Box(Modifier.weight(1f).fillMaxWidth()) {
                             FloatingScrollContent(navigationClearance) {
@@ -79,9 +88,9 @@ internal fun HomeScreen(
                                     DeviceSelector(state) { choosingDevice = true }
                                     Spacer(Modifier.height(11.dp))
                                     if (state.selectedDevice != null) ActualOutputCard(state)
-                                    PendingTarget(state)
+                                    PendingTarget(state, names)
                                     if (state.capabilities.isNotEmpty()) Spacer(Modifier.height(3.dp))
-                                    ParameterPane(state, actions)
+                                    ParameterPane(state, actions, names)
                                 }
                             }
                         }
@@ -102,10 +111,10 @@ internal fun HomeScreen(
  * Keying by device restarts the selection animation instead of carrying it across a device switch.
  */
 @Composable
-internal fun ParameterPane(state: HomeState, actions: HomeActions) {
+internal fun ParameterPane(state: HomeState, actions: HomeActions, names: Map<CodecId, String>) {
     if (state.capabilities.isEmpty()) ReadPreparation(actions.onOpenSettings)
     else key(state.selectedAddress, state.editor.deviceAddress) {
-        TargetConfiguration(state, actions)
+        TargetConfiguration(state, actions, names)
     }
     Spacer(Modifier.height(12.dp))
     if (state.selectedDevice != null) RestorePreference(state, actions.onRestoreChanged)
@@ -117,7 +126,7 @@ private fun OfflineHome(state: HomeState, modifier: Modifier, onOpenBluetooth: (
     val connection = state.connection
     val type = LocalAppTypeScale.current
     val clearance = LocalFloatingNavigationClearance.current
-    val permitted = connection?.bluetoothPermission() == true
+    val permitted = connection?.bluetoothPermission == true
     // Still starting up, or nothing can be read without nearby-device access.
     val loading = connection == null || (state.busy && permitted)
     if (permitted && !state.busy) {

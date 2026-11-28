@@ -5,6 +5,7 @@ package com.myuverr.codecobo.platform
 import android.content.Context
 import androidx.lifecycle.LiveData
 import com.myuverr.codecobo.core.CodecRequest
+import com.myuverr.codecobo.core.CodecRules
 import com.myuverr.codecobo.core.DeviceProfile
 import java.text.DateFormat
 import java.util.Date
@@ -34,34 +35,48 @@ class ProfileStore(context: Context) {
         name: String,
         codecName: String,
         target: CodecRequest,
-        enableRestore: Boolean,
         eligible: BooleanSupplier,
     ): Boolean {
         val address = address(value) ?: return false
         return persistence.access(changed = true) { dao ->
             if (!eligible.asBoolean) return@access false
-            val state = checkNotNull(dao.state())
-            val revision = Math.addExact(state.revision, 1)
-            dao.put(StoredProfile.from(address, name, codecName, target, enableRestore, revision))
-            dao.put(state.copy(revision = revision))
+            val previous = dao.profile(address)?.profile()
+            val revision = if (previous?.enabled == true && CodecRules.sameSavedTarget(previous.request, target)) {
+                previous.revision
+            } else {
+                val state = checkNotNull(dao.state())
+                val nextRevision = Math.addExact(state.revision, 1)
+                dao.put(StoredProfile.from(address, name, codecName, target, enabled = true, revision = nextRevision))
+                dao.put(state.copy(revision = nextRevision))
+                nextRevision
+            }
+            dao.markConnectionHandled(address, revision)
             if (!eligible.asBoolean) throw CancellationException("Profile request expired")
             true
         }
     }
 
-    fun setEnabled(value: String?, enabled: Boolean): Boolean {
+    internal fun setEnabled(value: String, enabled: Boolean, eligible: BooleanSupplier): Boolean {
         val address = address(value) ?: return false
         return persistence.access(changed = true) { dao ->
+            if (!eligible.asBoolean) return@access false
             val previous = dao.profile(address) ?: return@access false
             if (previous.profile() == null) return@access false
             if (previous.enabled != enabled) {
                 val state = checkNotNull(dao.state())
                 val revision = Math.addExact(state.revision, 1)
                 dao.put(previous.copy(enabled = enabled, revision = revision))
+                if (enabled) dao.markConnectionHandled(address, revision)
                 dao.put(state.copy(revision = revision))
             }
+            if (!eligible.asBoolean) throw CancellationException("Profile request expired")
             true
         }
+    }
+
+    // Saving or enabling a profile is not a new connection. It settles that revision on this connection.
+    private fun ProfileDao.markConnectionHandled(address: String, revision: Long) {
+        session(address)?.takeIf { it.pending(revision) }?.let { put(it.handled(revision)) }
     }
 
     fun remove(value: String?, revision: Long): Boolean {
@@ -77,10 +92,7 @@ class ProfileStore(context: Context) {
     fun setPaused(value: Boolean) {
         persistence.access(changed = true) { dao ->
             val state = checkNotNull(dao.state())
-            if (state.paused != value) {
-                dao.deleteSessions()
-                dao.put(state.copy(paused = value))
-            }
+            if (state.paused != value) dao.put(state.copy(paused = value))
         }
     }
 
@@ -92,18 +104,27 @@ class ProfileStore(context: Context) {
                 return@access previous.generation
             val state = checkNotNull(dao.state())
             val generation = Math.addExact(state.generation, 1)
-            dao.put(StoredSession(address, connected, generation, 0))
+            dao.put(StoredSession(address, connected, generation))
             dao.put(state.copy(generation = generation))
             generation
         }
     }
 
-    fun generation(value: String?): Long {
+    private fun ProfileDao.pendingSession(profile: StoredProfile): Long {
+        if (!profile.enabled || profile.profile() == null) return 0
+        return session(profile.address)?.takeIf { it.pending(profile.revision) }?.generation ?: 0
+    }
+
+    fun pendingRestoreSession(value: String?): Long {
         val address = address(value) ?: return 0
         return persistence.access { dao ->
-            val session = dao.session(address)
-            if (session?.connected == true) session.generation else 0
+            if (checkNotNull(dao.state()).paused) return@access 0
+            dao.profile(address)?.let { dao.pendingSession(it) } ?: 0
         }
+    }
+
+    fun hasPendingRestore(): Boolean = persistence.access { dao ->
+        !checkNotNull(dao.state()).paused && dao.profiles().any { dao.pendingSession(it) != 0L }
     }
 
     fun resetConnections() { persistence.access { it.deleteSessions() } }
@@ -125,8 +146,8 @@ class ProfileStore(context: Context) {
         return persistence.access { dao ->
             if (!current(dao, address, generation, revision)) return@access false
             val session = checkNotNull(dao.session(address))
-            if (session.attempted == revision) return@access false
-            dao.put(session.copy(attempted = revision))
+            if (!session.pending(revision)) return@access false
+            dao.put(session.handled(revision))
             true
         }
     }

@@ -58,8 +58,8 @@ public final class RestoreService extends Service {
                     trace.log(context, "restore.skipped", "reason=request_expired");
                     return;
                 }
-                if (!store.active()) {
-                    trace.log(context, "restore.skipped", "reason=paused_or_no_enabled_profiles");
+                if (address == null && !store.hasPendingRestore()) {
+                    trace.log(context, "restore.skipped", "reason=no_pending_session");
                     return;
                 }
                 if (!BackgroundStatus.bluetoothReady(context)) {
@@ -71,9 +71,9 @@ public final class RestoreService extends Service {
                                     .putExtra("trace.id", id)
                                     .putExtra("trace.source", source);
                 if (address != null) {
-                    long session = store.generation(address);
-                    if (expectedSession >= 0 && session != expectedSession) {
-                        trace.log(context, "restore.skipped", "reason=session_changed");
+                    long session = store.pendingRestoreSession(address);
+                    if (session == 0 || (expectedSession >= 0 && session != expectedSession)) {
+                        trace.log(context, "restore.skipped", "reason=no_pending_session_or_session_changed");
                         return;
                     }
                     intent.putExtra("address", address).putExtra("session", session);
@@ -240,7 +240,9 @@ public final class RestoreService extends Service {
                 trace.log(this, "restore.scan_cancelled", "reason=closed_or_profiles_inactive");
                 return;
             }
-            restore(device.getAddress(), profiles.connection(device.getAddress(), true), trace);
+            long session = profiles.pendingRestoreSession(device.getAddress());
+            if (session != 0)
+                restore(device.getAddress(), session, trace);
         }
     }
     private void restore(String address, long session, Trace trace) {
@@ -356,7 +358,7 @@ public final class RestoreService extends Service {
             trace.log(this, "restore.finished",
                 attempt + " status=" + result.getStatus() + " actual=" + result.getActual());
             if (current.getAsBoolean()) {
-                bluetooth.automaticRestoreFinished(address, generation);
+                bluetooth.refreshAfterRestore(generation);
                 profiles.recordResult(address, session, revision,
                     result.getStatus() + " · " + result.getDetail() + "\nTarget: " + profile.getRequest()
                         + "\nVerified actual: "

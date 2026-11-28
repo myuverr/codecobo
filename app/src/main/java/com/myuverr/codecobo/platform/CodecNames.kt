@@ -15,22 +15,24 @@ internal object CodecNames {
         label(resources, snapshot.actual.id, snapshot.actualConfig)
 
     fun saved(resources: Resources, profile: DeviceProfile): String =
-        label(resources, profile.request.id, profile.codecName)
+        usableName(profile.codecName) ?: fallback(resources, profile.request.id)
 
-    fun candidates(resources: Resources, snapshot: BluetoothRepository.Snapshot): Map<CodecId, String> {
-        val names = snapshot.capabilities.map { it.id }.distinctBy { it.key }.associateWith {
+    fun candidates(resources: Resources, snapshot: BluetoothRepository.Snapshot, ids: List<CodecId>): Map<CodecId, String> {
+        val names = ids.associateWith {
             label(resources, it, snapshot.candidateConfigs[it.key])
         }
         val counts = names.values.groupingBy { it }.eachCount()
         return names.mapValues { (id, name) -> if (counts.getValue(name) > 1) "$name #${id.rawValue}" else name }
     }
 
-    private fun label(resources: Resources, id: CodecId?, config: BluetoothCodecConfig?): String =
-        label(resources, id, if (config == null || id == null) null else systemName(config, id))
+    private fun label(resources: Resources, id: CodecId?, config: BluetoothCodecConfig?): String {
+        val system = if (id != null && config != null) systemName(config, id) else null
+        return usableName(system) ?: fallback(resources, id)
+    }
 
-    private fun label(resources: Resources, id: CodecId?, name: String?): String =
-        usableName(name) ?: if (id == null) resources.getString(R.string.notice_unknown)
-        else resources.getString(R.string.notification_codec_unknown, id.rawValue)
+    fun fallback(resources: Resources, id: CodecId?): String = if (id == null) {
+        resources.getString(R.string.notice_unknown)
+    } else resources.getString(R.string.notification_codec_unknown, id.rawValue)
 
     internal fun usableName(name: String?): String? = name?.trim()?.takeUnless {
         it.isEmpty() || it.equals("Unknown", ignoreCase = true) ||

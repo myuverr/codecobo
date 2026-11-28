@@ -60,12 +60,12 @@ class RestoreReceiver : BroadcastReceiver() {
                 RestoreTrace.event(context, id, "a2dp_broadcast", "connection.a2dp_event", "device=$address state=$state")
                 val session = store.connection(address, state == BluetoothProfile.STATE_CONNECTED)
                 RestoreTrace.event(context, id, "a2dp_broadcast", "connection.session_recorded", "session=$session")
-                val profile = store.get(address)
                 if (receipt.expired) return false
-                if (state == BluetoothProfile.STATE_CONNECTED && profile?.enabled == true)
+                if (state == BluetoothProfile.STATE_CONNECTED && session != 0L &&
+                    store.pendingRestoreSession(address) == session)
                     RestoreService.requestCheck(context, address, "a2dp_broadcast", id, session) { !receipt.expired }
                 else RestoreTrace.event(context, id, "a2dp_broadcast", "restore.not_requested",
-                    "reason=not_connected_or_profile_disabled")
+                    "reason=no_pending_connection_restore")
                 if (StatusNotifications.enabled(context) &&
                     (state == BluetoothProfile.STATE_CONNECTED || state == BluetoothProfile.STATE_DISCONNECTED)) {
                     DeviceConnectionChecks.requestWithReceipt(context, address, state == BluetoothProfile.STATE_CONNECTED,

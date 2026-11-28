@@ -46,7 +46,7 @@ internal fun AccessScreen(
                 ),
             ),
         )
-        if (state.connection?.accessMode() == ScreenState.AccessMode.AUTHORIZATION_FAILED) {
+        if (state.connection?.accessMode == ScreenState.AccessMode.AUTHORIZATION_FAILED) {
             PageNote(stringResource(R.string.notice_access_request_failed), Modifier.padding(top = 9.dp))
         }
     }
@@ -56,7 +56,7 @@ internal fun AccessScreen(
 private fun nearbyStatus(state: SettingsState): String = stringResource(
     when {
         state.connection == null -> R.string.settings_not_read
-        state.connection.bluetoothPermission() -> R.string.settings_allowed
+        state.connection.bluetoothPermission -> R.string.settings_allowed
         else -> R.string.settings_not_allowed
     },
 )

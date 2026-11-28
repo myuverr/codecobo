@@ -49,7 +49,6 @@ class BluetoothRepository(context: Context, private val changed: Runnable) : Aut
     private val main = Handler(Looper.getMainLooper())
     private val broadcasts = ConcurrentHashMap<String, Cached>()
     private val readFloor = ConcurrentHashMap<String, Long>()
-    private val automaticRestores = mutableMapOf<String, Long>()
     private val connectionStates = ConcurrentHashMap<String, ConnectionHint>()
     private val connections = AtomicLong()
     private val activity = AtomicLong()
@@ -107,16 +106,8 @@ class BluetoothRepository(context: Context, private val changed: Runnable) : Aut
             (hint.state == BluetoothProfile.STATE_DISCONNECTED || hint.state == BluetoothProfile.STATE_DISCONNECTING)
     }
 
-    fun automaticRestoreGeneration(address: String?): Long? = synchronized(automaticRestores) {
-        if (closed) null else automaticRestores[address]
-    }
-
-    /** Ends connection initialization; this does not imply restore success. */
-    fun automaticRestoreFinished(address: String, generation: Long) {
-        synchronized(automaticRestores) {
-            if (closed || generation != connectionGeneration || automaticRestores.putIfAbsent(address, generation) != null) return
-        }
-        notifyChanged()
+    fun refreshAfterRestore(generation: Long) {
+        if (generation == connectionGeneration) notifyChanged()
     }
 
     private fun invalidateConnection(address: String?) {
@@ -124,11 +115,7 @@ class BluetoothRepository(context: Context, private val changed: Runnable) : Aut
             broadcasts.clear()
             readFloor.clear()
         }
-        // Invalidation and completion publication must not cross each other.
-        synchronized(automaticRestores) {
-            connections.incrementAndGet()
-            if (address == null) automaticRestores.clear() else automaticRestores.remove(address)
-        }
+        connections.incrementAndGet()
         if (address != null) readFloor.remove(address)
     }
 
@@ -261,7 +248,6 @@ class BluetoothRepository(context: Context, private val changed: Runnable) : Aut
         app.unregisterReceiver(receiver)
         broadcasts.clear()
         readFloor.clear()
-        synchronized(automaticRestores) { automaticRestores.clear() }
         connectionStates.clear()
         val service = proxy
         proxy = null

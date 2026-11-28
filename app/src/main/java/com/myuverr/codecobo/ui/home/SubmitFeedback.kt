@@ -60,7 +60,7 @@ internal fun SubmitFeedback(state: HomeState) {
     }
     // A receipt is inked once, and only while its face is on screen: editing the draft away and back
     // cancels the reveal midway, so that receipt shows up finished rather than half drawn.
-    val receipt = state.currentSubmission?.takeIf { it.status() != SubmissionFeedback.Status.RUNNING }
+    val receipt = state.currentSubmission?.takeIf { it.status != SubmissionFeedback.Status.RUNNING }
     val shown = state.showCompletedPackage
     val walk = remember { Animatable(1f) }
     var inked by remember { mutableStateOf(receipt) }
