@@ -90,6 +90,8 @@ internal fun AppNavigation(
     val homeActions = remember(home, backStack, onSelectDevice, onOpenBluetooth) {
         HomeActions(
             onDeviceSelected = { address -> if (home.selectDevice(address)) onSelectDevice(address) },
+            onCodecSelected = home::selectCodec,
+            onQualitySelected = home::selectQuality,
             onParameterSelected = home::selectParameter,
             onOpenBluetooth = onOpenBluetooth,
             onOpenSettings = {

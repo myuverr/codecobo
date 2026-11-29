@@ -4,38 +4,47 @@ package com.myuverr.codecobo.ui.home
 
 import android.content.res.Resources
 import com.myuverr.codecobo.R
+import com.myuverr.codecobo.core.CodecId
+import com.myuverr.codecobo.core.LdacQuality
+import com.myuverr.codecobo.core.SubmissionIntent.ProfileUpdate
+import com.myuverr.codecobo.platform.CodecNames
 import com.myuverr.codecobo.presentation.AudioText
 
-internal fun homePendingSummary(state: HomeState, resources: Resources): String? {
-    val audio = AudioText(resources)
-    val parts = mutableListOf<String>()
-    val request = state.request
-    val actual = state.actual
-    val saved = state.saved?.request()
+internal fun homePendingSummary(state: HomeState, resources: Resources, names: Map<CodecId, String>): String? {
     val intent = state.submission
-    if (request != null && (intent.applies() || intent.saves())) {
-        fun changed(target: Long, current: Long?, stored: Long?): Boolean =
-            intent.applies() && current != target ||
-                intent.saves() && stored != null && stored != target
-        if (changed(request.type().toLong(), actual?.type()?.toLong(), saved?.type()?.toLong()))
-            parts += resources.getString(R.string.notice_pending_codec, state.capabilities.find { it.type() == request.type() }?.name() ?: resources.getString(R.string.notice_unknown))
-        if (changed(request.sampleRate().toLong(), actual?.sampleRate()?.toLong(), saved?.sampleRate()?.toLong()))
-            parts += resources.getString(R.string.notice_pending_rate, audio.rate(request.sampleRate()))
-        // Unspecified fields do not own a parameter change.
-        fun extended(target: Long, current: Long?, stored: Long?): Boolean =
-            target != 0L && (intent.applies() && current != target ||
-                intent.saves() && stored != null && stored != 0L && stored != target)
-        if (extended(request.bitsPerSample().toLong(), actual?.bitsPerSample()?.toLong(), saved?.bitsPerSample()?.toLong()))
-            parts += resources.getString(R.string.notice_pending_bits, audio.bitsLabel(request.bitsPerSample()))
-        if (extended(request.channelMode().toLong(), actual?.channelMode()?.toLong(), saved?.channelMode()?.toLong()))
-            parts += resources.getString(R.string.notice_pending_channel, audio.channelLabel(request.channelMode()))
-        if (extended(request.ldacQuality(), actual?.ldacQuality(), saved?.ldacQuality()))
-            parts += resources.getString(R.string.notice_pending_quality, audio.policyLabel(request.ldacQuality()))
-        if (parts.isEmpty() && intent.saves() && !state.restorePending) parts += resources.getString(R.string.notice_pending_save_current)
+    val parts = buildList {
+        if (intent?.applies == true) {
+            val request = checkNotNull(state.request)
+            val actual = checkNotNull(state.actual)
+            val audio = AudioText(resources)
+            if (request.id.key != actual.id?.key) {
+                val name = names[request.id] ?: CodecNames.fallback(resources, request.id)
+                add(resources.getString(R.string.notice_pending_codec, name))
+            }
+            if (request.sampleRate != actual.sampleRate)
+                add(resources.getString(R.string.notice_pending_rate, audio.rate(request.sampleRate)))
+            if (request.bitsPerSample != 0 && request.bitsPerSample != actual.bitsPerSample)
+                add(resources.getString(R.string.notice_pending_bits, audio.bitsLabel(request.bitsPerSample)))
+            if (request.channelMode != 0 && request.channelMode != actual.channelMode)
+                add(resources.getString(R.string.notice_pending_channel, audio.channelLabel(request.channelMode)))
+            request.ldacQuality?.takeIf { it != LdacQuality.observe(actual) }?.let {
+                add(resources.getString(R.string.notice_pending_quality, audio.policyLabel(it)))
+            }
+        }
+        when (intent?.profile) {
+            ProfileUpdate.SAVE_TARGET -> {
+                if (state.saved?.enabled != true)
+                    add(resources.getString(R.string.notice_pending_restore_enable))
+                else if (isEmpty())
+                    add(resources.getString(R.string.notice_pending_save_current))
+            }
+            ProfileUpdate.DISABLE_RESTORE -> add(resources.getString(R.string.notice_pending_restore_disable))
+            else -> Unit
+        }
     }
-    if (state.restorePending) parts += resources.getString(
-        if (state.restoreEnabled) R.string.notice_pending_restore_enable else R.string.notice_pending_restore_disable)
-    val pending = parts.takeIf { it.isNotEmpty() }?.joinToString(resources.getString(R.string.audio_field_separator))?.let { resources.getString(R.string.notice_pending_changes, it) }
+    val pending = parts.takeIf { it.isNotEmpty() }
+        ?.joinToString(resources.getString(R.string.audio_field_separator))
+        ?.let { resources.getString(R.string.notice_pending_changes, it) }
     val paused = if (state.restorePaused) resources.getString(R.string.notice_restore_paused) else null
     return if (pending != null && paused != null) resources.getString(R.string.notice_summary_with_pause, pending, paused)
         else pending ?: paused

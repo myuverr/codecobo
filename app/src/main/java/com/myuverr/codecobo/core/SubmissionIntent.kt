@@ -1,0 +1,33 @@
+// SPDX-License-Identifier: MPL-2.0
+
+package com.myuverr.codecobo.core
+
+/** Audio and profile effects of a single confirmed editor target. */
+data class SubmissionIntent(val applies: Boolean, val profile: ProfileUpdate = ProfileUpdate.NONE) {
+    enum class ProfileUpdate { NONE, SAVE_TARGET, DISABLE_RESTORE }
+
+    val saves get() = profile == ProfileUpdate.SAVE_TARGET
+
+    companion object {
+        fun choose(
+            target: CodecRequest?,
+            actual: CodecState?,
+            saved: DeviceProfile?,
+            audioEdit: Boolean,
+            restoreEdit: Boolean?,
+        ): SubmissionIntent? {
+            val savedEnabled = saved?.enabled == true
+            val restoreChanged = restoreEdit != null && restoreEdit != savedEnabled
+            val restoreOn = restoreEdit ?: savedEnabled
+            val apply = audioEdit && target != null && actual != null && !CodecRules.matches(target, actual)
+            val save = restoreOn && (audioEdit || restoreChanged) && target != null && actual != null &&
+                (saved?.enabled != true || CodecRules.needsSave(target, actual, saved.request))
+            val profile = when {
+                restoreEdit == false && savedEnabled -> ProfileUpdate.DISABLE_RESTORE
+                save -> ProfileUpdate.SAVE_TARGET
+                else -> ProfileUpdate.NONE
+            }
+            return SubmissionIntent(apply, profile).takeIf { apply || profile != ProfileUpdate.NONE }
+        }
+    }
+}

@@ -3,19 +3,20 @@
 package com.myuverr.codecobo.platform
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Test
 
 class CodecNamesTest {
     @Test
-    fun `known Savitech IDs override the platform label`() {
-        assertEquals("LHDC V3/V4", CodecNames.extendedName(0x4C33_053A_FFL, "LHDC"))
-        assertEquals("LHDC V5", CodecNames.extendedName(0x4C35_053A_FFL, "LHDC"))
+    fun usesPlatformLabelsWithoutInferringCodecIdentity() {
+        assertEquals("LHDCV5", CodecNames.usableName(" LHDCV5 "))
+        assertEquals("OEM codec", CodecNames.usableName("OEM codec"))
     }
 
     @Test
-    fun `unconfirmed IDs keep their platform labels`() {
-        assertEquals("LHDC v3 (vendor)", CodecNames.extendedName(0x33_053A_FFL, "LHDC v3 (vendor)"))
-        assertEquals("LHDC v5 (vendor)", CodecNames.extendedName(0x35_053A_FFL, "LHDC v5 (vendor)"))
-        assertEquals("OEM codec", CodecNames.extendedName(0x4C35_1234_FFL, "OEM codec"))
+    fun unavailableOrPlaceholderNamesAreEligibleForNumericFallback() {
+        for (name in listOf(null, " ", "Unknown", "INVALID CODEC", "UNKNOWN CODEC(6)")) {
+            assertNull(CodecNames.usableName(name))
+        }
     }
 }

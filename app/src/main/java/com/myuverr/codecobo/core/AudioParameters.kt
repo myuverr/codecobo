@@ -2,22 +2,18 @@
 
 package com.myuverr.codecobo.core
 
-/** AOSP parameter masks and LDAC policy values. */
+import android.bluetooth.BluetoothCodecConfig.*
+
 object AudioParameters {
-    private val bitDepths = listOf(1, 2, 4)
-    private val channelModes = listOf(1, 2)
-    private val ldacPolicies = 1000..1003
+    private val rates = listOf(SAMPLE_RATE_44100, SAMPLE_RATE_48000, SAMPLE_RATE_88200,
+        SAMPLE_RATE_96000, SAMPLE_RATE_176400, SAMPLE_RATE_192000)
+    private val bitDepths = listOf(BITS_PER_SAMPLE_16, BITS_PER_SAMPLE_24, BITS_PER_SAMPLE_32)
+    private val channelModes = listOf(CHANNEL_MODE_MONO, CHANNEL_MODE_STEREO)
 
+    fun rates(mask: Int): List<Int> = rates.filter { mask and it != 0 }
     fun bits(mask: Int): List<Int> = bitDepths.filter { mask and it != 0 }
-
     fun channels(mask: Int): List<Int> = channelModes.filter { mask and it != 0 }
-
-    fun policies(codec: Int): List<Int> = if (codec == 4) ldacPolicies.toList() else emptyList()
-
-    @JvmStatic
-    fun policyKnown(policy: Long): Boolean = policy in ldacPolicies
-
-    @JvmStatic
-    fun single(value: Int, mask: Int): Boolean =
-        value > 0 && value.countOneBits() == 1 && (mask and value) == value
+    fun isRate(value: Int): Boolean = value in rates
+    fun isBitDepth(value: Int): Boolean = value in bitDepths
+    fun isChannel(value: Int): Boolean = value in channelModes
 }

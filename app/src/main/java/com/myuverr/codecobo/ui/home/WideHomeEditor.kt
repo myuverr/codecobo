@@ -9,6 +9,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
+import com.myuverr.codecobo.core.CodecId
 import com.myuverr.codecobo.ui.components.FloatingScrollContent
 import com.myuverr.codecobo.ui.components.LocalFloatingNavigationClearance
 import com.myuverr.codecobo.ui.theme.LocalAppTypeScale
@@ -19,6 +20,7 @@ internal fun WideHomeEditor(
     modifier: Modifier,
     onChooseDevice: () -> Unit,
     actions: HomeActions,
+    names: Map<CodecId, String>,
 ) {
     val gutter = LocalAppTypeScale.current.gutter
     val navigationClearance = LocalFloatingNavigationClearance.current
@@ -34,14 +36,14 @@ internal fun WideHomeEditor(
                 Column(Modifier.weight(.36f).fillMaxHeight().verticalScroll(rememberScrollState())
                     .padding(bottom = navigationClearance + 16.dp).testTag("readout-pane")) {
                     if (state.selectedDevice != null) ActualOutputCard(state)
-                    PendingTarget(state)
+                    PendingTarget(state, names)
                 }
             }
             Box(Modifier.weight(.64f).fillMaxHeight().testTag("parameter-pane")) {
                 FloatingScrollContent(navigationClearance) {
                     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())
                         .padding(bottom = navigationClearance)) {
-                        ParameterPane(state, actions)
+                        ParameterPane(state, actions, names)
                     }
                 }
             }

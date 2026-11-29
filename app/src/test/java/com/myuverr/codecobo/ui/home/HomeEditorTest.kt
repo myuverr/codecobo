@@ -2,111 +2,78 @@
 
 package com.myuverr.codecobo.ui.home
 
-import com.myuverr.codecobo.controller.ScreenState
 import com.myuverr.codecobo.core.CodecCapability
+import com.myuverr.codecobo.core.CodecId
 import com.myuverr.codecobo.core.CodecRequest
+import com.myuverr.codecobo.core.CodecRules
+import com.myuverr.codecobo.core.CodecSpecific
 import com.myuverr.codecobo.core.CodecState
-import com.myuverr.codecobo.core.aac44State
-import com.myuverr.codecobo.core.aac48Request
-import com.myuverr.codecobo.core.aacCapabilities
-import com.myuverr.codecobo.platform.BluetoothRepository.DeviceInfo
-import com.myuverr.codecobo.platform.BluetoothRepository.Snapshot
+import com.myuverr.codecobo.core.LdacQuality
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
 
 class HomeEditorTest {
-    private val address = "A1:B2:C3:D4:E5:F6"
-    private val draft = HomeEditor().reconcile(screen()).selectRate(2, aacCapabilities)
-
-    @Test
-    fun refreshKeepsAValidDraftInsteadOfReplacingItWithActualOutput() {
-        val refreshed = draft.reconcile(screen())
-
-        assertEquals(aac48Request, refreshed.request(aacCapabilities))
-    }
-
-    @Test
-    fun changingDevicesStartsFromTheNewDevicesActualOutput() {
-        val nextAddress = "A1:B2:C3:D4:E5:F7"
-
-        val switched = draft.reconcile(screen(address = nextAddress))
-
-        assertEquals(nextAddress, switched.deviceAddress)
-        assertEquals(CodecRequest(1, 1, 1, 2, 0), switched.request(aacCapabilities))
-    }
-
-    @Test
-    fun clearingTheSelectedDeviceRemovesTheSubmittableDraft() {
-        val cleared = draft.reconcile(screen(address = null))
-
-        assertNull(cleared.deviceAddress)
-        assertNull(cleared.request(aacCapabilities))
-    }
-
-    @Test
-    fun switchingCodecsAndBackKeepsTheSelectedValuesBeforeUsingTheFirstOption() {
-        val v5 = CodecCapability(8, "LHDC V5", 2 or 8 or 32, 1 or 2, 1 or 2)
-        val v3 = CodecCapability(7, "LHDC V3/V4", 2 or 8, 1 or 2, 1 or 2)
-        val snapshot = Snapshot(CodecState(8, 8, 2, 2, -1), "LHDC V5", listOf(v5, v3))
-        val capabilities = snapshot.capabilities()
-        val initial = HomeEditor().reconcile(screen(snapshot = snapshot))
-        assertEquals(CodecRequest(8, 8, 2, 2, 0), initial.request(capabilities))
-        val draft = initial.selectRate(32, capabilities).selectBits(1, capabilities)
-
-        val switched = draft.selectCodec(7, capabilities)
-        assertEquals(CodecRequest(7, 2, 1, 2, 0), switched.request(capabilities))
-
-        val returned = switched.selectCodec(8, capabilities)
-        assertEquals(CodecRequest(8, 32, 1, 2, 0), returned.request(capabilities))
-    }
-
-    @Test
-    fun temporaryBitDepthFallbackDoesNotOverwriteTheDeviceSeedOrManualChoice() {
-        val both = CodecCapability(8, "LHDC V5", 2, 1 or 2, 2)
-        val only16 = CodecCapability(7, "LHDC V3/V4", 2, 1, 2)
-        val only24 = CodecCapability(4, "LDAC", 2, 2, 2)
-        val capabilities = listOf(both, only16, only24)
-        val snapshot = Snapshot(CodecState(8, 2, 2, 2, -1), "LHDC V5", capabilities)
-        val initial = HomeEditor().reconcile(screen(snapshot = snapshot))
-        fun HomeEditor.switchTo(type: Int) = selectCodec(type, capabilities)
-        fun HomeEditor.targetBits() = request(capabilities)?.bitsPerSample()
-
-        val fallback16 = initial.switchTo(7)
-        assertEquals(1, fallback16.targetBits())
-        val returned = fallback16.switchTo(8)
-        assertEquals(2, returned.targetBits())
-
-        val manual = returned.selectBits(1, capabilities)
-        val fallback24 = manual.switchTo(4)
-        assertEquals(2, fallback24.targetBits())
-        assertEquals(1, fallback24.switchTo(8).targetBits())
-    }
-
-    @Test
-    fun changedOptionsKeepValidDraftValuesAndReplaceInvalidOnes() {
-        val actual = CodecState(4, 2, 2, 2, 1002)
-        val initial = Snapshot(actual, "LDAC", listOf(CodecCapability(4, "LDAC", 2 or 8, 1 or 2, 1 or 2)))
-        val editor = HomeEditor().reconcile(screen(snapshot = initial))
-            .selectRate(8, initial.capabilities())
-            .selectBits(1, initial.capabilities())
-        val updated = Snapshot(actual, "LDAC", listOf(CodecCapability(4, "LDAC", 2 or 8, 2, 1)))
-
-        val reconciled = editor.reconcile(screen(snapshot = updated))
-
-        assertEquals(CodecRequest(4, 8, 2, 1, 1002), reconciled.request(updated.capabilities()))
-        val restored = reconciled.reconcile(screen(snapshot = initial))
-        assertEquals(CodecRequest(4, 8, 1, 2, 1002), restored.request(initial.capabilities()))
-    }
-
-    private fun screen(
-        address: String? = this.address,
-        snapshot: Snapshot = Snapshot(aac44State, "AAC", aacCapabilities),
-    ) = ScreenState(
-        address?.let { listOf(DeviceInfo(it, "Headphones", true)) }.orEmpty(),
-        address,
-        snapshot.takeIf { address != null },
-        false, true, ScreenState.AccessMode.SYSTEM, false, 0,
-        ScreenState.OperationFailure.NONE, "", 1, false, null,
+    private val unknownHigh = CodecId.Extended(0x7A_1234_5678L)
+    private val unknownLow = CodecId.Extended(0x56_1234_5678L)
+    private val ldac = CodecId.Legacy(4)
+    private val rows = listOf(
+        CodecCapability(unknownHigh, 2 or 8 or 32, 1 or 2, 1 or 2),
+        CodecCapability(unknownLow, 2 or 8, 1, 1 or 2),
     )
+
+    @Test
+    fun explicitPreferencesBlockRequestsUntilSupportedAgain() {
+        val actual = CodecState(unknownHigh, 8, 2, 2)
+        val edited = HomeEditor(sampleRate = 32, bitsPerSample = 2)
+        assertEquals(CodecRequest(unknownHigh, 32, 2, 2), edited.request(actual, rows))
+
+        val other = actual.copy(id = unknownLow, sampleRate = 2, bitsPerSample = 1, channelMode = 1)
+        assertNull(edited.request(other, rows))
+        assertEquals(CodecRequest(unknownHigh, 32, 2, 2), edited.request(actual, rows))
+    }
+
+    @Test
+    fun switchingCodecCanChooseDefaultsForUnspecifiedParameters() {
+        val actual = CodecState(unknownHigh, 32, 2, 2)
+        assertEquals(CodecRequest(unknownLow, 2, 1, 2), HomeEditor(codecId = unknownLow).request(actual, rows))
+    }
+
+    @Test
+    fun explicitCodecAndQualitySurviveChangesToLiveCodecWhileUneditedFieldsFollowWhenCompatible() {
+        val rows = rows + CodecCapability(ldac, 2 or 8, 1 or 2, 1 or 2)
+        val editor = HomeEditor(codecId = ldac, ldacQuality = LdacQuality.ADAPTIVE)
+        val actual = CodecState(unknownHigh, 8, 2, 1)
+
+        assertEquals(CodecRequest(ldac, 8, 2, 1, LdacQuality.ADAPTIVE), editor.request(actual, rows))
+        assertEquals(CodecRequest(ldac, 2, 1, 2, LdacQuality.ADAPTIVE),
+            editor.request(actual.copy(sampleRate = 2, bitsPerSample = 1, channelMode = 2), rows))
+    }
+
+    @Test
+    fun anExplicitLdacPolicyCannotBeDroppedToMakeAnotherCodecExecutable() {
+        val rows = rows + CodecCapability(ldac, 2, 1, 2)
+        val editor = HomeEditor(ldacQuality = LdacQuality.CONNECTION)
+
+        assertNull(editor.request(CodecState(unknownHigh, 2, 1, 2), rows))
+        assertEquals(CodecRequest(ldac, 2, 1, 2, LdacQuality.CONNECTION),
+            editor.request(CodecState(ldac, 2, 1, 2), rows))
+    }
+
+    @Test
+    fun anInvalidLiveConfigurationDoesNotInventADifferentTarget() {
+        assertNull(HomeEditor().request(CodecState(ldac, 2, 1, 2), rows))
+        assertNull(HomeEditor(sampleRate = 32).request(CodecState(unknownLow, 4, 1, 2), rows))
+    }
+
+    @Test
+    fun changingRateDoesNotTurnDefaultOrUnknownLdacQualityIntoATarget() {
+        val capabilities = listOf(CodecCapability(ldac, 2 or 8, 1, 2))
+        for (observed in listOf(0L, 1009L)) {
+            val actual = CodecState(ldac, 2, 1, 2, CodecSpecific(one = observed))
+            val request = checkNotNull(HomeEditor(sampleRate = 8).request(actual, capabilities))
+            assertEquals(CodecRequest(ldac, 8, 1, 2), request)
+            assertEquals(request, CodecRules.confirmedRequest(request, actual.copy(sampleRate = 8)))
+        }
+    }
 }

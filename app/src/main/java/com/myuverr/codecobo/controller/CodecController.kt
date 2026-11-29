@@ -16,11 +16,13 @@ import com.myuverr.codecobo.core.CodecRequest
 import com.myuverr.codecobo.core.CodecRules
 import com.myuverr.codecobo.core.ManualSubmission
 import com.myuverr.codecobo.core.OperationGate
-import com.myuverr.codecobo.core.SaveFlow
+import com.myuverr.codecobo.core.AssociationFlow
 import com.myuverr.codecobo.core.SubmissionIntent
+import com.myuverr.codecobo.core.SubmissionIntent.ProfileUpdate
 import com.myuverr.codecobo.core.WriteArbiter
 import com.myuverr.codecobo.platform.BluetoothRepository
 import com.myuverr.codecobo.platform.BluetoothRuntime
+import com.myuverr.codecobo.platform.CodecNames
 import com.myuverr.codecobo.platform.CompanionAssociations
 import com.myuverr.codecobo.platform.DevicePresence
 import com.myuverr.codecobo.platform.ProfileStore
@@ -59,7 +61,6 @@ internal class CodecController(
     private var profileChanging = false
     private var submissionFeedback: SubmissionFeedback? = null
     private var editorRevision = 0L
-    private var observedAutomaticRestore = bluetooth.automaticRestoreGeneration(restoredAddress)
     private var messageId = R.string.controller_reading
     private var detail = ""
 
@@ -67,13 +68,14 @@ internal class CodecController(
         private set
 
     init {
-        preferences.edit { putBoolean(ShizukuModeKey, accessMode.requested()) }
+        preferences.edit { putBoolean(ShizukuModeKey, accessMode.requested) }
     }
 
     private fun onBluetoothChanged() {
         if (closed) return
         val transaction = saving
-        if (transaction != null && bluetooth.connectionGeneration() != transaction.connectionGeneration) {
+        if (transaction != null && transaction.connectionBound &&
+            bluetooth.connectionGeneration != transaction.connectionGeneration) {
             failSave(transaction, R.string.controller_connection_changed, "")
         }
         if (saving == null) refresh()
@@ -88,7 +90,7 @@ internal class CodecController(
     fun state() = ScreenState(
         devices, selected, snapshot, saving != null || accessMode == AccessMode.AUTHORIZING || profileChanging,
         bluetooth.hasPermission(), accessMode, shizuku.ready(), messageId, operationFailure, detail,
-        editorRevision, saving != null, submissionFeedback,
+        editorRevision, saving?.connectionBound == true, submissionFeedback,
     )
 
     private fun emit() {
@@ -106,9 +108,8 @@ internal class CodecController(
         saving = null
         if (transaction != null) {
             clearWait(transaction)
-            transaction.pending = null
-            transaction.notice = null
-            transaction.lease.close()
+            transaction.clearCallbacks()
+            transaction.lease?.close()
         }
     }
 
@@ -127,14 +128,13 @@ internal class CodecController(
         invalidateSave()
         reads.invalidate()
         selected = address
-        observedAutomaticRestore = bluetooth.automaticRestoreGeneration(address)
         snapshot = null
         retainOutcome = false
         refresh()
     }
 
     fun setShizukuMode(enabled: Boolean) {
-        if (closed || enabled && accessMode.requested() &&
+        if (closed || enabled && accessMode.requested &&
             (accessMode == AccessMode.AUTHORIZING || shizuku.ready())) return
         invalidateSave()
         reads.invalidate()
@@ -191,10 +191,10 @@ internal class CodecController(
         val token = reads.issue()
         val requested = selected
         worker.execute {
-            val connection = bluetooth.connectionGeneration()
+            val connection = bluetooth.connectionGeneration
             val result = readConnection(requested)
             main.post {
-                if (closed || !reads.isCurrent(token) || connection != bluetooth.connectionGeneration()) return@post
+                if (closed || !reads.isCurrent(token) || connection != bluetooth.connectionGeneration) return@post
                 showConnection(result)
             }
         }
@@ -205,7 +205,6 @@ internal class CodecController(
         val devices: List<BluetoothRepository.DeviceInfo>,
         val address: String?,
         val snapshot: BluetoothRepository.Snapshot?,
-        val automaticRestore: Long?,
         val error: String,
     )
 
@@ -214,25 +213,21 @@ internal class CodecController(
         var found = emptyList<BluetoothRepository.DeviceInfo>()
         var address: String? = null
         var value: BluetoothRepository.Snapshot? = null
-        var automaticRestore: Long? = null
         val error = try {
             // A disabled radio is conclusive; a missing proxy or permission is not.
             known = bluetooth.hasPermission() && !bluetooth.enabled()
             found = bluetooth.devices()
             known = true
-            address = found.firstOrNull { it.address() == requested }?.address()
-                ?: (found.firstOrNull { it.active() } ?: found.singleOrNull())?.address()
-            if (address != null) {
-                automaticRestore = bluetooth.automaticRestoreGeneration(address)
-                value = bluetooth.read(address)
-            }
+            address = found.firstOrNull { it.address == requested }?.address
+                ?: (found.firstOrNull { it.active } ?: found.singleOrNull())?.address
+            if (address != null) value = bluetooth.read(address)
             ""
         } catch (error: Exception) {
             describe(error)
         } catch (error: LinkageError) {
             describe(error)
         }
-        return ConnectionRead(known, found, address, value, automaticRestore, error)
+        return ConnectionRead(known, found, address, value, error)
     }
 
     private fun showConnection(result: ConnectionRead) {
@@ -240,15 +235,11 @@ internal class CodecController(
         if (result.devicesKnown) {
             if (selected != result.address) {
                 invalidateSave()
-                observedAutomaticRestore = result.automaticRestore
                 if (!authorizationFailed) {
                     retainOutcome = false
                     messageId = R.string.controller_reading
                     detail = ""
                 }
-            } else if (result.automaticRestore != null && observedAutomaticRestore != result.automaticRestore) {
-                observedAutomaticRestore = result.automaticRestore
-                editorRevision++
             }
             selected = result.address
         }
@@ -284,39 +275,50 @@ internal class CodecController(
         emit()
     }
 
-    fun submit(request: CodecRequest, intent: SubmissionIntent, enableRestore: Boolean,
+    fun submit(request: CodecRequest, intent: SubmissionIntent,
         pending: Consumer<IntentSender>, completed: Consumer<String>) {
-        if (closed || intent == SubmissionIntent.NONE) return
         val current = state()
-        if (!current.canEdit() || !CodecRules.valid(request, current.snapshot().capabilities())) {
+        if (!current.canEdit || !CodecRules.valid(request, current.snapshot?.capabilities.orEmpty())) {
             messageId = R.string.controller_edit_unavailable
             emit()
             completed.accept(app.getString(messageId))
             return
         }
-        beginSave(request, intent, enableRestore, pending, completed)
+        beginSave(checkNotNull(current.selectedAddress), SaveAction.Configure(request, intent), pending, completed)
     }
 
     fun prepareEdit(pending: Consumer<IntentSender>, completed: Consumer<String>) {
-        if (state().canPrepareEdit()) beginSave(null, SubmissionIntent.NONE, false, pending, completed)
+        val current = state()
+        if (current.canPrepareEdit)
+            beginSave(checkNotNull(current.selectedAddress), SaveAction.Prepare, pending, completed)
     }
 
-    private fun beginSave(request: CodecRequest?, intent: SubmissionIntent, enableRestore: Boolean,
+    fun setAutoRestore(address: String, enabled: Boolean,
+        pending: Consumer<IntentSender>, completed: Consumer<String>) =
+        beginSave(address, SaveAction.RestorePreference(enabled), pending, completed)
+
+    private fun beginSave(address: String, action: SaveAction,
         pending: Consumer<IntentSender>, completed: Consumer<String>) {
-        if (closed || saving != null || accessMode == AccessMode.AUTHORIZING) return
+        if (closed || saving != null || profileChanging || accessMode == AccessMode.AUTHORIZING) return
         reads.invalidate()
-        val lease = WriteArbiter.SHARED.manual()
-        // Manual work supersedes initialization, including a late automatic notification.
-        observedAutomaticRestore = bluetooth.automaticRestoreGeneration(selected) ?: bluetooth.connectionGeneration()
-        val transaction = SaveTransaction(operations.issue(), selected, bluetooth.connectionGeneration(),
-            request, intent, enableRestore, lease, pending, completed)
+        val connectionBound = action !is SaveAction.RestorePreference
+        val transaction = SaveTransaction(
+            operations.issue(), address, action,
+            bluetooth.connectionGeneration.takeIf { connectionBound },
+            if (connectionBound) WriteArbiter.SHARED.manual() else null, pending, completed,
+        )
         saving = transaction
         operationFailure = OperationFailure.NONE
-        submissionFeedback = if (request == null || intent == SubmissionIntent.NONE) null else
-            SubmissionFeedback(transaction.id, transaction.address, request, intent, SubmissionFeedback.Status.RUNNING)
+        submissionFeedback = (action as? SaveAction.Configure)?.let {
+            SubmissionFeedback(transaction.id, address, it.request, it.intent, SubmissionFeedback.Status.RUNNING)
+        }
         retainOutcome = false
-        messageId = R.string.controller_checking_association
         detail = ""
+        if (action is SaveAction.RestorePreference && !action.enabled) {
+            completeAuthorized(transaction)
+            return
+        }
+        messageId = R.string.controller_checking_association
         emit()
         val timeout = Runnable {
             if (!closed && saving == transaction && operations.isCurrent(transaction.id)) {
@@ -325,32 +327,40 @@ internal class CodecController(
         }
         transaction.timeout = timeout
         main.postDelayed(timeout, 120_000)
-        SaveFlow(request, { current(transaction) }, object : SaveFlow.Host {
-            override fun inspect(result: Consumer<Boolean>) = inspectAssociation(transaction, result)
-            override fun associate(success: Runnable) = requestAssociation(transaction, success)
-            override fun write(request: CodecRequest) = runWrite(transaction)
+        AssociationFlow({ current(transaction) }, object : AssociationFlow.Host {
+            override fun inspect(result: (Boolean) -> Unit) = inspectAssociation(transaction, result)
+            override fun associate(success: () -> Unit) = requestAssociation(transaction, success)
+            override fun authorized() = completeAuthorized(transaction)
+            override fun failed() = failSave(transaction, R.string.controller_association_missing, detail)
+        }).start()
+    }
 
-            override fun prepared() {
+    private fun completeAuthorized(transaction: SaveTransaction) {
+        when (val action = transaction.action) {
+            SaveAction.Prepare -> {
                 val notice = transaction.takeNotice()
                 operations.invalidate()
                 releaseSave()
                 messageId = R.string.controller_edit_prepared
                 emit()
-                notice.accept(app.getString(R.string.controller_options_ready))
+                notice?.accept(app.getString(R.string.controller_options_ready))
                 refresh()
             }
-
-            override fun failed() = failSave(transaction, R.string.controller_association_missing, detail)
-        }).start()
+            is SaveAction.Configure -> runWrite(transaction, action)
+            is SaveAction.RestorePreference -> updateRestorePreference(transaction, action.enabled)
+        }
     }
 
-    private fun inspectAssociation(transaction: SaveTransaction, result: Consumer<Boolean>) {
+    private fun inspectAssociation(transaction: SaveTransaction, result: (Boolean) -> Unit) {
         if (!current(transaction)) return
         worker.execute {
             var linked = false
             val failure = try {
-                check(bluetooth.connected(transaction.address) &&
-                    bluetooth.connectionGeneration() == transaction.connectionGeneration) { "Device connection changed" }
+                check(bluetooth.hasPermission()) { "Nearby devices permission required" }
+                if (transaction.connectionBound) {
+                    check(bluetooth.connected(transaction.address) &&
+                        bluetooth.connectionGeneration == transaction.connectionGeneration) { "Device connection changed" }
+                }
                 linked = associations.associated(transaction.address)
                 null
             } catch (error: Exception) {
@@ -361,12 +371,12 @@ internal class CodecController(
             main.post {
                 if (!current(transaction)) return@post
                 if (failure != null) failSave(transaction, R.string.controller_preflight_failed, failure)
-                else result.accept(linked)
+                else result(linked)
             }
         }
     }
 
-    private fun requestAssociation(transaction: SaveTransaction, success: Runnable) {
+    private fun requestAssociation(transaction: SaveTransaction, success: () -> Unit) {
         if (!current(transaction)) return
         if (accessMode == AccessMode.SHIZUKU) {
             messageId = R.string.controller_associating_privileged
@@ -374,7 +384,7 @@ internal class CodecController(
             shizuku.associate(Process.myUid() / 100000, transaction.address) { output ->
                 if (current(transaction)) {
                     detail = output
-                    success.run()
+                    success()
                 }
             }
         } else {
@@ -389,7 +399,7 @@ internal class CodecController(
                     {
                         if (current(transaction) && transaction.waitingSystem) {
                             transaction.waitingSystem = false
-                            success.run()
+                            success()
                         }
                     },
                     { error ->
@@ -403,8 +413,10 @@ internal class CodecController(
     }
 
     private fun current(transaction: SaveTransaction): Boolean =
-        !closed && saving == transaction && transaction.lease.current() && operations.isCurrent(transaction.id) &&
-            selected == transaction.address && bluetooth.connectionGeneration() == transaction.connectionGeneration
+        !closed && saving == transaction && operations.isCurrent(transaction.id) &&
+            (transaction.lease?.current() != false) &&
+            (!transaction.connectionBound || (selected == transaction.address &&
+                bluetooth.connectionGeneration == transaction.connectionGeneration))
 
     /** RESULT_OK is not an association receipt; wait for onAssociationCreated. */
     fun associationActivityResult(ok: Boolean) {
@@ -417,51 +429,46 @@ internal class CodecController(
     private fun failSave(transaction: SaveTransaction, text: Int, error: String) {
         val notice = transaction.takeNotice()
         invalidateSave()
+        if (transaction.action is SaveAction.RestorePreference) operationFailure = OperationFailure.RESTORE
         retainOutcome = true
         messageId = text
         detail = error
         emit()
-        notice.accept(app.getString(text))
+        notice?.accept(app.getString(text))
         refresh()
     }
 
-    private fun runWrite(transaction: SaveTransaction) {
+    private fun runWrite(transaction: SaveTransaction, action: SaveAction.Configure) {
         if (!current(transaction)) return
         clearWait(transaction)
-        transaction.writeStarted = transaction.intent.applies()
-        messageId = if (transaction.intent.applies()) R.string.controller_applying else R.string.controller_saving
+        transaction.writeStarted = action.intent.applies
+        messageId = if (action.intent.applies) R.string.controller_applying else R.string.controller_saving
         emit()
-        val deviceName = devices.firstOrNull { it.address() == transaction.address }?.name() ?: transaction.address
+        val deviceName = devices.firstOrNull { it.address == transaction.address }?.name ?: transaction.address
         worker.execute {
-            val result = executeSubmission(transaction, deviceName)
-            main.post { finishSubmission(transaction, result) }
+            val result = executeSubmission(transaction, action, deviceName)
+            main.post { finishSubmission(transaction, action.intent, result) }
         }
     }
 
     private data class SubmissionResult(
         val outcome: ApplyEngine.Result?,
         val readback: BluetoothRepository.Snapshot?,
+        val readbackMatches: Boolean,
         val error: String?,
-        val saved: Boolean,
+        val profileUpdated: Boolean,
         val profileNote: String,
     )
 
-    private fun executeSubmission(transaction: SaveTransaction, deviceName: String): SubmissionResult {
+    private fun executeSubmission(
+        transaction: SaveTransaction, action: SaveAction.Configure, deviceName: String,
+    ): SubmissionResult {
         val address = transaction.address
-        val request = transaction.request
-        val intent = transaction.intent
+        val (request, intent) = action
         var error: String? = null
         val outcome = try {
             val device = bluetooth.operation(address) { current(transaction) }
-            val guarded = object : ApplyEngine.Device {
-                override fun connected() = current(transaction) && device.connected()
-                override fun write(target: CodecRequest) {
-                    check(current(transaction)) { "Save request is no longer current" }
-                    device.write(target)
-                }
-                override fun read() = device.read()
-            }
-            ManualSubmission { Thread.sleep(500) }.execute(guarded, request, intent, operations, transaction.id)
+            ManualSubmission { Thread.sleep(500) }.execute(device, request, intent) { current(transaction) }
         } catch (failure: Exception) {
             error = describe(failure)
             null
@@ -478,14 +485,21 @@ internal class CodecController(
             if (error == null) error = describe(failure)
             null
         }
+        val confirmed = fresh?.let { CodecRules.confirmedRequest(request, it.actual) }
         var profileNote = ""
-        var saved = false
-        if (current(transaction) && intent.saves() && outcome?.status() == ApplyEngine.Status.VERIFIED) {
-            if (fresh != null && CodecRules.matches(request, fresh.actual())) {
+        var profileUpdated = false
+        if (intent.profile != ProfileUpdate.NONE && current(transaction) && outcome?.status == ApplyEngine.Status.VERIFIED) {
+            if (confirmed != null) {
                 try {
-                    saved = profiles.saveVerified(address, deviceName, fresh.codecName(), request,
-                        fresh.actual(), transaction.enableRestore) { current(transaction) }
-                    profileNote = if (saved) "\nConfiguration saved" else "\nInvalid configuration not saved"
+                    profileUpdated = if (intent.saves) {
+                        profiles.commitVerified(address, deviceName, CodecNames.actual(app.resources, fresh),
+                            confirmed) { current(transaction) }
+                    } else profiles.setEnabled(address, false) { current(transaction) }
+                    profileNote = when {
+                        !profileUpdated -> "\nProfile update not committed"
+                        intent.saves -> "\nConfiguration saved"
+                        else -> "\nAutomatic restore disabled; saved parameters unchanged"
+                    }
                 } catch (failure: RuntimeException) {
                     profileNote = "\nProfile commit failed: ${describe(failure)}"
                 }
@@ -493,16 +507,15 @@ internal class CodecController(
                 profileNote = "\nFinal output unavailable or changed; previous profile retained"
             }
         }
-        return SubmissionResult(outcome, fresh, error, saved, profileNote)
+        return SubmissionResult(outcome, fresh, confirmed != null, error, profileUpdated, profileNote)
     }
 
-    private fun finishSubmission(transaction: SaveTransaction, result: SubmissionResult) {
+    private fun finishSubmission(transaction: SaveTransaction, intent: SubmissionIntent, result: SubmissionResult) {
         if (!current(transaction)) return
-        val (outcome, fresh, failure, saved, profileNote) = result
-        val request = transaction.request
-        val intent = transaction.intent
-        val readbackMatches = fresh != null && CodecRules.matches(request, fresh.actual())
-        val verified = outcome?.status() == ApplyEngine.Status.VERIFIED && readbackMatches
+        val (outcome, fresh, readbackMatches, failure, profileUpdated, profileNote) = result
+        val saved = intent.saves && profileUpdated
+        val disablesRestore = intent.profile == ProfileUpdate.DISABLE_RESTORE
+        val verified = outcome?.status == ApplyEngine.Status.VERIFIED && readbackMatches
         val notice = transaction.takeNotice()
         operations.invalidate()
         releaseSave()
@@ -511,15 +524,16 @@ internal class CodecController(
         retainOutcome = true
         messageId = when {
             outcome == null -> R.string.controller_operation_failed
-            !intent.applies() && !verified -> if (fresh != null && !readbackMatches) {
+            !intent.applies && !verified -> if (fresh != null && !readbackMatches) {
                 R.string.controller_save_actual_changed
             } else {
                 R.string.controller_save_unverified
             }
-            else -> when (outcome.status()) {
+            else -> when (outcome.status) {
                 ApplyEngine.Status.VERIFIED -> when {
                     !verified -> R.string.controller_readback_changed
-                    intent.applies() -> R.string.controller_apply_verified
+                    disablesRestore && !profileUpdated -> R.string.controller_restore_change_failed
+                    intent.applies -> R.string.controller_apply_verified
                     saved -> R.string.controller_profile_saved
                     else -> R.string.controller_verified_not_saved
                 }
@@ -529,20 +543,22 @@ internal class CodecController(
             }
         }
         detail = if (outcome == null) failure.orEmpty()
-            else outcome.detail() + failure?.let { "\nCurrent state read: $it" }.orEmpty() + profileNote
-        submissionFeedback?.takeIf { it.id() == transaction.id }?.let {
-            submissionFeedback = it.completed(verified, saved)
+            else outcome.detail + failure?.let { "\nCurrent state read: $it" }.orEmpty() + profileNote
+        submissionFeedback?.takeIf { it.id == transaction.id }?.let {
+            submissionFeedback = it.completed(verified, profileUpdated)
         }
         emit()
         val completed = when {
             !verified -> messageId
-            !intent.saves() -> R.string.controller_applied
-            !saved -> if (intent.applies()) R.string.controller_applied_not_saved else R.string.controller_save_failed
-            intent.applies() -> R.string.controller_applied_and_saved
+            disablesRestore -> if (profileUpdated) R.string.controller_restore_disabled
+                else R.string.controller_restore_change_failed
+            !intent.saves -> R.string.controller_applied
+            !saved -> if (intent.applies) R.string.controller_applied_not_saved else R.string.controller_save_failed
+            intent.applies -> R.string.controller_applied_and_saved
             else -> R.string.controller_saved
         }
-        notice.accept(app.getString(completed))
-        if (saved) DevicePresence.sync(app)
+        notice?.accept(app.getString(completed))
+        if (profileUpdated) DevicePresence.sync(app)
     }
 
     private fun cancelProfileWork() {
@@ -550,53 +566,40 @@ internal class CodecController(
         profileChanging = false
     }
 
-    fun setAutoRestore(address: String, enabled: Boolean, done: (Boolean) -> Unit) {
-        if (closed || saving != null || accessMode == AccessMode.AUTHORIZING || profileChanging) {
-            done(false)
-            return
-        }
-        val token = profileJobs.issue()
-        profileChanging = true
-        operationFailure = OperationFailure.NONE
-        retainOutcome = true
+    private fun updateRestorePreference(transaction: SaveTransaction, enabled: Boolean) {
+        clearWait(transaction)
         messageId = R.string.controller_checking_restore
         emit()
         worker.execute {
-            var matches = false
-            var paused = false
             val failure = try {
-                check(profiles.get(address) != null) { "Connect the device and save a verified configuration first" }
-                check(!enabled || bluetooth.hasPermission() && associations.associated(address)) {
-                    "Nearby devices permission and a valid association required; connect and save. Association is not requested automatically."
+                check(profiles.setEnabled(transaction.address, enabled) { current(transaction) }) {
+                    "No configuration for this device"
                 }
-                if (!closed && profileJobs.isCurrent(token)) profiles.setEnabled(address, enabled)
-                matches = profiles.get(address)?.enabled() == enabled
-                paused = profiles.paused()
                 null
             } catch (error: RuntimeException) {
                 describe(error)
             }
-            val success = failure == null && matches
             main.post {
-                if (closed || !profileJobs.isCurrent(token)) return@post
-                profileChanging = false
-                operationFailure = if (success) OperationFailure.NONE else OperationFailure.RESTORE
-                messageId = when {
-                    !success -> R.string.controller_restore_change_failed
-                    enabled -> R.string.controller_restore_enabled
-                    else -> R.string.controller_restore_disabled
+                if (!current(transaction)) return@post
+                if (failure != null) {
+                    failSave(transaction, R.string.controller_restore_change_failed, failure)
+                    return@post
                 }
-                detail = failure ?: if (paused) "All restores remain paused; resume in the library"
-                    else "One attempt per connection; settings are not continuously enforced"
+                val notice = transaction.takeNotice()
+                operations.invalidate()
+                releaseSave()
+                retainOutcome = true
+                messageId = if (enabled) R.string.controller_restore_enabled else R.string.controller_restore_disabled
+                detail = ""
                 emit()
-                done(success)
-                if (success) DevicePresence.sync(app)
-                if (success && enabled) RestoreService.requestCheck(app)
+                notice?.accept(app.getString(messageId))
+                DevicePresence.sync(app)
+                refresh()
             }
         }
     }
 
-    private fun changeProfiles(success: Int, check: Boolean, change: () -> Boolean) {
+    private fun changeProfiles(success: Int, retryPendingRestores: Boolean = false, change: () -> Boolean) {
         if (closed || saving != null || accessMode == AccessMode.AUTHORIZING || profileChanging) return
         val token = profileJobs.issue()
         profileChanging = true
@@ -628,19 +631,19 @@ internal class CodecController(
                 emit()
                 if (failure == null && completed) {
                     DevicePresence.sync(app)
-                    if (check) RestoreService.requestCheck(app)
+                    if (retryPendingRestores) RestoreService.requestCheck(app)
                 }
             }
         }
     }
 
     fun removeProfile(address: String, revision: Long) =
-        changeProfiles(R.string.controller_profile_deleted, check = false) { profiles.remove(address, revision) }
+        changeProfiles(R.string.controller_profile_deleted) { profiles.remove(address, revision) }
 
     fun pauseRestore(paused: Boolean) {
         if (paused) WriteArbiter.SHARED.cancelAutomatic()
         changeProfiles(if (paused) R.string.controller_restore_paused else R.string.controller_restore_resumed,
-            check = !paused) {
+            retryPendingRestores = !paused) {
             profiles.setPaused(paused)
             true
         }

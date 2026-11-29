@@ -46,8 +46,8 @@ internal enum class ParameterKind(val tag: String) {
  * One selectable value. [label] is the complete spoken name; the visual parts are supplied by the
  * caller so this file does not need to know codec families or rate units.
  */
-internal data class ParameterOption(
-    val value: Int,
+internal data class ParameterOption<T : Any>(
+    val value: T,
     val label: String,
     val primary: String = label,
     val secondary: String? = null,
@@ -95,13 +95,13 @@ private fun choiceTypography(kind: ParameterKind): ChoiceTypography {
 }
 
 @Composable
-internal fun ParameterChoices(
+internal fun <T : Any> ParameterChoices(
     kind: ParameterKind,
-    options: List<ParameterOption>,
-    selected: Int?,
-    actual: Int?,
+    options: List<ParameterOption<T>>,
+    selected: T?,
+    actual: T?,
     enabled: Boolean,
-    onSelected: (Int) -> Unit,
+    onSelected: (T) -> Unit,
 ) {
     val typography = choiceTypography(kind)
     val measurer = rememberTextMeasurer()
@@ -149,7 +149,9 @@ internal fun ParameterChoices(
                             Choice(
                                 option, kind.tag, typography,
                                 selected == option.value, actual == option.value,
-                                enabled, onSelected, index == row.first, index == row.last,
+                                enabled,
+                                { onSelected(option.value) },
+                                index == row.first, index == row.last,
                                 Modifier.weight(minimum.value)
                                     .widthIn(min = minOf(minimum, availableWidth))
                                     .heightIn(min = minHeight),
@@ -164,13 +166,13 @@ internal fun ParameterChoices(
 
 @Composable
 private fun Choice(
-    option: ParameterOption,
+    option: ParameterOption<*>,
     tagPrefix: String,
     typography: ChoiceTypography,
     selected: Boolean,
     actual: Boolean,
     enabled: Boolean,
-    onSelected: (Int) -> Unit,
+    onClick: () -> Unit,
     roundStart: Boolean,
     roundEnd: Boolean,
     modifier: Modifier,
@@ -205,7 +207,7 @@ private fun Choice(
                 selected = selected, enabled = enabled, role = Role.RadioButton,
                 interactionSource = interaction,
                 indication = indication,
-                onClick = { if (!selected) onSelected(option.value) },
+                onClick = onClick,
             )
             .testTag("$tagPrefix-${option.value}")
             .semantics(mergeDescendants = true) {

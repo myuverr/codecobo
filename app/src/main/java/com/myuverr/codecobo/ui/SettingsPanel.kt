@@ -131,7 +131,7 @@ internal class SettingsPanel(private val context: Context, private val actions: 
                         }
                     }
                     Sheet.MODE -> Column(Modifier.selectableGroup(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        val shizuku = state.connection?.shizukuMode() == true
+                        val shizuku = state.connection?.shizukuMode == true
                         ChoiceSheetItem(stringResource(R.string.access_mode_system), !shizuku, "mode-plain",
                             stringResource(R.string.settings_mode_plain_hint)) {
                             dismissSheet()

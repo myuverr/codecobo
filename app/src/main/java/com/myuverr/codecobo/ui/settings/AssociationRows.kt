@@ -35,7 +35,7 @@ internal fun associationRows(
     associations: List<OwnAssociation>,
     profiles: List<DeviceProfile>,
 ): List<AssociationRow> {
-    val savedAddresses = profiles.mapNotNull { it.address()?.lowercase() }.toSet()
+    val savedAddresses = profiles.map { it.address.lowercase() }.toSet()
     val nameCounts = associations.mapNotNull { it.displayName }.groupingBy { it }.eachCount()
     return associations.map { association ->
         val name = association.displayName

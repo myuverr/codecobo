@@ -1,0 +1,81 @@
+// SPDX-License-Identifier: MPL-2.0
+
+package com.myuverr.codecobo.core
+
+import android.annotation.SuppressLint
+import android.bluetooth.BluetoothCodecConfig
+import android.bluetooth.BluetoothCodecType
+import java.io.Serializable
+
+sealed interface CodecId : Serializable {
+    data class Legacy(val type: Int) : CodecId
+    data class Extended(val id: Long) : CodecId
+
+    @Suppress("DEPRECATION") // The old LDAC representation still comes from Android 15.
+    val key: CodecId
+        get() = when (this) {
+            // Android 15 sign-extends the old LDAC constant; later stacks report the unsigned value.
+            is Extended -> if (id == BluetoothCodecType.CODEC_ID_LDAC) SONY_LDAC else this
+            is Legacy -> this
+        }
+
+    val rawValue: Long
+        get() = when (this) {
+            is Legacy -> type.toLong()
+            is Extended -> id
+        }
+
+    companion object {
+        @SuppressLint("InlinedApi") // A compile-time protocol value, not a runtime field lookup.
+        internal val SONY_LDAC = Extended(BluetoothCodecType.CODEC_ID_SONY_LDAC)
+
+        @Suppress("DEPRECATION") // The invalid native index remains part of the platform contract.
+        internal fun legacyOrNull(type: Int): Legacy? =
+            if (type >= 0 && type != BluetoothCodecConfig.SOURCE_CODEC_TYPE_INVALID) Legacy(type) else null
+    }
+}
+
+data class CodecCapability(
+    val id: CodecId,
+    val sampleRateMask: Int,
+    val bitsPerSampleMask: Int,
+    val channelModeMask: Int,
+) {
+    internal fun supports(request: CodecRequest): Boolean =
+        id.key == request.id.key &&
+            sampleRateMask and request.sampleRate == request.sampleRate &&
+            bitsPerSampleMask and request.bitsPerSample == request.bitsPerSample &&
+            channelModeMask and request.channelMode == request.channelMode
+}
+
+data class CodecSpecific(
+    val one: Long = 0,
+    val two: Long = 0,
+    val three: Long = 0,
+    val four: Long = 0,
+)
+
+data class CodecState(
+    val id: CodecId?,
+    val sampleRate: Int,
+    val bitsPerSample: Int,
+    val channelMode: Int,
+    val specific: CodecSpecific = CodecSpecific(),
+)
+
+data class CodecRequest(
+    val id: CodecId,
+    val sampleRate: Int,
+    val bitsPerSample: Int = 0,
+    val channelMode: Int = 0,
+    val ldacQuality: LdacQuality? = null,
+) : Serializable
+
+data class DeviceProfile(
+    val address: String,
+    val name: String,
+    val codecName: String,
+    val request: CodecRequest,
+    val enabled: Boolean,
+    val revision: Long,
+)

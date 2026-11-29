@@ -14,16 +14,17 @@ internal data class HomeDraft(
     val pendingSaved: SavedDraft? = null,
 ) : Serializable {
     fun reconcile(screen: ScreenState, facts: ProfileFacts?, editorInvalidated: Boolean): HomeDraft {
-        val address = screen.selectedAddress()
+        val address = screen.selectedAddress
         val restoreOverride = restore?.takeIf {
-            it.address == address && (facts == null || it.enabled != (facts.profile(address)?.enabled() == true))
+            it.address == address && (facts == null || it.enabled != (facts.profile(address)?.enabled == true))
         }
         val pending = pendingSaved?.takeIf { it.address == address }
-        val capabilities = screen.snapshot()?.capabilities().orEmpty()
+        val capabilities = screen.snapshot?.capabilities.orEmpty()
         return when {
             pending == null || capabilities.isEmpty() -> {
-                val preferred = if (editorInvalidated) HomeEditor() else editor
-                HomeDraft(preferred.reconcile(screen), restoreOverride, pending)
+                val reset = editorInvalidated || editor.deviceAddress != address
+                val preferences = if (reset) HomeEditor(deviceAddress = address) else editor
+                HomeDraft(preferences, restoreOverride, pending)
             }
             CodecRules.valid(pending.request, capabilities) -> HomeDraft(pending.target, restoreOverride)
             else -> HomeDraft(HomeEditor(deviceAddress = address), restoreOverride, pending)
@@ -33,18 +34,7 @@ internal data class HomeDraft(
 
 internal data class RestoreDraft(val address: String, val enabled: Boolean) : Serializable
 
-/** Validate the stored request before loading it; the editor may still fill in unspecified fields. */
-internal data class SavedDraft(
-    val address: String,
-    private val codec: Int,
-    private val rate: Int,
-    private val bits: Int,
-    private val channel: Int,
-    private val quality: Long,
-) : Serializable {
-    constructor(address: String, request: CodecRequest) : this(address, request.type(), request.sampleRate(),
-        request.bitsPerSample(), request.channelMode(), request.ldacQuality())
-
-    val request get() = CodecRequest(codec, rate, bits, channel, quality)
-    val target get() = HomeEditor(address, codec, rate, bits, channel, quality)
+internal data class SavedDraft(val address: String, val request: CodecRequest) : Serializable {
+    val target get() = HomeEditor(address, request.id, request.sampleRate,
+        request.bitsPerSample, request.channelMode, request.ldacQuality)
 }

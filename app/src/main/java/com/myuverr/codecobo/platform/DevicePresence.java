@@ -57,7 +57,7 @@ public final class DevicePresence {
     static boolean wanted(Context c, String address) {
         var profiles = new ProfileStore(c);
         var profile = profiles.get(address);
-        return StatusNotifications.enabled(c) || (!profiles.paused() && profile != null && profile.enabled());
+        return StatusNotifications.enabled(c) || (!profiles.paused() && profile != null && profile.getEnabled());
     }
     private static Map<String, AssociationInfo> records(Context c) {
         var manager = c.getSystemService(CompanionDeviceManager.class);

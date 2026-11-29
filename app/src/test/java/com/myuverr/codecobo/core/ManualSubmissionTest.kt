@@ -2,6 +2,7 @@
 
 package com.myuverr.codecobo.core
 
+import com.myuverr.codecobo.core.SubmissionIntent.ProfileUpdate.SAVE_TARGET
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -14,45 +15,45 @@ class ManualSubmissionTest {
     private fun submit(
         intent: SubmissionIntent,
         pause: ApplyEngine.Pause = ApplyEngine.Pause {},
-    ) = ManualSubmission(pause).execute(device, aac48Request, intent, gate, token)
+    ) = ManualSubmission(pause).execute(device, aac48Request, intent) { gate.isCurrent(token) }
 
     @Test
     fun saveVerifiesActualOutputWithoutWritingBluetooth() {
         device.actual = aac48State
 
-        val result = submit(SubmissionIntent.SAVE)
+        val result = submit(SubmissionIntent(false, SAVE_TARGET))
 
-        assertEquals(ApplyEngine.Status.VERIFIED, result.status())
-        assertEquals(aac48State, result.actual())
+        assertEquals(ApplyEngine.Status.VERIFIED, result.status)
+        assertEquals(aac48State, result.actual)
         assertTrue(device.writes.isEmpty())
     }
 
     @Test
     fun saveDoesNotApplyWhenActualOutputHasChanged() {
-        val result = submit(SubmissionIntent.SAVE)
+        val result = submit(SubmissionIntent(false, SAVE_TARGET))
 
-        assertEquals(ApplyEngine.Status.DIFFERENT, result.status())
+        assertEquals(ApplyEngine.Status.DIFFERENT, result.status)
         assertTrue(device.writes.isEmpty())
     }
 
     @Test
     fun applyWaitsForMatchingReadback() {
         var waits = 0
-        val result = submit(SubmissionIntent.APPLY) {
+        val result = submit(SubmissionIntent(true)) {
             if (++waits == 2) device.actual = aac48State
         }
 
-        assertEquals(ApplyEngine.Status.VERIFIED, result.status())
-        assertEquals(aac48State, result.actual())
+        assertEquals(ApplyEngine.Status.VERIFIED, result.status)
+        assertEquals(aac48State, result.actual)
         assertEquals(listOf(aac48Request), device.writes)
     }
 
     @Test
     fun mismatchedReadbackDoesNotClaimSuccessOrRewrite() {
-        val result = submit(SubmissionIntent.APPLY)
+        val result = submit(SubmissionIntent(true))
 
-        assertEquals(ApplyEngine.Status.DIFFERENT, result.status())
-        assertEquals(aac44State, result.actual())
+        assertEquals(ApplyEngine.Status.DIFFERENT, result.status)
+        assertEquals(aac44State, result.actual)
         assertEquals(listOf(aac48Request), device.writes)
     }
 
@@ -60,9 +61,9 @@ class ManualSubmissionTest {
     fun missingReadbackIsNotVerification() {
         device.actual = null
 
-        val result = submit(SubmissionIntent.APPLY)
+        val result = submit(SubmissionIntent(true))
 
-        assertEquals(ApplyEngine.Status.UNVERIFIED, result.status())
+        assertEquals(ApplyEngine.Status.UNVERIFIED, result.status)
         assertEquals(listOf(aac48Request), device.writes)
     }
 
@@ -70,15 +71,15 @@ class ManualSubmissionTest {
     fun expiredOperationDoesNotWrite() {
         gate.invalidate()
 
-        assertEquals(ApplyEngine.Status.CANCELLED, submit(SubmissionIntent.APPLY).status())
+        assertEquals(ApplyEngine.Status.CANCELLED, submit(SubmissionIntent(true)).status)
         assertTrue(device.writes.isEmpty())
     }
 
     @Test
     fun invalidationDuringReadbackStopsTheOperation() {
-        val result = submit(SubmissionIntent.APPLY) { gate.invalidate() }
+        val result = submit(SubmissionIntent(true)) { gate.invalidate() }
 
-        assertEquals(ApplyEngine.Status.CANCELLED, result.status())
+        assertEquals(ApplyEngine.Status.CANCELLED, result.status)
         assertEquals(listOf(aac48Request), device.writes)
     }
 }

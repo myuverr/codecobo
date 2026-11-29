@@ -3,6 +3,7 @@
 package com.myuverr.codecobo.ui.settings
 
 import com.myuverr.codecobo.core.CodecRequest
+import com.myuverr.codecobo.core.CodecId
 import com.myuverr.codecobo.core.DeviceProfile
 import com.myuverr.codecobo.ui.management.OwnAssociation
 import org.junit.Assert.assertEquals
@@ -13,7 +14,7 @@ import org.junit.Test
 
 class AssociationRowsTest {
     private fun profile(address: String) =
-        DeviceProfile(address, "Saved", "AAC", CodecRequest(1, 2), true, 1)
+        DeviceProfile(address, "Saved", "AAC", CodecRequest(CodecId.Legacy(1), 2), true, 1)
 
     @Test
     fun savedFlagMatchesAddressesIgnoringCase() {

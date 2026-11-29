@@ -153,7 +153,7 @@ class CodecStatusService : Service() {
 
     private fun currentScope(): ReadScope {
         val repository = requireNotNull(bluetooth)
-        return ReadScope(repository.connectionGeneration(), repository.activityGeneration(), resources.configuration.locales.toLanguageTags())
+        return ReadScope(repository.connectionGeneration, repository.activityGeneration, resources.configuration.locales.toLanguageTags())
     }
 
     private fun syncScope() {
@@ -185,7 +185,7 @@ class CodecStatusService : Service() {
         dirty = true
         sequence++
         RestoreTrace.event(this, "", "codec_observer", "notification.read_requested",
-            "sequence=$sequence generation=${repository.connectionGeneration()}")
+            "sequence=$sequence generation=${repository.connectionGeneration}")
         if (latest == null) publish(Frame(body = getString(R.string.notification_status_reading)))
         if (!reading) scheduleRead(0)
     }
@@ -290,7 +290,7 @@ class CodecStatusService : Service() {
         for (attempt in 0 until 20) {
             if (closed) break
             try {
-                devices = repository.devices().filterNot { repository.disconnectedHint(it.address()) }
+                devices = repository.devices().filterNot { repository.disconnectedHint(it.address) }
                 break
             } catch (error: SecurityException) { throw error }
             catch (error: IllegalStateException) {
@@ -300,19 +300,19 @@ class CodecStatusService : Service() {
         }
         if (Thread.currentThread().isInterrupted) throw InterruptedException()
         if (devices.isEmpty()) return idleFrame()
-        val device = devices.firstOrNull { it.active() }
+        val device = devices.firstOrNull { it.active }
             ?: return Frame(body = getString(R.string.notification_active_unavailable), retryable = true, deviceCount = devices.size)
         if (closed || Thread.currentThread().isInterrupted) throw InterruptedException()
         return try {
-            val actual = repository.read(device.address())
+            val actual = repository.read(device.address)
             val audio = AudioText(resources)
-            Frame(device.name(), getString(R.string.notification_audio_line, actual.codecName(),
-                audio.rate(actual.actual().sampleRate()), audio.suffix(actual.actual())), ready = true, deviceCount = devices.size)
+            Frame(device.name, getString(R.string.notification_audio_line, CodecNames.actual(resources, actual),
+                audio.rate(actual.actual.sampleRate), audio.suffix(actual.actual)), ready = true, deviceCount = devices.size)
         } catch (error: Exception) {
-            Frame(device.name(), getString(R.string.notification_device_unreadable), error.toString(),
+            Frame(device.name, getString(R.string.notification_device_unreadable), error.toString(),
                 retryable = true, deviceCount = devices.size)
         } catch (error: LinkageError) {
-            Frame(device.name(), getString(R.string.notification_device_unreadable), error.toString(),
+            Frame(device.name, getString(R.string.notification_device_unreadable), error.toString(),
                 retryable = true, deviceCount = devices.size)
         }
     }

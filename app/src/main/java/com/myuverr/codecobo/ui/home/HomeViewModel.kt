@@ -8,7 +8,9 @@ import androidx.compose.runtime.setValue
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import com.myuverr.codecobo.controller.ScreenState
+import com.myuverr.codecobo.core.CodecId
 import com.myuverr.codecobo.core.CodecRequest
+import com.myuverr.codecobo.core.LdacQuality
 import com.myuverr.codecobo.core.SubmissionIntent
 import com.myuverr.codecobo.platform.ProfileFacts
 
@@ -21,14 +23,14 @@ internal class HomeViewModel(private val savedState: SavedStateHandle) : ViewMod
     fun attachController() {
         // Revisions and in-flight operations belong to the Activity's controller instance.
         editorRevision = null
-        val draft = if (state.screen?.savePending() == true) EmptyDraft else state.draft
+        val draft = if (state.screen?.savePending == true) EmptyDraft else state.draft
         publish(HomeState(draft = draft))
     }
 
     fun updateSources(screen: ScreenState, devicesKnown: Boolean, facts: ProfileFacts?) {
         // An empty list before A2DP discovery is not a confirmed device change.
         val draft = if (devicesKnown) {
-            val revision = screen.editorRevision()
+            val revision = screen.editorRevision
             val invalidated = editorRevision != null && editorRevision != revision
             editorRevision = revision
             state.draft.reconcile(screen, facts, invalidated)
@@ -38,7 +40,7 @@ internal class HomeViewModel(private val savedState: SavedStateHandle) : ViewMod
 
     fun selectDevice(address: String): Boolean {
         val screen = state.connection ?: return false
-        if (screen.busy() || address == screen.selectedAddress() || screen.devices().none { it.address() == address }) {
+        if (screen.busy || address == screen.selectedAddress || screen.devices.none { it.address == address }) {
             return false
         }
         changeDraft(HomeDraft(editor = HomeEditor(deviceAddress = address)))
@@ -47,12 +49,12 @@ internal class HomeViewModel(private val savedState: SavedStateHandle) : ViewMod
 
     fun editSaved(address: String): EditSavedResult {
         val screen = state.screen ?: return EditSavedResult.Ignored
-        if (screen.busy()) return EditSavedResult.Ignored
-        val target = screen.devices().firstOrNull { it.address().equals(address, ignoreCase = true) }?.address()
+        if (screen.busy) return EditSavedResult.Ignored
+        val target = screen.devices.firstOrNull { it.address.equals(address, ignoreCase = true) }?.address
             ?: return EditSavedResult.Disconnected
         val facts = state.facts ?: return EditSavedResult.Ignored
-        val pending = facts.profile(target)?.request()?.let { SavedDraft(target, it) }
-        val sameDevice = target == screen.selectedAddress()
+        val pending = facts.profile(target)?.request?.let { SavedDraft(target, it) }
+        val sameDevice = target == screen.selectedAddress
         val draft = if (sameDevice) {
             state.draft.copy(pendingSaved = pending).reconcile(screen, facts, editorInvalidated = false)
         } else HomeDraft(editor = HomeEditor(deviceAddress = target), pendingSaved = pending)
@@ -60,32 +62,45 @@ internal class HomeViewModel(private val savedState: SavedStateHandle) : ViewMod
         return EditSavedResult.OpenHome(deviceToSelect = target.takeUnless { sameDevice })
     }
 
-    fun selectParameter(kind: ParameterKind, value: Int) {
-        if (!state.canEditDraft) return
-        val editor = state.editor
-        val capabilities = state.capabilities
-        val edited = when (kind) {
-            ParameterKind.CODEC -> editor.selectCodec(value, capabilities)
-            ParameterKind.RATE -> editor.selectRate(value, capabilities)
-            ParameterKind.BITS -> editor.selectBits(value, capabilities)
-            ParameterKind.CHANNEL -> editor.selectChannel(value, capabilities)
-            ParameterKind.QUALITY -> editor.selectQuality(value, capabilities)
+    fun selectCodec(id: CodecId) = edit {
+        val selected = state.codecIds.firstOrNull { it.key == id.key }
+        if (selected == null || selected.key == codecId?.key) this
+        else copy(codecId = selected, ldacQuality = ldacQuality.takeIf { LdacQuality.supports(selected) })
+    }
+
+    fun selectQuality(quality: LdacQuality) = edit {
+        if (quality in state.qualities) copy(ldacQuality = quality.takeUnless { it == ldacQuality }) else this
+    }
+
+    fun selectParameter(kind: ParameterKind, value: Int) = edit {
+        when {
+            kind == ParameterKind.RATE && value in state.rates -> copy(sampleRate = value)
+            kind == ParameterKind.BITS && value in state.bits -> copy(bitsPerSample = value)
+            kind == ParameterKind.CHANNEL && value in state.channels -> copy(channelMode = value)
+            else -> this
         }
-        changeDraft(state.draft.copy(editor = edited, pendingSaved = null))
+    }
+
+    private fun edit(update: HomeEditor.() -> HomeEditor) {
+        if (!state.canEditDraft) return
+        val editor = state.editor.update()
+        if (editor != state.editor) changeDraft(state.draft.copy(editor = editor, pendingSaved = null))
     }
 
     fun setRestore(enabled: Boolean) {
         if (state.busy || state.changingDevice) return
         val address = state.selectedAddress ?: return
-        val savedEnabled = state.saved?.enabled() == true
+        val savedEnabled = state.saved?.enabled == true
         val restore = if (enabled == savedEnabled) null else RestoreDraft(address, enabled)
         changeDraft(state.draft.copy(restore = restore))
     }
 
-    fun submission(): HomeSubmission? = when {
-        state.canPrepare -> HomeSubmission.Prepare
-        state.canSubmit -> state.request?.let { HomeSubmission.Submit(it, state.submission, state.restoreEnabled) }
-        else -> null
+    fun submission(): HomeSubmission? {
+        val editorState = state
+        if (!editorState.canSubmit) return null
+        val intent = editorState.submission ?: return HomeSubmission.Prepare
+        return if (intent.applies || intent.saves) HomeSubmission.Submit(checkNotNull(editorState.request), intent)
+        else HomeSubmission.DisableRestore(checkNotNull(editorState.selectedAddress))
     }
 
     private fun changeDraft(draft: HomeDraft) = publish(state.copy(draft = draft))
@@ -98,10 +113,10 @@ internal class HomeViewModel(private val savedState: SavedStateHandle) : ViewMod
     }
 
     // The in-memory draft drives the UI; an interrupted operation starts from readback on recreation.
-    private fun HomeState.recoveryDraft() = draft.takeUnless { it == EmptyDraft || screen?.savePending() == true }
+    private fun HomeState.recoveryDraft() = draft.takeUnless { it == EmptyDraft || screen?.savePending == true }
 
     private companion object {
-        const val DraftKey = "home.draft"
+        const val DraftKey = "draft"
         val EmptyDraft = HomeDraft()
     }
 }
@@ -114,5 +129,6 @@ internal sealed interface EditSavedResult {
 
 internal sealed interface HomeSubmission {
     data object Prepare : HomeSubmission
-    data class Submit(val request: CodecRequest, val intent: SubmissionIntent, val enableRestore: Boolean) : HomeSubmission
+    data class DisableRestore(val address: String) : HomeSubmission
+    data class Submit(val request: CodecRequest, val intent: SubmissionIntent) : HomeSubmission
 }

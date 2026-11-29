@@ -145,14 +145,14 @@ public final class DeviceConnectionChecks {
                 for (int i = 0; eligible && i < 20 && valid && !request.done().expired; i++) {
                     if (!repository.enabled())
                         break;
-                    generation = repository.connectionGeneration();
+                    generation = repository.getConnectionGeneration();
                     try {
                         found = repository.devices()
                                     .stream()
-                                    .filter(d -> !repository.disconnectedHint(d.address()))
+                                    .filter(d -> !repository.disconnectedHint(d.getAddress()))
                                     .collect(java.util.stream.Collectors.toList());
                         boolean ready = targetAddress == null || !request.appearing()
-                            || found.stream().anyMatch(d -> d.address().equals(targetAddress));
+                            || found.stream().anyMatch(d -> d.getAddress().equals(targetAddress));
                         if (ready || i == 19)
                             break;
                     } catch (SecurityException e) {
@@ -173,7 +173,7 @@ public final class DeviceConnectionChecks {
                             "reason=association_invalid_or_no_enabled_features");
                     else if (error != null)
                         failed(error);
-                    else if (generation == repository.connectionGeneration())
+                    else if (generation == repository.getConnectionGeneration())
                         dispatch(found, generation);
                     else
                         state.log(request, "connection.check_stale", "reason=connection_generation_changed");
@@ -190,10 +190,10 @@ public final class DeviceConnectionChecks {
                 return;
             var store = new ProfileStore(c);
             if (targetAddress != null && !request.appearing()
-                && devices.stream().noneMatch(d -> d.address().equals(targetAddress)))
+                && devices.stream().noneMatch(d -> d.getAddress().equals(targetAddress)))
                 store.connection(targetAddress, false);
             if (!valid || request.done().expired
-                || observedGeneration != lease.repository().connectionGeneration())
+                || observedGeneration != lease.repository().getConnectionGeneration())
                 return;
             if (StatusNotifications.enabled(c)
                 && (request.restore() || request.epoch() == StatusNotifications.generation(c))) {
@@ -207,18 +207,18 @@ public final class DeviceConnectionChecks {
             }
             if (request.restore() && store.active()) {
                 for (var device : devices) {
-                    var profile = store.get(device.address());
-                    if (profile == null || !profile.enabled())
+                    // Presence can retry a recorded A2DP connection, but observing an online device isn't a new connection.
+                    long session = store.pendingRestoreSession(device.getAddress());
+                    if (session == 0)
                         continue;
-                    long session = store.connection(device.address(), true);
                     if (valid && !request.done().expired
-                        && observedGeneration == lease.repository().connectionGeneration())
+                        && observedGeneration == lease.repository().getConnectionGeneration())
                         // Keep the receipt through dispatch, not merely through I/O queue admission.
                         RestoreService
-                            .requestCheck(c, device.address(), request.source(), request.id(), session,
+                            .requestCheck(c, device.getAddress(), request.source(), request.id(), session,
                                 ()
                                     -> valid && !request.done().expired
-                                    && observedGeneration == lease.repository().connectionGeneration())
+                                    && observedGeneration == lease.repository().getConnectionGeneration())
                             .join();
                 }
             }

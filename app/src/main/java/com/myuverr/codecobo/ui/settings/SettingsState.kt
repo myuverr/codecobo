@@ -21,5 +21,5 @@ internal data class SettingsState(
     val systemLocales: LocaleList,
 ) {
     val canChangeLanguage: Boolean
-        get() = connection?.let { !it.busy() && !it.savePending() } != false
+        get() = connection?.let { !it.busy && !it.savePending } != false
 }

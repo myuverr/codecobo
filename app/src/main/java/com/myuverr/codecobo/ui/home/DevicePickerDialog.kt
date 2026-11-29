@@ -31,15 +31,15 @@ internal fun DevicePickerDialog(state: HomeState, onDismiss: () -> Unit, onSelec
             Text(stringResource(R.string.home_connected_devices), style = MaterialTheme.typography.titleLarge)
             Spacer(Modifier.height(8.dp))
             Column(Modifier.selectableGroup(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                for (device in state.connection?.devices().orEmpty()) key(device.address()) {
+                for (device in state.connection?.devices.orEmpty()) key(device.address) {
                     ChoiceSheetItem(
-                        title = device.name(),
-                        selected = device.address() == state.selectedAddress,
-                        tag = "device-choice-${device.address()}",
-                        description = device.address(),
+                        title = device.name,
+                        selected = device.address == state.selectedAddress,
+                        tag = "device-choice-${device.address}",
+                        description = device.address,
                         enabled = !state.busy,
                         leading = { Icon(painterResource(R.drawable.ic_home_headphones), null) },
-                        onClick = { onSelected(device.address()) },
+                        onClick = { onSelected(device.address) },
                     )
                 }
             }

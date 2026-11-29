@@ -104,7 +104,7 @@ private fun themeIcon(theme: ThemePreference?): Int = when (theme) {
 @Composable
 internal fun modeName(state: SettingsState): String = stringResource(
     if (state.connection == null) R.string.settings_not_read
-    else if (state.connection.shizukuMode()) R.string.access_mode_shizuku else R.string.access_mode_system,
+    else if (state.connection.shizukuMode) R.string.access_mode_shizuku else R.string.access_mode_system,
 )
 
 @Composable
