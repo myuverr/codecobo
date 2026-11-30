@@ -11,6 +11,8 @@ import com.myuverr.codecobo.core.CodecRequest
 import com.myuverr.codecobo.core.CodecRules
 import com.myuverr.codecobo.core.DeviceProfile
 import com.myuverr.codecobo.core.LdacQuality
+import com.myuverr.codecobo.core.LhdcCodec
+import com.myuverr.codecobo.core.LhdcQuality
 import java.util.concurrent.Callable
 import java.util.concurrent.ExecutionException
 import java.util.concurrent.ArrayBlockingQueue
@@ -32,19 +34,45 @@ internal data class StoredProfile(
             if (type.toLong() != codecId) return null
             CodecId.Legacy(type)
         }
-        val tuning = quality?.let { LdacQuality.decode(it) ?: return null }
-        val request = CodecRequest(id, rate, bits, channel, tuning)
+        val policy = quality?.takeIf { LdacQuality.supports(id) }?.let(LdacQuality::decode)
+        val bitrate = if (quality != null && policy == null) decodeBitrate(id, quality) ?: return null else null
+        val request = CodecRequest(id, rate, bits, channel, ldacPolicy = policy, lhdcQuality = bitrate)
         if (ProfileStore.address(address) != address || revision <= 0 || !CodecRules.sane(request)) return null
         return DeviceProfile(address, name, codecName, request, enabled, revision)
     }
 
     companion object {
+        // Older stacks may only identify LHDC from the system name. Store the confirmed
+        // version alongside the command word; a saved display label is not a restore input.
+        private const val STORED_V34 = 0x10000L
+        private const val STORED_V5 = 0x20000L
+        private const val WORD_MASK = 0xFFFFL
+
+        private fun decodeBitrate(id: CodecId, value: Long): LhdcQuality? {
+            val known = LhdcCodec.fromId(id)
+            val word = value and WORD_MASK
+            val version = when (value xor word) {
+                0L -> known
+                STORED_V34 -> LhdcCodec.V34.takeIf { known == null }
+                STORED_V5 -> LhdcCodec.V5.takeIf { known == null }
+                else -> null
+            } ?: return null
+            return version.decode(word)?.takeIf { it.encodedWord() == word }
+        }
+
+        fun storedBitrate(id: CodecId, bitrate: LhdcQuality): Long? {
+            val word = bitrate.encodedWord() ?: return null
+            if (LhdcCodec.fromId(id) != null) return word
+            return word or if (bitrate.codec == LhdcCodec.V34) STORED_V34 else STORED_V5
+        }
+
         fun from(address: String, name: String, codecName: String, target: CodecRequest,
-            enabled: Boolean, revision: Long): StoredProfile = StoredProfile(
-            address, name, codecName, target.id is CodecId.Extended, target.id.rawValue,
-            target.sampleRate, target.bitsPerSample, target.channelMode, target.ldacQuality?.code,
-            enabled, revision,
-        )
+            enabled: Boolean, revision: Long): StoredProfile? {
+            val value = target.lhdcQuality?.let { storedBitrate(target.id, it) ?: return null }
+                ?: target.ldacPolicy?.code
+            return StoredProfile(address, name, codecName, target.id is CodecId.Extended, target.id.rawValue,
+                target.sampleRate, target.bitsPerSample, target.channelMode, value, enabled, revision)
+        }
     }
 }
 

@@ -6,7 +6,10 @@ import android.content.Context
 import androidx.lifecycle.LiveData
 import com.myuverr.codecobo.core.CodecRequest
 import com.myuverr.codecobo.core.CodecRules
+import com.myuverr.codecobo.core.CodecState
 import com.myuverr.codecobo.core.DeviceProfile
+import com.myuverr.codecobo.core.v5Tag
+import com.myuverr.codecobo.core.withLhdcTag
 import java.text.DateFormat
 import java.util.Date
 import java.util.Locale
@@ -40,13 +43,17 @@ class ProfileStore(context: Context) {
         val address = address(value) ?: return false
         return persistence.access(changed = true) { dao ->
             if (!eligible.asBoolean) return@access false
-            val previous = dao.profile(address)?.profile()
+            val stored = dao.profile(address)
+            val previous = stored?.profile()
+            val next = StoredProfile.from(address, name, codecName, target, enabled = true, revision = 0)
+                ?: return@access false
             val revision = if (previous?.enabled == true && CodecRules.sameSavedTarget(previous.request, target)) {
+                if (next.quality != stored.quality) dao.put(stored.copy(quality = next.quality))
                 previous.revision
             } else {
                 val state = checkNotNull(dao.state())
                 val nextRevision = Math.addExact(state.revision, 1)
-                dao.put(StoredProfile.from(address, name, codecName, target, enabled = true, revision = nextRevision))
+                dao.put(next.copy(revision = nextRevision))
                 dao.put(state.copy(revision = nextRevision))
                 nextRevision
             }
@@ -152,11 +159,33 @@ class ProfileStore(context: Context) {
         }
     }
 
-    fun recordResult(value: String?, generation: Long, revision: Long, message: String?): Boolean {
+    internal fun rememberQualityTag(address: String, actual: CodecState, eligible: BooleanSupplier) {
+        if (actual.v5Tag == null) return
+        persistence.access(changed = true) { dao ->
+            if (!eligible.asBoolean) return@access
+            dao.rememberQualityTag(address, actual)
+            if (!eligible.asBoolean) throw CancellationException("Profile request expired")
+        }
+    }
+
+    private fun ProfileDao.rememberQualityTag(address: String, actual: CodecState) {
+        val stored = profile(address) ?: return
+        val request = stored.profile()?.request ?: return
+        val updated = request.withLhdcTag(actual)
+        if (updated == request) return
+        val bitrate = updated.lhdcQuality ?: return
+        val word = StoredProfile.storedBitrate(request.id, bitrate) ?: return
+        put(stored.copy(quality = word))
+    }
+
+    @JvmOverloads
+    fun recordResult(value: String?, generation: Long, revision: Long, message: String?, actual: CodecState? = null): Boolean {
         val address = address(value) ?: return false
-        return persistence.access { dao ->
+        val observation = actual?.takeIf { it.v5Tag != null }
+        return persistence.access(changed = observation != null) { dao ->
             if (!current(dao, address, generation, revision)) return@access false
             dao.put(StoredResult(address, DateFormat.getDateTimeInstance().format(Date()) + "\n" + bounded(message)))
+            observation?.let { dao.rememberQualityTag(address, it) }
             true
         }
     }
