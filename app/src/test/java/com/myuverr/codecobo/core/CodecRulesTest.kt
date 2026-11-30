@@ -2,7 +2,9 @@
 
 package com.myuverr.codecobo.core
 
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -46,17 +48,38 @@ class CodecRulesTest {
     fun ldacRepresentationsMatchWithoutAliasingOtherIdsOrDomains() {
         val signExtended = CodecId.Extended(0xffffffffaa012dffuL.toLong())
         val sony = CodecId.Extended(0x00aa012dffL)
-        val target = CodecRequest(signExtended, 2, 1, 2, LdacQuality.BALANCED)
+        val target = CodecRequest(signExtended, 2, 1, 2, ldacPolicy = LdacQuality.BALANCED)
         val observed = CodecState(sony, 2, 1, 2, CodecSpecific(one = 1001))
         assertTrue(CodecRules.valid(target, listOf(CodecCapability(sony, 2, 1, 2))))
         assertTrue(CodecRules.matches(target, observed))
         assertFalse(CodecRules.matches(target, observed.copy(specific = CodecSpecific(one = 1000))))
-        assertFalse(CodecRules.valid(aac48Request.copy(ldacQuality = LdacQuality.BALANCED), aacCapabilities))
+        assertFalse(CodecRules.valid(aac48Request.copy(ldacPolicy = LdacQuality.BALANCED), aacCapabilities))
 
         val sbc = CodecRequest(CodecId.Legacy(0), 2)
         assertTrue(CodecRules.matches(sbc, CodecState(sbc.id, 2, 1, 2)))
         assertFalse(CodecRules.matches(sbc, CodecState(CodecId.Extended(0), 2, 1, 2)))
         assertFalse(CodecRules.sane(sbc.copy(id = CodecId.Legacy(1_000_000))))
+    }
+
+    @Test
+    fun confirmsTheLhdcLevelAndCapturesTheActualTag() {
+        val id = CodecId.Extended(0x4C35053AFF)
+        val target = CodecRequest(id, 2, 1, 2, lhdcQuality = LhdcQuality(LhdcCodec.V5, 6, 0x8000))
+        val actual = CodecState(id, 2, 1, 2, CodecSpecific(one = 0x354A06))
+
+        assertEquals(LhdcQuality(LhdcCodec.V5, 6, 0x4000), CodecRules.confirmedRequest(target, actual)?.lhdcQuality)
+        assertNull(CodecRules.confirmedRequest(target, actual.copy(specific = CodecSpecific(one = 0x4009))))
+        assertTrue(CodecRules.matches(target.copy(lhdcQuality = null), actual))
+    }
+
+    @Test
+    fun aNameIdentifiedRequirementNeedsTheSameVersionInTheTargetCapability() {
+        val id = CodecId.Legacy(19)
+        val target = CodecRequest(id, 2, 1, 2, lhdcQuality = LhdcQuality(LhdcCodec.V5, 6))
+        val row = CodecCapability(id, 2, 1, 2, systemName = "LHDC V5")
+        assertTrue(CodecRules.valid(target, listOf(row)))
+        assertFalse(CodecRules.valid(target, listOf(row.copy(systemName = "LHDC"))))
+        assertFalse(CodecRules.valid(target, listOf(row.copy(systemName = "LHDC V3"))))
     }
 
     @Test
