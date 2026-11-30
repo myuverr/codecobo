@@ -331,20 +331,35 @@ public final class RestoreService extends Service {
                         throw e;
                     }
                 }
-                public void write(CodecRequest request) throws Exception {
+                public Long sessionLhdcTag(com.myuverr.codecobo.core.CodecId id) {
+                    return operation.sessionLhdcTag(id);
+                }
+                public CodecRequest write(CodecRequest request) throws Exception {
                     trace.log(RestoreService.this, "restore.write_started", attempt + " target=" + request);
                     try {
-                        operation.write(request);
-                        trace.log(RestoreService.this, "restore.write_returned", "verification_pending=true");
+                        var submitted = operation.write(request);
+                        trace.log(RestoreService.this, "restore.write_returned", "verification_pending=" + (submitted != null));
+                        return submitted;
                     } catch (Exception | LinkageError e) {
                         trace.failure(RestoreService.this, "restore.write_failed", e);
                         throw e;
                     }
                 }
                 public CodecState read() throws Exception {
-                    trace.log(RestoreService.this, "restore.verification_read_started", attempt);
+                    trace.log(RestoreService.this, "restore.read_started", attempt);
                     try {
                         var value = operation.read();
+                        trace.log(RestoreService.this, "restore.read_finished", "actual=" + value);
+                        return value;
+                    } catch (Exception | LinkageError e) {
+                        trace.failure(RestoreService.this, "restore.read_failed", e);
+                        throw e;
+                    }
+                }
+                public CodecState readBack() throws Exception {
+                    trace.log(RestoreService.this, "restore.verification_read_started", attempt);
+                    try {
+                        var value = operation.readBack();
                         trace.log(
                             RestoreService.this, "restore.verification_read_finished", "actual=" + value);
                         return value;
@@ -361,8 +376,8 @@ public final class RestoreService extends Service {
                 bluetooth.refreshAfterRestore(generation);
                 profiles.recordResult(address, session, revision,
                     result.getStatus() + " · " + result.getDetail() + "\nTarget: " + profile.getRequest()
-                        + "\nVerified actual: "
-                        + (result.getActual() == null ? "Unavailable" : result.getActual()));
+                        + "\nLast observed output: "
+                        + (result.getActual() == null ? "Unavailable" : result.getActual()), result.getActual());
                 profiles.backgroundError("");
             }
         } finally {
