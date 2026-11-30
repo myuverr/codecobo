@@ -220,7 +220,7 @@ internal class CodecController(
             known = true
             address = found.firstOrNull { it.address == requested }?.address
                 ?: (found.firstOrNull { it.active } ?: found.singleOrNull())?.address
-            if (address != null) value = bluetooth.read(address)
+            if (address != null) value = bluetooth.readForDisplay(address)
             ""
         } catch (error: Exception) {
             describe(error)
@@ -275,7 +275,7 @@ internal class CodecController(
         emit()
     }
 
-    fun submit(request: CodecRequest, intent: SubmissionIntent,
+    fun submit(request: CodecRequest, intent: SubmissionIntent, explicitLhdcEdit: Boolean,
         pending: Consumer<IntentSender>, completed: Consumer<String>) {
         val current = state()
         if (!current.canEdit || !CodecRules.valid(request, current.snapshot?.capabilities.orEmpty())) {
@@ -284,7 +284,8 @@ internal class CodecController(
             completed.accept(app.getString(messageId))
             return
         }
-        beginSave(checkNotNull(current.selectedAddress), SaveAction.Configure(request, intent), pending, completed)
+        beginSave(checkNotNull(current.selectedAddress), SaveAction.Configure(request, intent, explicitLhdcEdit),
+            pending, completed)
     }
 
     fun prepareEdit(pending: Consumer<IntentSender>, completed: Consumer<String>) {
@@ -447,7 +448,7 @@ internal class CodecController(
         val deviceName = devices.firstOrNull { it.address == transaction.address }?.name ?: transaction.address
         worker.execute {
             val result = executeSubmission(transaction, action, deviceName)
-            main.post { finishSubmission(transaction, action.intent, result) }
+            main.post { finishSubmission(transaction, action, result) }
         }
     }
 
@@ -468,7 +469,10 @@ internal class CodecController(
         var error: String? = null
         val outcome = try {
             val device = bluetooth.operation(address) { current(transaction) }
-            ManualSubmission { Thread.sleep(500) }.execute(device, request, intent) { current(transaction) }
+            val saved = if (intent.applies && request.lhdcQuality?.codec?.negotiatesTag == true) {
+                profiles.get(address)?.request
+            } else null
+            ManualSubmission { Thread.sleep(500) }.execute(device, request, intent, saved) { current(transaction) }
         } catch (failure: Exception) {
             error = describe(failure)
             null
@@ -507,11 +511,21 @@ internal class CodecController(
                 profileNote = "\nFinal output unavailable or changed; previous profile retained"
             }
         }
-        return SubmissionResult(outcome, fresh, confirmed != null, error, profileUpdated, profileNote)
+        val observed = fresh?.actual ?: outcome?.actual
+        if (!profileUpdated && observed != null && current(transaction)) {
+            try {
+                profiles.rememberQualityTag(address, observed) { current(transaction) }
+            } catch (failure: RuntimeException) {
+                profileNote += "\nCould not update the stored LHDC tag: ${describe(failure)}"
+            }
+        }
+        val display = fresh ?: if (current(transaction)) bluetooth.lastReported(address) else null
+        return SubmissionResult(outcome, display, confirmed != null, error, profileUpdated, profileNote)
     }
 
-    private fun finishSubmission(transaction: SaveTransaction, intent: SubmissionIntent, result: SubmissionResult) {
+    private fun finishSubmission(transaction: SaveTransaction, action: SaveAction.Configure, result: SubmissionResult) {
         if (!current(transaction)) return
+        val (_, intent, explicitLhdcEdit) = action
         val (outcome, fresh, readbackMatches, failure, profileUpdated, profileNote) = result
         val saved = intent.saves && profileUpdated
         val disablesRestore = intent.profile == ProfileUpdate.DISABLE_RESTORE
@@ -519,7 +533,8 @@ internal class CodecController(
         val notice = transaction.takeNotice()
         operations.invalidate()
         releaseSave()
-        editorRevision++
+        val keepSelection = intent.applies && !verified && explicitLhdcEdit
+        if (!keepSelection) editorRevision++
         snapshot = fresh
         retainOutcome = true
         messageId = when {
@@ -549,6 +564,7 @@ internal class CodecController(
         }
         emit()
         val completed = when {
+            explicitLhdcEdit && (!verified || (intent.saves && !saved)) -> R.string.controller_save_failed
             !verified -> messageId
             disablesRestore -> if (profileUpdated) R.string.controller_restore_disabled
                 else R.string.controller_restore_change_failed

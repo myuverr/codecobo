@@ -42,22 +42,23 @@ class HomeEditorTest {
     @Test
     fun explicitCodecAndQualitySurviveChangesToLiveCodecWhileUneditedFieldsFollowWhenCompatible() {
         val rows = rows + CodecCapability(ldac, 2 or 8, 1 or 2, 1 or 2)
-        val editor = HomeEditor(codecId = ldac, ldacQuality = LdacQuality.ADAPTIVE)
+        val editor = HomeEditor(codecId = ldac, ldacPolicy = LdacQuality.ADAPTIVE)
         val actual = CodecState(unknownHigh, 8, 2, 1)
 
-        assertEquals(CodecRequest(ldac, 8, 2, 1, LdacQuality.ADAPTIVE), editor.request(actual, rows))
-        assertEquals(CodecRequest(ldac, 2, 1, 2, LdacQuality.ADAPTIVE),
+        assertEquals(CodecRequest(ldac, 8, 2, 1, ldacPolicy = LdacQuality.ADAPTIVE), editor.request(actual, rows))
+        assertEquals(CodecRequest(ldac, 2, 1, 2, ldacPolicy = LdacQuality.ADAPTIVE),
             editor.request(actual.copy(sampleRate = 2, bitsPerSample = 1, channelMode = 2), rows))
     }
 
     @Test
-    fun anExplicitLdacPolicyCannotBeDroppedToMakeAnotherCodecExecutable() {
-        val rows = rows + CodecCapability(ldac, 2, 1, 2)
-        val editor = HomeEditor(ldacQuality = LdacQuality.CONNECTION)
+    fun anEmptyOptionSetOmitsTheParameterWithoutConsumingItsDraft() {
+        val capability = CodecCapability(unknownLow, 2, 0, 2)
+        val actual = CodecState(unknownLow, 2, 1, 2)
+        val editor = HomeEditor(bitsPerSample = 2)
 
-        assertNull(editor.request(CodecState(unknownHigh, 2, 1, 2), rows))
-        assertEquals(CodecRequest(ldac, 2, 1, 2, LdacQuality.CONNECTION),
-            editor.request(CodecState(ldac, 2, 1, 2), rows))
+        assertEquals(CodecRequest(unknownLow, 2, channelMode = 2), editor.request(actual, listOf(capability)))
+        assertEquals(2, editor.bitsPerSample)
+        assertEquals(CodecRequest(unknownLow, 2, 2, 2), editor.request(actual, listOf(capability.copy(bitsPerSampleMask = 2))))
     }
 
     @Test
@@ -76,4 +77,7 @@ class HomeEditorTest {
             assertEquals(request, CodecRules.confirmedRequest(request, actual.copy(sampleRate = 8)))
         }
     }
+
+    private fun HomeEditor.request(actual: CodecState, capabilities: List<CodecCapability>): CodecRequest? =
+        resolve(actual, capabilities).request()
 }

@@ -18,7 +18,10 @@ internal class FakeDevice(var actual: CodecState? = aac44State) : RestoreEngine.
     override fun associated() = isAssociated
     override fun snapshot() = RestoreEngine.Ready(actual, capabilities)
     override fun read() = actual
-    override fun write(request: CodecRequest) {
+    // No cached report: every read already reflects the last write.
+    override fun readBack() = read()
+    override fun write(request: CodecRequest): CodecRequest {
         writes += request
+        return request
     }
 }

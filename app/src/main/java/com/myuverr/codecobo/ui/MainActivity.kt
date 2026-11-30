@@ -121,7 +121,7 @@ internal class MainActivity : ComponentActivity(), LibraryPanel.Actions, Setting
     private fun submit(submission: HomeSubmission) = when (submission) {
         HomeSubmission.Prepare -> controller.prepareEdit(::openAssociation, ::submissionCompleted)
         is HomeSubmission.DisableRestore -> enabled(submission.address, false)
-        is HomeSubmission.Submit -> controller.submit(submission.request, submission.intent,
+        is HomeSubmission.Submit -> controller.submit(submission.request, submission.intent, submission.explicitLhdcEdit,
             ::openAssociation, ::submissionCompleted)
     }
 

@@ -15,7 +15,8 @@ Codecobo es una herramienta de código abierto para gestionar los códecs Blueto
 
 ## Funciones
 
-- Consulta el códec, la frecuencia de muestreo, la profundidad de bits, el modo de canal y la calidad LDAC actuales.
+- Consulta el códec, la frecuencia de muestreo, la profundidad de bits y el modo de canal actuales.
+- Ajusta la política de calidad de reproducción de LDAC o el nivel de tasa de bits de LHDC V3/V4 y V5. Las tasas de LHDC son nominales; los dispositivos pueden no aceptar todos los niveles.
 - Ajusta los parámetros de audio y consulta el resultado en el dispositivo.
 - Guarda la configuración de cada dispositivo y restáurala cuando vuelva a conectarse.
 - Activa o desactiva la restauración por dispositivo, o páusala para todos.

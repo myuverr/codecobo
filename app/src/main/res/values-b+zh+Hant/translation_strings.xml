@@ -13,7 +13,9 @@
     <string name="audio_policy_connection">連線穩定性優先</string>
     <string name="audio_policy_adaptive">自動調整</string>
     <string name="audio_policy_unknown">模式未知</string>
+    <string name="audio_bitrate_unspecified">未指定目標位元速率</string>
     <string name="audio_field_separator">" · "</string>
+    <string name="audio_bitrate_unknown">目標位元速率不明</string>
     <string name="audio_detail_suffix">" · %1$s"</string>
     <!-- controller_strings.xml -->
     <string name="controller_reading">正在讀取 Bluetooth 狀態</string>
@@ -52,7 +54,7 @@
     <string name="controller_save_unverified">無法驗證裝置輸出，未儲存或套用任何設定。</string>
     <string name="controller_applied">已套用</string>
     <string name="controller_applied_not_saved">已套用，但未儲存</string>
-    <string name="controller_save_failed">無法儲存設定</string>
+    <string name="controller_save_failed">儲存失敗</string>
     <string name="controller_applied_and_saved">已套用並儲存</string>
     <string name="controller_saved">已儲存</string>
     <string name="controller_checking_restore">正在檢查還原設定</string>
@@ -91,6 +93,8 @@
     <string name="home_actual_legend">裝置輸出</string>
     <string name="home_restore">連線時還原</string>
     <string name="home_actual_description">裝置的實際輸出，%1$s，%2$s</string>
+    <string name="home_last_output_description">裝置上次回報的輸出，%1$s，%2$s</string>
+    <string name="home_last_output">上次回報的輸出</string>
     <string name="home_actual_unreadable_description">目前無法取得裝置的實際輸出</string>
     <string name="home_actual_unreadable">無法取得裝置輸出</string>
     <string name="home_state_both">裝置輸出與目標設定</string>
@@ -112,6 +116,7 @@
     <string name="home_bits">藍牙音訊每單位樣本位元數</string>
     <string name="home_channel">藍牙音訊聲道模式</string>
     <string name="home_quality">藍牙音訊 LDAC 轉碼器：播放品質</string>
+    <string name="home_target_bitrate">LHDC 目標位元速率</string>
     <string name="home_restore_pending_description">%1$s；%2$s；%3$s；%4$s</string>
     <string name="home_restore_state_description">%1$s；%2$s</string>
     <!-- library_strings.xml -->

@@ -13,38 +13,38 @@ class SubmissionIntentTest {
 
     @Test
     fun differencesWithoutEditsDoNotAuthorizeApplyingOrSaving() {
-        assertNull(SubmissionIntent.choose(aac48Request, aac44State, saved, audioEdit = false, restoreEdit = null))
-        assertNull(SubmissionIntent.choose(
+        assertNull(choose(aac48Request, aac44State, saved, audioEdit = false, restoreEdit = null))
+        assertNull(choose(
             aac48Request.copy(sampleRate = 1), aac44State, saved, audioEdit = false, restoreEdit = null,
         ))
     }
 
     @Test
     fun appliesWithRestoreOffAndStoresOnlyChangedTargetsWithRestoreOn() {
-        assertNull(SubmissionIntent.choose(aac48Request, aac48State, null, audioEdit = true, restoreEdit = null))
+        assertNull(choose(aac48Request, aac48State, null, audioEdit = true, restoreEdit = null))
         val apply = SubmissionIntent(true)
-        assertEquals(apply, SubmissionIntent.choose(aac48Request, aac44State, null, audioEdit = true, restoreEdit = null))
-        assertEquals(apply, SubmissionIntent.choose(aac48Request, aac44State, saved, audioEdit = true, restoreEdit = null))
+        assertEquals(apply, choose(aac48Request, aac44State, null, audioEdit = true, restoreEdit = null))
+        assertEquals(apply, choose(aac48Request, aac44State, saved, audioEdit = true, restoreEdit = null))
 
         val older = saved.copy(request = aac48Request.copy(sampleRate = 1))
         assertEquals(SubmissionIntent(true, SAVE_TARGET),
-            SubmissionIntent.choose(aac48Request, aac44State, older, audioEdit = true, restoreEdit = null))
+            choose(aac48Request, aac44State, older, audioEdit = true, restoreEdit = null))
     }
 
     @Test
     fun disablingRestoreDoesNotReplaceTheSavedTargetEvenWhenApplying() {
         assertEquals(SubmissionIntent(false, DISABLE_RESTORE),
-            SubmissionIntent.choose(null, null, saved, audioEdit = false, restoreEdit = false))
+            choose(null, null, saved, audioEdit = false, restoreEdit = false))
         assertEquals(SubmissionIntent(true, DISABLE_RESTORE),
-            SubmissionIntent.choose(aac48Request, aac44State, saved, audioEdit = true, restoreEdit = false))
+            choose(aac48Request, aac44State, saved, audioEdit = true, restoreEdit = false))
     }
 
     @Test
     fun enablingRestoreSavesEvenWhenTheConfigurationAlreadyMatches() {
-        assertNull(SubmissionIntent.choose(aac48Request, aac48State, saved, audioEdit = true, restoreEdit = null))
+        assertNull(choose(aac48Request, aac48State, saved, audioEdit = true, restoreEdit = null))
         for (profile in listOf(null, saved.copy(enabled = false))) {
             assertEquals(SubmissionIntent(false, SAVE_TARGET),
-                SubmissionIntent.choose(aac48Request, aac48State, profile, audioEdit = false, restoreEdit = true))
+                choose(aac48Request, aac48State, profile, audioEdit = false, restoreEdit = true))
         }
     }
 
@@ -52,25 +52,34 @@ class SubmissionIntentTest {
     fun anExplicitSelectionCanSaveMoreSpecificRequirementsWithoutWritingAudio() {
         val generic = saved.copy(request = CodecRequest(CodecId.Legacy(1), 2))
         assertEquals(SubmissionIntent(false, SAVE_TARGET),
-            SubmissionIntent.choose(aac48Request, aac48State, generic, audioEdit = true, restoreEdit = null))
+            choose(aac48Request, aac48State, generic, audioEdit = true, restoreEdit = null))
     }
 
     @Test
     fun implicitLdacQualityIsComparedToTheProfileOnlyWhenThereIsConsentToSave() {
         val target = CodecRequest(CodecId.Legacy(4), 2)
         val actual = CodecState(target.id, 2, 1, 2, CodecSpecific(one = LdacQuality.ADAPTIVE.code))
-        val profile = saved.copy(request = target.copy(ldacQuality = LdacQuality.QUALITY))
+        val profile = saved.copy(request = target.copy(ldacPolicy = LdacQuality.QUALITY))
 
-        assertNull(SubmissionIntent.choose(target, actual, profile, audioEdit = false, restoreEdit = null))
+        assertNull(choose(target, actual, profile, audioEdit = false, restoreEdit = null))
         assertEquals(SubmissionIntent(false, SAVE_TARGET),
-            SubmissionIntent.choose(target, actual, profile, audioEdit = true, restoreEdit = null))
-        assertNull(SubmissionIntent.choose(target, actual, profile.copy(request = target.copy(ldacQuality = LdacQuality.ADAPTIVE)),
+            choose(target, actual, profile, audioEdit = true, restoreEdit = null))
+        assertNull(choose(target, actual, profile.copy(request = target.copy(ldacPolicy = LdacQuality.ADAPTIVE)),
             audioEdit = true, restoreEdit = null))
     }
 
     @Test
     fun missingTargetOrActualOutputCannotAuthorizeSavingAudio() {
-        assertNull(SubmissionIntent.choose(null, aac48State, null, audioEdit = false, restoreEdit = true))
-        assertNull(SubmissionIntent.choose(aac48Request, null, null, audioEdit = true, restoreEdit = true))
+        assertNull(choose(null, aac48State, null, audioEdit = false, restoreEdit = true))
+        assertNull(choose(aac48Request, null, null, audioEdit = true, restoreEdit = true))
     }
+
+    // These targets are identified by their id, so no capability supplies an LHDC bitrate codec.
+    private fun choose(
+        target: CodecRequest?,
+        actual: CodecState?,
+        saved: DeviceProfile?,
+        audioEdit: Boolean,
+        restoreEdit: Boolean?,
+    ) = SubmissionIntent.choose(target, actual, saved, audioEdit, restoreEdit, targetLhdc = null)
 }

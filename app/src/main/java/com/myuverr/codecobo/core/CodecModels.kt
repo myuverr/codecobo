@@ -40,9 +40,17 @@ data class CodecCapability(
     val sampleRateMask: Int,
     val bitsPerSampleMask: Int,
     val channelModeMask: Int,
+    val systemName: String? = null,
 ) {
+    internal val lhdc = LhdcCodec.identify(id, systemName)
+    internal val ldacPolicies get() = LdacQuality.entries.takeIf { LdacQuality.supports(id) }.orEmpty()
+    internal val lhdcBitrateCodec get() = lhdc?.takeIf { it.supportsBitrate }
+    internal val lhdcLevels get() = lhdcBitrateCodec?.levels.orEmpty()
+
     internal fun supports(request: CodecRequest): Boolean =
         id.key == request.id.key &&
+            (request.ldacPolicy == null || LdacQuality.supports(id)) &&
+            (request.lhdcQuality == null || lhdc == request.lhdcQuality.codec) &&
             sampleRateMask and request.sampleRate == request.sampleRate &&
             bitsPerSampleMask and request.bitsPerSample == request.bitsPerSample &&
             channelModeMask and request.channelMode == request.channelMode
@@ -61,14 +69,21 @@ data class CodecState(
     val bitsPerSample: Int,
     val channelMode: Int,
     val specific: CodecSpecific = CodecSpecific(),
-)
+    val systemName: String? = null,
+) {
+    internal val lhdc = LhdcCodec.identify(id, systemName)
+    internal val lhdcTag = lhdc?.tag(specific.one)
+    internal val lhdcQuality = lhdc?.decode(specific.one)
+    internal val ldacPolicy = LdacQuality.observe(this)
+}
 
 data class CodecRequest(
     val id: CodecId,
     val sampleRate: Int,
     val bitsPerSample: Int = 0,
     val channelMode: Int = 0,
-    val ldacQuality: LdacQuality? = null,
+    val ldacPolicy: LdacQuality? = null,
+    val lhdcQuality: LhdcQuality? = null,
 ) : Serializable
 
 data class DeviceProfile(

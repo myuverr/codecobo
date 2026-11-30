@@ -27,6 +27,8 @@
     <string name="home_actual_legend">设备输出</string>
     <string name="home_restore">连接时自动恢复</string>
     <string name="home_actual_description">设备实际输出，%1$s，%2$s</string>
+    <string name="home_last_output_description">设备最后报告的输出，%1$s，%2$s</string>
+    <string name="home_last_output">最后报告的输出</string>
     <string name="home_actual_unreadable_description">设备实际输出暂不可读</string>
     <string name="home_actual_unreadable">实际输出暂不可读</string>
     <string name="home_state_both">设备输出，编辑目标</string>
@@ -48,6 +50,7 @@
     <string name="home_bits">蓝牙音频每样本位数</string>
     <string name="home_channel">蓝牙音频声道模式</string>
     <string name="home_quality">蓝牙音频 LDAC 编解码器：播放质量</string>
+    <string name="home_target_bitrate">LHDC 目标码率</string>
     <string name="home_restore_pending_description">%1$s，%2$s，%3$s，%4$s</string>
     <string name="home_restore_state_description">%1$s，%2$s</string>
 </resources>

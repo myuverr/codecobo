@@ -24,9 +24,9 @@ import androidx.compose.ui.unit.dp
 import com.myuverr.codecobo.R
 import com.myuverr.codecobo.controller.SubmissionFeedback
 import com.myuverr.codecobo.core.CodecId
-import com.myuverr.codecobo.core.LdacQuality
 import com.myuverr.codecobo.platform.CodecNames
 import com.myuverr.codecobo.presentation.AudioText
+import com.myuverr.codecobo.presentation.lhdcBitrateKbps
 import com.myuverr.codecobo.ui.LocalNavigationActionSize
 import com.myuverr.codecobo.ui.theme.adaptiveSp
 
@@ -67,45 +67,58 @@ internal fun TargetConfiguration(state: HomeState, actions: HomeActions, names: 
         val label = codecLabel(name)
         ParameterOption(id.key, name, label.family, label.variant)
     }
-    val actual = state.actual
-    val selection = state.selection
-    val bits = state.bits
-    val channels = state.channels
     val rateUnit = stringResource(R.string.audio_rate_unit)
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(17.dp)) {
         ParameterGroup(
             ParameterKind.CODEC, stringResource(R.string.home_codec),
-            codecs, state.selectedCodecId?.key, actual?.id?.key, state.canEditDraft, actions.onCodecSelected,
+            codecs, state.selectedCodecId?.key, state.observedCodecId, state.canEditDraft, actions.onCodecSelected,
         ) { ChoiceLegend() }
-        ParameterGroup(
-            ParameterKind.RATE, stringResource(R.string.home_rate),
-            state.rates.map { ParameterOption(it, audio.rate(it), audio.rateValue(it), unit = rateUnit) },
-            selection?.sampleRate, actual?.sampleRate, state.canEditDraft,
-            { actions.onParameterSelected(ParameterKind.RATE, it) },
-        )
-        if (bits.needsPicker(selection?.bitsPerSample)) ParameterGroup(
-            ParameterKind.BITS, stringResource(R.string.home_bits),
-            bits.map { ParameterOption(it, audio.bitsLabel(it)) },
-            selection?.bitsPerSample, actual?.bitsPerSample, state.canEditDraft,
-            { actions.onParameterSelected(ParameterKind.BITS, it) },
-        )
-        if (channels.needsPicker(selection?.channelMode)) ParameterGroup(
-            ParameterKind.CHANNEL, stringResource(R.string.home_channel),
-            channels.map { ParameterOption(it, audio.channelLabel(it)) },
-            selection?.channelMode, actual?.channelMode, state.canEditDraft,
-            { actions.onParameterSelected(ParameterKind.CHANNEL, it) },
-        )
-        if (state.qualities.isNotEmpty()) ParameterGroup(
-            ParameterKind.QUALITY, stringResource(R.string.home_quality),
-            state.qualities.map { ParameterOption(it, audio.policyLabel(it)) },
-            state.editor.ldacQuality, LdacQuality.observe(actual), state.canEditDraft, actions.onQualitySelected,
-        )
+        AudioParameterGroup(
+            state, actions, ParameterKind.RATE, stringResource(R.string.home_rate), ParameterValues::sampleRate,
+        ) { ParameterOption(it, audio.rate(it), audio.rateValue(it), unit = rateUnit) }
+        AudioParameterGroup(
+            state, actions, ParameterKind.BITS, stringResource(R.string.home_bits), ParameterValues::bitsPerSample,
+            hideSingle = true,
+        ) { ParameterOption(it, audio.bitsLabel(it)) }
+        AudioParameterGroup(
+            state, actions, ParameterKind.QUALITY, stringResource(R.string.home_quality), ParameterValues::ldacPolicy,
+        ) { ParameterOption(it, audio.policyLabel(it)) }
+        val lhdc = state.parameters.lhdcCodec
+        if (lhdc != null) {
+            val bitrateUnit = stringResource(R.string.audio_bitrate_unit)
+            AudioParameterGroup(
+                state, actions, ParameterKind.QUALITY, stringResource(R.string.home_target_bitrate),
+                ParameterValues::lhdcLevel,
+            ) { level ->
+                val bitrate = lhdcBitrateKbps(lhdc, level)
+                if (bitrate != null)
+                    ParameterOption(level, audio.bitrateLabel(bitrate), primary = bitrate.toString(), unit = bitrateUnit)
+                else ParameterOption(level, audio.adaptiveLabel())
+            }
+        }
+        AudioParameterGroup(
+            state, actions, ParameterKind.CHANNEL, stringResource(R.string.home_channel), ParameterValues::channelMode,
+            hideSingle = true,
+        ) { ParameterOption(it, audio.channelLabel(it)) }
     }
 }
 
-// A fixed option can be hidden unless the current target needs correcting.
-private fun List<Int>.needsPicker(target: Int?): Boolean =
-    isNotEmpty() && (size > 1 || (target != null && target !in this))
+@Composable
+private fun <T : Any> AudioParameterGroup(
+    state: HomeState,
+    actions: HomeActions,
+    kind: ParameterKind,
+    title: String,
+    field: (ParameterValues) -> ParameterValue<T>,
+    hideSingle: Boolean = false,
+    format: (T) -> ParameterOption<T>,
+) {
+    val parameter = field(state.parameters)
+    // Keep a single available choice visible if it can correct an unavailable target.
+    if (hideSingle && parameter.options.size == 1 && !parameter.unavailable) return
+    ParameterGroup(kind, title, parameter.options.map(format), parameter.selected, parameter.observed, state.canEditDraft,
+        { actions.onParameterSelected(parameterEdit(field, it)) })
+}
 
 @Composable
 private fun <T : Any> ParameterGroup(
@@ -118,6 +131,7 @@ private fun <T : Any> ParameterGroup(
     onSelected: (T) -> Unit,
     trailing: @Composable () -> Unit = {},
 ) {
+    if (options.isEmpty()) return
     Column(Modifier.testTag("${kind.tag}-group"), verticalArrangement = Arrangement.spacedBy(7.dp)) {
         ParameterHeading(title, trailing)
         ParameterChoices(kind, options, selected, actual, enabled, onSelected)

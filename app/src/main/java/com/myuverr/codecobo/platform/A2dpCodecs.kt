@@ -11,6 +11,7 @@ import com.myuverr.codecobo.core.CodecRequest
 import com.myuverr.codecobo.core.CodecRules
 import com.myuverr.codecobo.core.CodecSpecific
 import com.myuverr.codecobo.core.CodecState
+import org.lsposed.hiddenapibypass.HiddenApiBypass
 
 // The native index is needed to address a selectable row, not to identify an extended codec.
 @Suppress("DEPRECATION")
@@ -22,16 +23,36 @@ internal object A2dpCodecs {
             extendedCodecType?.let { CodecId.Extended(it.codecId) }
         } else CodecId.legacyOrNull(codecType)
 
+    private fun systemName(config: BluetoothCodecConfig, id: CodecId): String? = try {
+        when (id) {
+            is CodecId.Legacy -> HiddenApiBypass.invoke(
+                BluetoothCodecConfig::class.java, null, "getCodecName", id.type,
+            ) as? String
+            is CodecId.Extended -> if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.VANILLA_ICE_CREAM) {
+                config.extendedCodecType?.codecName
+            } else null
+        }
+    } catch (_: ReflectiveOperationException) {
+        null
+    } catch (_: RuntimeException) {
+        null
+    } catch (_: LinkageError) {
+        null
+    }
+
     fun state(config: BluetoothCodecConfig): CodecState = with(config) {
-        CodecState(id(), sampleRate, bitsPerSample, channelMode,
-            CodecSpecific(codecSpecific1, codecSpecific2, codecSpecific3, codecSpecific4))
+        val id = id()
+        CodecState(id, sampleRate, bitsPerSample, channelMode,
+            CodecSpecific(codecSpecific1, codecSpecific2, codecSpecific3, codecSpecific4),
+            id?.let { systemName(this, it) })
     }
 
     fun candidates(status: BluetoothCodecStatus): List<Candidate> {
         val rows = status.codecsSelectableCapabilities.orEmpty().mapNotNull { config ->
             if (CodecId.legacyOrNull(config.codecType) == null) return@mapNotNull null
             val id = config.id() ?: return@mapNotNull null
-            Candidate(CodecCapability(id, config.sampleRate, config.bitsPerSample, config.channelMode), config)
+            Candidate(CodecCapability(id, config.sampleRate, config.bitsPerSample, config.channelMode,
+                systemName(config, id)), config)
         }
         val ambiguous = rows.groupBy { it.capability.id.key }.filterValues { group ->
             group.any { it.config.codecType != group.first().config.codecType }
@@ -39,12 +60,12 @@ internal object A2dpCodecs {
         return rows.filterNot { it.capability.id.key in ambiguous }
     }
 
-    fun preference(request: CodecRequest, actual: BluetoothCodecConfig, candidates: List<Candidate>): BluetoothCodecConfig {
+    fun preference(request: CodecRequest, actual: CodecState, candidates: List<Candidate>): BluetoothCodecConfig? {
         val matching = candidates.firstOrNull { it.capability.supports(request) }
         require(matching != null && CodecRules.sane(request)) {
             "Device capabilities changed; select again after the state updates"
         }
-        val old = state(actual).takeIf { it.id?.key == request.id.key }
+        val old = actual.takeIf { it.id?.key == request.id.key }
         val inherited = request.copy(
             bitsPerSample = if (request.bitsPerSample == 0) old?.bitsPerSample ?: 0 else request.bitsPerSample,
             channelMode = if (request.channelMode == 0) old?.channelMode ?: 0 else request.channelMode,
@@ -52,7 +73,11 @@ internal object A2dpCodecs {
         // Inherited optional values must not turn a supported request into an unsupported combination.
         val preferred = inherited.takeIf { candidates.any { row -> row.capability.supports(it) } } ?: request
         val base = old?.specific ?: CodecSpecific()
-        val specific = request.ldacQuality?.applyTo(base) ?: base
+        val specific = when {
+            request.lhdcQuality != null -> request.lhdcQuality.applyTo(base) ?: return null
+            request.ldacPolicy != null -> request.ldacPolicy.applyTo(base)
+            else -> base
+        }
         return BluetoothCodecConfig.Builder().apply {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.VANILLA_ICE_CREAM) {
                 setExtendedCodecType(checkNotNull(matching.config.extendedCodecType))

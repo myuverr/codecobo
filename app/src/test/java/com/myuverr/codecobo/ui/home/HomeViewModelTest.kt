@@ -12,6 +12,8 @@ import com.myuverr.codecobo.core.CodecSpecific
 import com.myuverr.codecobo.core.CodecState
 import com.myuverr.codecobo.core.DeviceProfile
 import com.myuverr.codecobo.core.LdacQuality
+import com.myuverr.codecobo.core.LhdcCodec
+import com.myuverr.codecobo.core.LhdcQuality
 import com.myuverr.codecobo.core.SubmissionIntent
 import com.myuverr.codecobo.core.SubmissionIntent.ProfileUpdate.DISABLE_RESTORE
 import com.myuverr.codecobo.core.SubmissionIntent.ProfileUpdate.SAVE_TARGET
@@ -45,7 +47,7 @@ class HomeViewModelTest {
         val handle = SavedStateHandle()
         val original = HomeViewModel(handle)
         original.updateSources(screen(), true, profiles)
-        original.selectParameter(ParameterKind.RATE, aac48Request.sampleRate)
+        original.select(ParameterValues::sampleRate, aac48Request.sampleRate)
         original.setRestore(false)
 
         val restored = HomeViewModel(handle.restored())
@@ -54,7 +56,8 @@ class HomeViewModelTest {
         restored.updateSources(screen(snapshot = limited), true, null)
         assertFalse(restored.state.canSubmit)
         restored.updateSources(screen(snapshot = limited), true, profiles)
-        assertEquals(aac48Request.sampleRate, restored.state.selection?.sampleRate)
+        assertNull(restored.state.parameters.sampleRate.selected)
+        assertEquals(aac48Request.sampleRate, restored.state.editor.sampleRate)
         assertNull(restored.state.request)
         assertFalse(restored.state.restoreEnabled)
         assertTrue(restored.state.restorePending)
@@ -68,7 +71,7 @@ class HomeViewModelTest {
     fun unsupportedExplicitRateCannotAuthorizeSavingTheLiveRate() {
         val viewModel = HomeViewModel(SavedStateHandle())
         viewModel.updateSources(screen(), true, profiles)
-        viewModel.selectParameter(ParameterKind.RATE, aac48Request.sampleRate)
+        viewModel.select(ParameterValues::sampleRate, aac48Request.sampleRate)
         viewModel.updateSources(screen(snapshot = limited), true, profiles)
 
         assertNull(viewModel.state.request)
@@ -76,7 +79,7 @@ class HomeViewModelTest {
         assertFalse(viewModel.state.canSubmit)
         assertNull(viewModel.submission())
 
-        viewModel.selectParameter(ParameterKind.RATE, aac44State.sampleRate)
+        viewModel.select(ParameterValues::sampleRate, aac44State.sampleRate)
         val corrected = aac48Request.copy(sampleRate = aac44State.sampleRate)
         assertEquals(HomeSubmission.Submit(corrected, SubmissionIntent(false, SAVE_TARGET)), viewModel.submission())
     }
@@ -86,15 +89,15 @@ class HomeViewModelTest {
         val handle = SavedStateHandle()
         val original = HomeViewModel(handle)
         original.updateSources(screen(), true, noProfiles)
-        original.selectParameter(ParameterKind.RATE, aac48Request.sampleRate)
+        original.select(ParameterValues::sampleRate, aac48Request.sampleRate)
         original.setRestore(true)
 
         val restored = HomeViewModel(handle.restored())
         restored.updateSources(screen(second), true, noProfiles)
-        assertEquals(aac44State.sampleRate, restored.state.selection?.sampleRate)
+        assertEquals(aac44State.sampleRate, restored.state.parameters.sampleRate.selected)
         assertFalse(restored.state.restoreEnabled)
         restored.updateSources(screen(), true, noProfiles)
-        assertEquals(aac44State.sampleRate, restored.state.selection?.sampleRate)
+        assertEquals(aac44State.sampleRate, restored.state.parameters.sampleRate.selected)
     }
 
     @Test
@@ -135,16 +138,16 @@ class HomeViewModelTest {
         val viewModel = HomeViewModel(SavedStateHandle())
         val receipt = SubmissionFeedback(1, first, aac48Request, SubmissionIntent(true), SubmissionFeedback.Status.APPLIED)
         viewModel.updateSources(screen(revision = 4, feedback = receipt), true, profiles)
-        viewModel.selectParameter(ParameterKind.RATE, aac48Request.sampleRate)
+        viewModel.select(ParameterValues::sampleRate, aac48Request.sampleRate)
         assertEquals(receipt, viewModel.state.currentSubmission)
 
         viewModel.attachController()
         viewModel.updateSources(screen(snapshot = null, revision = 0), false, profiles)
         viewModel.updateSources(screen(revision = 0), true, profiles)
-        assertEquals(aac48Request.sampleRate, viewModel.state.selection?.sampleRate)
+        assertEquals(aac48Request.sampleRate, viewModel.state.parameters.sampleRate.selected)
         assertNull(viewModel.state.currentSubmission)
         viewModel.updateSources(screen(revision = 1), true, profiles)
-        assertEquals(aac44State.sampleRate, viewModel.state.selection?.sampleRate)
+        assertEquals(aac44State.sampleRate, viewModel.state.parameters.sampleRate.selected)
     }
 
     @Test
@@ -152,7 +155,7 @@ class HomeViewModelTest {
         val handle = SavedStateHandle()
         val original = HomeViewModel(handle)
         original.updateSources(screen(), true, noProfiles)
-        original.selectParameter(ParameterKind.RATE, aac48Request.sampleRate)
+        original.select(ParameterValues::sampleRate, aac48Request.sampleRate)
         original.setRestore(true)
         val running = SubmissionFeedback(1, first, aac48Request, SubmissionIntent(true, SAVE_TARGET), SubmissionFeedback.Status.RUNNING)
         original.updateSources(screen(feedback = running), true, noProfiles)
@@ -161,7 +164,7 @@ class HomeViewModelTest {
 
         val restored = HomeViewModel(handle.restored())
         restored.updateSources(screen(), true, noProfiles)
-        assertEquals(aac44State.sampleRate, restored.state.selection?.sampleRate)
+        assertEquals(aac44State.sampleRate, restored.state.parameters.sampleRate.selected)
         assertFalse(restored.state.restoreEnabled)
         assertNull(restored.state.currentSubmission)
     }
@@ -183,7 +186,7 @@ class HomeViewModelTest {
     @Test
     fun disablingRestoreDoesNotApplyOrSaveAudioWhenTheLiveOutputDrifts() {
         val id = CodecId.Legacy(4)
-        val stored = CodecRequest(id, 2, 1, 2, LdacQuality.QUALITY)
+        val stored = CodecRequest(id, 2, 1, 2, ldacPolicy = LdacQuality.QUALITY)
         val rows = listOf(CodecCapability(id, 2 or 8, 1, 2))
         val live = CodecState(id, 2, 1, 2, CodecSpecific(one = 1003))
         val saved = DeviceProfile(first, "Headphones", "LDAC", stored, true, 1)
@@ -199,7 +202,7 @@ class HomeViewModelTest {
     @Test
     fun reenablingRestoreFromHomeSavesTheCurrentTargetInsteadOfTheOldProfile() {
         val id = CodecId.Legacy(4)
-        val stored = CodecRequest(id, 2, 1, 2, LdacQuality.QUALITY)
+        val stored = CodecRequest(id, 2, 1, 2, ldacPolicy = LdacQuality.QUALITY)
         val rows = listOf(CodecCapability(id, 2 or 8, 1, 2))
         val live = CodecState(id, 8, 1, 2, CodecSpecific(one = 1003))
         val saved = DeviceProfile(first, "Headphones", "LDAC", stored, false, 1)
@@ -207,7 +210,8 @@ class HomeViewModelTest {
         viewModel.updateSources(screen(snapshot = Snapshot(live, rows)), true, ProfileFacts(listOf(saved), false))
         viewModel.setRestore(true)
 
-        assertEquals(HomeSubmission.Submit(CodecRequest(id, 8, 1, 2), SubmissionIntent(false, SAVE_TARGET)),
+        assertEquals(HomeSubmission.Submit(CodecRequest(id, 8, 1, 2, ldacPolicy = LdacQuality.ADAPTIVE),
+            SubmissionIntent(false, SAVE_TARGET)),
             viewModel.submission())
     }
 
@@ -234,7 +238,7 @@ class HomeViewModelTest {
         assertFalse(viewModel.state.canSubmit)
         assertNull(viewModel.submission())
 
-        viewModel.selectParameter(ParameterKind.RATE, aac44State.sampleRate)
+        viewModel.select(ParameterValues::sampleRate, aac44State.sampleRate)
         val request = aac48Request.copy(sampleRate = aac44State.sampleRate)
         assertTrue(viewModel.state.canSubmit)
         assertEquals(HomeSubmission.Submit(request, SubmissionIntent(false, SAVE_TARGET)), viewModel.submission())
@@ -252,13 +256,260 @@ class HomeViewModelTest {
     }
 
     @Test
+    fun knownLdacSelectionFollowsReadbackWithoutCreatingAudioIntent() {
+        val id = CodecId.Legacy(4)
+        val live = CodecState(id, 2, 1, 2, CodecSpecific(one = 1001))
+        val rows = listOf(CodecCapability(id, 2 or 8, 1 or 2, 1 or 2))
+        val viewModel = HomeViewModel(SavedStateHandle())
+        viewModel.updateSources(screen(snapshot = Snapshot(live, rows)), true, noProfiles)
+
+        val parameters = viewModel.state.parameters
+        assertEquals(2, parameters.sampleRate.selected)
+        assertEquals(1, parameters.bitsPerSample.selected)
+        assertEquals(2, parameters.channelMode.selected)
+        assertEquals(LdacQuality.BALANCED, viewModel.state.parameters.ldacPolicy.selected)
+        assertEquals(LdacQuality.BALANCED, viewModel.state.parameters.ldacPolicy.observed)
+        assertEquals(1, parameters.bitsPerSample.observed)
+        assertFalse(viewModel.state.canSubmit)
+
+        viewModel.select(ParameterValues::bitsPerSample, 2)
+        assertEquals(2, viewModel.state.parameters.bitsPerSample.selected)
+        assertEquals(1, viewModel.state.parameters.bitsPerSample.observed)
+        assertEquals(LdacQuality.BALANCED, viewModel.state.parameters.ldacPolicy.selected)
+        assertEquals(CodecRequest(id, 2, 2, 2, ldacPolicy = LdacQuality.BALANCED), viewModel.state.request)
+
+        val unknown = live.copy(specific = CodecSpecific())
+        viewModel.updateSources(screen(snapshot = Snapshot(unknown, rows)), true, noProfiles)
+        assertNull(viewModel.state.parameters.ldacPolicy.selected)
+    }
+
+    @Test
+    fun lhdcSelectionFollowsReadbackOnConnectAndAfterDraftReset() {
+        val id = CodecId.Extended(0x4C35053AFF)
+        val live = CodecState(id, 2, 1, 2, CodecSpecific(one = 0x4000))
+        val rows = listOf(CodecCapability(id, 2 or 8, 1, 2))
+        val viewModel = HomeViewModel(SavedStateHandle())
+        viewModel.updateSources(screen(snapshot = Snapshot(live, rows)), true, noProfiles)
+
+        assertEquals(0, viewModel.state.parameters.lhdcLevel.selected)
+        assertEquals(0, viewModel.state.parameters.lhdcLevel.observed)
+        assertEquals(LhdcQuality(LhdcCodec.V5, 0), viewModel.state.request?.lhdcQuality)
+        assertNull(viewModel.submission())
+
+        viewModel.select(ParameterValues::lhdcLevel, 9)
+        assertEquals(9, viewModel.state.parameters.lhdcLevel.selected)
+        assertEquals(0, viewModel.state.parameters.lhdcLevel.observed)
+        assertEquals(LhdcQuality(LhdcCodec.V5, 9), viewModel.state.request?.lhdcQuality)
+
+        val submission = viewModel.submission() as HomeSubmission.Submit
+        val receipt = SubmissionFeedback(1, first, submission.request, submission.intent, SubmissionFeedback.Status.APPLIED)
+        val applied = live.copy(specific = CodecSpecific(one = 0x4009))
+        viewModel.updateSources(screen(snapshot = Snapshot(applied, rows), revision = 2, feedback = receipt), true, noProfiles)
+
+        assertTrue(viewModel.state.completedTargetMatches)
+        assertEquals(9, viewModel.state.parameters.lhdcLevel.selected)
+        assertEquals(9, viewModel.state.parameters.lhdcLevel.observed)
+        assertNull(viewModel.state.editor.lhdcLevel)
+        assertEquals(LhdcQuality(LhdcCodec.V5, 9), viewModel.state.request?.lhdcQuality)
+        assertNull(viewModel.submission())
+    }
+
+    @Test
+    fun lhdcSelectionDoesNotInventABitrateForAnUnknownObservationOrAnotherCodec() {
+        val id = CodecId.Legacy(19)
+        val other = CodecId.Legacy(18)
+        val live = CodecState(id, 2, 1, 2, systemName = "LHDC V5")
+        val rows = listOf(
+            CodecCapability(id, 2, 1, 2, systemName = "LHDC V5"),
+            CodecCapability(other, 2, 1, 2, systemName = "LHDC"),
+        )
+        val viewModel = HomeViewModel(SavedStateHandle())
+        viewModel.updateSources(screen(snapshot = Snapshot(live, rows)), true, noProfiles)
+        assertNull(viewModel.state.parameters.lhdcLevel.selected)
+        assertNull(viewModel.state.request?.lhdcQuality)
+
+        val observed = live.copy(specific = CodecSpecific(one = 0x8006))
+        viewModel.updateSources(screen(snapshot = Snapshot(observed, rows)), true, noProfiles)
+        viewModel.selectCodec(other)
+        assertTrue(viewModel.state.parameters.lhdcLevel.options.isEmpty())
+        assertNull(viewModel.state.parameters.lhdcLevel.selected)
+        assertEquals(id, viewModel.state.observedCodecId)
+        assertNull(viewModel.state.parameters.sampleRate.observed)
+        assertEquals(CodecRequest(other, 2, 1, 2), viewModel.state.request)
+    }
+
+    @Test
+    fun switchingFromAacSelectsTheFirstAvailableLdacOrLhdcValueWithoutEditingIt() {
+        val ldac = CodecId.Legacy(4)
+        val v5 = CodecId.Extended(0x4C35053AFF)
+        val rows = aacCapabilities + listOf(CodecCapability(ldac, 2, 1, 2), CodecCapability(v5, 2, 1, 2))
+        val viewModel = HomeViewModel(SavedStateHandle())
+        viewModel.updateSources(screen(snapshot = Snapshot(aac44State, rows)), true, noProfiles)
+
+        val editor = viewModel.state.editor
+        viewModel.selectCodec(ldac)
+        assertEquals(editor.copy(codecId = ldac), viewModel.state.editor)
+        assertEquals(LdacQuality.QUALITY, viewModel.state.parameters.ldacPolicy.selected)
+        assertEquals(HomeSubmission.Submit(CodecRequest(ldac, 2, 1, 2, ldacPolicy = LdacQuality.QUALITY),
+            SubmissionIntent(true)), viewModel.submission())
+
+        viewModel.selectCodec(v5)
+        assertEquals(editor.copy(codecId = v5), viewModel.state.editor)
+        assertEquals(0, viewModel.state.parameters.lhdcLevel.selected)
+        assertEquals(HomeSubmission.Submit(CodecRequest(v5, 2, 1, 2, lhdcQuality = LhdcQuality(LhdcCodec.V5, 0)),
+            SubmissionIntent(true)), viewModel.submission())
+    }
+
+    @Test
+    fun anLhdcLevelDraftSurvivesCodecsThatCannotCarryIt() {
+        val v34 = CodecId.Extended(0x4C33053AFF)
+        val v5 = CodecId.Extended(0x4C35053AFF)
+        val rows = aacCapabilities + listOf(CodecCapability(v34, 2, 1, 2), CodecCapability(v5, 2, 1, 2))
+        val viewModel = HomeViewModel(SavedStateHandle())
+        viewModel.updateSources(
+            screen(snapshot = Snapshot(CodecState(v5, 2, 1, 2, CodecSpecific(one = 0x8009)), rows)),
+            true, noProfiles,
+        )
+
+        viewModel.select(ParameterValues::lhdcLevel, 6)
+        viewModel.selectCodec(v34)
+        assertEquals(6, viewModel.state.parameters.lhdcLevel.selected)
+        assertEquals(LhdcQuality(LhdcCodec.V34, 6), viewModel.state.request?.lhdcQuality)
+
+        viewModel.selectCodec(aac48Request.id)
+        assertEquals(aac48Request, viewModel.state.request)
+        assertEquals(6, viewModel.state.editor.lhdcLevel)
+
+        viewModel.selectCodec(v5)
+        assertEquals(6, viewModel.state.parameters.lhdcLevel.selected)
+        assertEquals(9, viewModel.state.parameters.lhdcLevel.observed)
+        assertEquals(
+            HomeSubmission.Submit(
+                CodecRequest(v5, 2, 1, 2, lhdcQuality = LhdcQuality(LhdcCodec.V5, 6)), SubmissionIntent(true),
+                explicitLhdcEdit = true,
+            ),
+            viewModel.submission(),
+        )
+    }
+
+    @Test
+    fun actualCodecChangesDoNotTurnAProprietaryEditIntoASaveForTheNewCodec() {
+        val id = CodecId.Extended(0x4C35053AFF)
+        val live = CodecState(id, 2, 1, 2, CodecSpecific(one = 0x4009))
+        val rows = aacCapabilities + CodecCapability(id, 2, 1, 2)
+        val viewModel = HomeViewModel(SavedStateHandle())
+        viewModel.updateSources(screen(snapshot = Snapshot(live, rows)), true, profiles)
+        viewModel.select(ParameterValues::lhdcLevel, 6)
+
+        viewModel.updateSources(screen(snapshot = Snapshot(aac44State, rows)), true, profiles)
+        assertEquals(aac48Request.copy(sampleRate = 1), viewModel.state.request)
+        assertNull(viewModel.submission())
+        assertEquals(6, viewModel.state.editor.lhdcLevel)
+
+        viewModel.updateSources(screen(snapshot = Snapshot(live, rows)), true, profiles)
+        assertEquals(LhdcQuality(LhdcCodec.V5, 6), viewModel.state.request?.lhdcQuality)
+        assertTrue(viewModel.state.canSubmit)
+    }
+
+    @Test
+    fun switchingLhdcVersionsInheritsTheLevelNumberAndRebuildsTheRequestForTheTarget() {
+        val v34 = CodecId.Extended(0x4C33053AFF)
+        val v5 = CodecId.Extended(0x4C35053AFF)
+        val live = CodecState(v34, 2, 1, 2, CodecSpecific(one = 0x8005))
+        val rows = listOf(CodecCapability(v34, 2, 1, 2), CodecCapability(v5, 2, 1, 2))
+        val quality = LhdcQuality(LhdcCodec.V5, 5)
+        val saved = DeviceProfile(first, "Headphones", "LHDC V5",
+            CodecRequest(v5, 2, 1, 2, lhdcQuality = quality.copy(tag = 0x4000)), true, 1)
+        val viewModel = HomeViewModel(SavedStateHandle())
+        viewModel.updateSources(screen(snapshot = Snapshot(live, rows)), true, ProfileFacts(listOf(saved), false))
+
+        viewModel.selectCodec(v5)
+
+        assertEquals(5, viewModel.state.parameters.lhdcLevel.selected)
+        assertEquals(quality, viewModel.state.request?.lhdcQuality)
+        assertEquals(SubmissionIntent(true), viewModel.state.submission)
+        assertNull(viewModel.state.editor.lhdcLevel)
+        assertNull(viewModel.state.parameters.lhdcLevel.observed)
+
+        viewModel.updateSources(screen(snapshot = Snapshot(
+            live.copy(id = v5, specific = CodecSpecific(one = 0x4008)), rows,
+        ), revision = 2), true, noProfiles)
+        viewModel.selectCodec(v34)
+        assertEquals(0, viewModel.state.parameters.lhdcLevel.selected)
+        assertEquals(LhdcQuality(LhdcCodec.V34, 0), viewModel.state.request?.lhdcQuality)
+        assertNull(viewModel.state.editor.lhdcLevel)
+    }
+
+    @Test
+    fun unavailableLhdcLevelIsRetainedAndCanBeCorrectedOnTheOtherVersion() {
+        val v34 = CodecId.Extended(0x4C33053AFF)
+        val v5 = CodecId.Extended(0x4C35053AFF)
+        val live = CodecState(v5, 2, 1, 2, CodecSpecific(one = 0x4006))
+        val rows = listOf(CodecCapability(v34, 2, 1, 2), CodecCapability(v5, 2, 1, 2))
+        val viewModel = HomeViewModel(SavedStateHandle())
+        viewModel.updateSources(screen(snapshot = Snapshot(live, rows)), true, noProfiles)
+
+        viewModel.select(ParameterValues::lhdcLevel, 8)
+        viewModel.selectCodec(v34)
+        assertNull(viewModel.state.parameters.lhdcLevel.selected)
+        assertEquals(8, viewModel.state.editor.lhdcLevel)
+        assertNull(viewModel.state.request)
+        assertNull(viewModel.submission())
+
+        viewModel.selectCodec(v5)
+        assertEquals(8, viewModel.state.parameters.lhdcLevel.selected)
+        viewModel.selectCodec(v34)
+        viewModel.select(ParameterValues::lhdcLevel, 7)
+        assertEquals(LhdcQuality(LhdcCodec.V34, 7), viewModel.state.request?.lhdcQuality)
+        assertTrue(viewModel.state.canSubmit)
+    }
+
+    @Test
+    fun aSingleBitDepthChoiceCanCorrectAnUnavailableDraft() {
+        val v34 = CodecId.Extended(0x4C33053AFF)
+        val v5 = CodecId.Extended(0x4C35053AFF)
+        val live = CodecState(v5, 2, 1, 2)
+        val rows = listOf(CodecCapability(v34, 2, 1, 2), CodecCapability(v5, 2, 1 or 2, 2))
+        val viewModel = HomeViewModel(SavedStateHandle())
+        viewModel.updateSources(screen(snapshot = Snapshot(live, rows)), true, noProfiles)
+
+        viewModel.select(ParameterValues::bitsPerSample, 2)
+        viewModel.selectCodec(v34)
+        assertEquals(listOf(1), viewModel.state.parameters.bitsPerSample.options)
+        assertNull(viewModel.state.parameters.bitsPerSample.selected)
+        assertNull(viewModel.state.request)
+        assertTrue(viewModel.state.parameters.bitsPerSample.unavailable)
+
+        viewModel.select(ParameterValues::bitsPerSample, 1)
+        assertEquals(CodecRequest(v34, 2, 1, 2, lhdcQuality = LhdcQuality(LhdcCodec.V34, 0)), viewModel.state.request)
+        assertFalse(viewModel.state.parameters.bitsPerSample.unavailable)
+    }
+
+    @Test
+    fun lastReportedValuesCanSeedSelectionsButAreNotMarkedAsCurrentOutput() {
+        val id = CodecId.Extended(0x4C35053AFF)
+        val lastReported = CodecState(id, 2, 1, 2, CodecSpecific(one = 0x8006))
+        val rows = listOf(CodecCapability(id, 2, 1, 2))
+        val viewModel = HomeViewModel(SavedStateHandle())
+        viewModel.updateSources(screen(snapshot = Snapshot(lastReported, rows, lastKnown = true)), true, noProfiles)
+
+        assertEquals(2, viewModel.state.parameters.sampleRate.selected)
+        assertEquals(6, viewModel.state.parameters.lhdcLevel.selected)
+        assertNull(viewModel.state.parameters.lhdcLevel.observed)
+        assertNull(viewModel.state.observedCodecId)
+        assertNull(viewModel.state.parameters.sampleRate.observed)
+        assertEquals(LhdcQuality(LhdcCodec.V5, 6), viewModel.state.request?.lhdcQuality)
+        assertNull(viewModel.submission())
+    }
+
+    @Test
     fun capturedQualityKeepsTheSaveReceiptOnlyWhileActualStillMatches() {
         val id = CodecId.Legacy(4)
         val request = CodecRequest(id, 2, 1, 2)
         val receipt = SubmissionFeedback(1, first, request, SubmissionIntent(false, SAVE_TARGET), SubmissionFeedback.Status.SAVED)
         val snapshot = Snapshot(CodecState(id, 2, 1, 2, CodecSpecific(one = 1002)),
             listOf(CodecCapability(id, 2, 1, 2)))
-        val saved = DeviceProfile(first, "Headphones", "", request.copy(ldacQuality = LdacQuality.CONNECTION), true, 1)
+        val saved = DeviceProfile(first, "Headphones", "", request.copy(ldacPolicy = LdacQuality.CONNECTION), true, 1)
         val viewModel = HomeViewModel(SavedStateHandle())
         viewModel.updateSources(screen(snapshot = snapshot, feedback = receipt), true, ProfileFacts(listOf(saved), false))
 
@@ -272,9 +523,12 @@ class HomeViewModelTest {
         assertFalse(viewModel.state.savedTargetMatches)
         assertFalse(viewModel.state.completedTargetMatches)
         assertFalse(viewModel.state.showCompletedPackage)
-        assertNull(viewModel.state.request?.ldacQuality)
+        assertEquals(LdacQuality.ADAPTIVE, viewModel.state.request?.ldacPolicy)
         assertNull(viewModel.submission())
     }
+
+    private fun <T : Any> HomeViewModel.select(field: (ParameterValues) -> ParameterValue<T>, value: T) =
+        selectParameter(parameterEdit(field, value))
 
     private fun SavedStateHandle.restored(): SavedStateHandle = SavedStateHandle(keys().associateWith { key ->
         val bytes = ByteArrayOutputStream()

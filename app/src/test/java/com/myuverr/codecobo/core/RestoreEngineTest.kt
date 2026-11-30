@@ -2,7 +2,6 @@
 
 package com.myuverr.codecobo.core
 
-import com.myuverr.codecobo.platform.StoredProfile
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -29,18 +28,14 @@ class RestoreEngineTest {
     }
 
     @Test
-    fun restoresUnknownCodecsFromBothPersistedIdDomains() {
+    fun restoresUnknownCodecsFromEitherIdDomain() {
         for (id in listOf(CodecId.Legacy(37), CodecId.Extended(0x7A_1234_5678L))) {
             val target = CodecRequest(id, 2, 1, 2)
-            val row = StoredProfile.from("AA:BB:CC:DD:EE:FF", "Headphones", "", target, true, 1)
-            val restored = checkNotNull(row.profile()).request
-            assertEquals(target, restored)
-
             val host = FakeDevice(CodecState(id, 1, 1, 2)).apply {
                 capabilities = listOf(CodecCapability(id, 3, 1, 2))
             }
             val result = RestoreEngine { host.actual = CodecState(id, 2, 1, 2) }
-                .restore(restored, host) { true }
+                .restore(target, host) { true }
             assertEquals(RestoreEngine.Status.VERIFIED, result.status)
             assertEquals(listOf(target), host.writes)
         }
@@ -51,10 +46,8 @@ class RestoreEngineTest {
         val id = CodecId.Legacy(4)
         val generic = CodecRequest(id, 2)
         val final = CodecState(id, 2, 1, 2, CodecSpecific(one = 1002))
-        val confirmed = checkNotNull(CodecRules.confirmedRequest(generic, final))
-        val row = StoredProfile.from("AA:BB:CC:DD:EE:FF", "Headphones", "", confirmed, true, 1)
-        val target = checkNotNull(row.profile()).request
-        assertEquals(generic.copy(ldacQuality = LdacQuality.CONNECTION), target)
+        val target = checkNotNull(CodecRules.confirmedRequest(generic, final))
+        assertEquals(LdacQuality.CONNECTION, target.ldacPolicy)
 
         val host = FakeDevice(final.copy(specific = CodecSpecific())).apply {
             capabilities = listOf(CodecCapability(id, 2, 1, 2))
@@ -62,6 +55,21 @@ class RestoreEngineTest {
         val result = RestoreEngine { host.actual = final }.restore(target, host) { true }
         assertEquals(RestoreEngine.Status.VERIFIED, result.status)
         assertEquals(listOf(target), host.writes)
+    }
+
+    @Test
+    fun restoresANameIdentifiedV5CodecUsingTheCurrentTag() {
+        val id = CodecId.Legacy(19)
+        val before = CodecState(id, 2, 1, 2, CodecSpecific(one = 0x8009), systemName = "LHDC V5")
+        val saved = CodecRequest(id, 2, 1, 2, lhdcQuality = LhdcQuality(LhdcCodec.V5, 6, 0x4000))
+        val host = FakeDevice(before).apply {
+            capabilities = listOf(CodecCapability(id, 2, 1, 2, systemName = "LHDC V5"))
+        }
+
+        val result = RestoreEngine { host.actual = before.copy(specific = CodecSpecific(one = 0x8006)) }
+            .restore(saved, host) { true }
+        assertEquals(RestoreEngine.Status.VERIFIED, result.status)
+        assertEquals(listOf(saved.copy(lhdcQuality = LhdcQuality(LhdcCodec.V5, 6, 0x8000))), host.writes)
     }
 
     @Test

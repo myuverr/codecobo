@@ -15,7 +15,8 @@ O Codecobo é uma ferramenta de código aberto para gerenciar codecs Bluetooth d
 
 ## Recursos
 
-- Veja o codec, a taxa de amostragem, a profundidade de bits, o modo de canal e a qualidade LDAC em uso.
+- Veja o codec, a taxa de amostragem, a profundidade de bits e o modo de canal em uso.
+- Ajuste a política de qualidade de reprodução do LDAC ou o nível de taxa de bits do LHDC V3/V4 e V5. As taxas do LHDC são nominais; nem todos os dispositivos aceitam todos os níveis.
 - Ajuste os parâmetros de áudio e confira o resultado no dispositivo.
 - Salve configurações para cada dispositivo e restaure-as ao reconectar.
 - Ative ou desative a restauração por dispositivo ou pause todas de uma vez.

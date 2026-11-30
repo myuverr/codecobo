@@ -13,7 +13,9 @@
     <string name="audio_policy_connection">Estabilidade da conexão</string>
     <string name="audio_policy_adaptive">Adaptativo</string>
     <string name="audio_policy_unknown">Modo desconhecido</string>
+    <string name="audio_bitrate_unspecified">Taxa de bits alvo não especificada</string>
     <string name="audio_field_separator">" · "</string>
+    <string name="audio_bitrate_unknown">Taxa de bits alvo desconhecida</string>
     <string name="audio_detail_suffix">" · %1$s"</string>
     <!-- controller_strings.xml -->
     <string name="controller_reading">Lendo o status do Bluetooth</string>
@@ -52,7 +54,7 @@
     <string name="controller_save_unverified">Não foi possível verificar a saída do dispositivo. Nada foi salvo ou aplicado.</string>
     <string name="controller_applied">Aplicado</string>
     <string name="controller_applied_not_saved">Aplicado, mas não salvo</string>
-    <string name="controller_save_failed">Não foi possível salvar a configuração</string>
+    <string name="controller_save_failed">Falha ao salvar</string>
     <string name="controller_applied_and_saved">Aplicado e salvo</string>
     <string name="controller_saved">Salvo</string>
     <string name="controller_checking_restore">Verificando as configurações de restauração</string>
@@ -91,6 +93,8 @@
     <string name="home_actual_legend">Saída do dispositivo</string>
     <string name="home_restore">Restaurar ao conectar</string>
     <string name="home_actual_description">Saída real do dispositivo, %1$s, %2$s</string>
+    <string name="home_last_output_description">Última saída informada pelo dispositivo, %1$s, %2$s</string>
+    <string name="home_last_output">Última saída informada</string>
     <string name="home_actual_unreadable_description">A saída real do dispositivo está temporariamente indisponível</string>
     <string name="home_actual_unreadable">Saída do dispositivo indisponível</string>
     <string name="home_state_both">Saída do dispositivo e configuração desejada</string>
@@ -112,6 +116,7 @@
     <string name="home_bits">Bits por amostra do áudio Bluetooth</string>
     <string name="home_channel">Modo de canal de áudio Bluetooth</string>
     <string name="home_quality">Codec de áudio Bluetooth LDAC: qualidade de reprodução</string>
+    <string name="home_target_bitrate">LHDC: taxa de bits alvo</string>
     <string name="home_restore_pending_description">%1$s; %2$s; %3$s; %4$s</string>
     <string name="home_restore_state_description">%1$s; %2$s</string>
     <!-- library_strings.xml -->

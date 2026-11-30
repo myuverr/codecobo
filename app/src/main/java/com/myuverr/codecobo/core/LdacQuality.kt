@@ -12,8 +12,6 @@ enum class LdacQuality(val code: Long) {
 
     fun applyTo(base: CodecSpecific): CodecSpecific = base.copy(one = code)
 
-    internal fun matches(actual: CodecState): Boolean = observe(actual) == this
-
     companion object {
         @Suppress("DEPRECATION") // API 33–34 identify LDAC by the platform's legacy type.
         fun supports(id: CodecId?): Boolean =
@@ -21,8 +19,8 @@ enum class LdacQuality(val code: Long) {
 
         fun decode(code: Long): LdacQuality? = entries.firstOrNull { it.code == code }
 
-        fun observe(actual: CodecState?): LdacQuality? =
-            actual?.takeIf { supports(it.id) }?.specific?.one?.let(::decode)
+        fun observe(actual: CodecState): LdacQuality? =
+            actual.takeIf { supports(it.id) }?.specific?.one?.let(::decode)
 
         fun isDefault(actual: CodecState): Boolean = supports(actual.id) && actual.specific.one == 0L
     }

@@ -9,6 +9,8 @@ import com.myuverr.codecobo.core.AudioParameters
 import com.myuverr.codecobo.core.CodecRequest
 import com.myuverr.codecobo.core.CodecState
 import com.myuverr.codecobo.core.LdacQuality
+import com.myuverr.codecobo.core.LhdcCodec
+import com.myuverr.codecobo.core.LHDC_ADAPTIVE_LEVEL
 
 /** Resource-backed audio presentation shared by Compose and read-only notifications. */
 class AudioText(private val resources: Resources) {
@@ -41,28 +43,41 @@ class AudioText(private val resources: Resources) {
         else -> R.string.audio_channel_unknown
     })
 
-    fun policyLabel(quality: LdacQuality): String = resources.getString(when (quality) {
-        LdacQuality.QUALITY -> R.string.audio_policy_quality
-        LdacQuality.BALANCED -> R.string.audio_policy_balanced
-        LdacQuality.CONNECTION -> R.string.audio_policy_connection
-        LdacQuality.ADAPTIVE -> R.string.audio_policy_adaptive
-    })
-
-    private fun observedPolicy(value: CodecState): String? {
-        if (!LdacQuality.supports(value.id)) return null
-        return LdacQuality.observe(value)?.let(::policyLabel)
-            ?: resources.getString(if (LdacQuality.isDefault(value)) R.string.audio_policy_default else R.string.audio_policy_unknown)
+    fun policyLabel(quality: LdacQuality): String = when (quality) {
+        LdacQuality.QUALITY -> resources.getString(R.string.audio_policy_quality)
+        LdacQuality.BALANCED -> resources.getString(R.string.audio_policy_balanced)
+        LdacQuality.CONNECTION -> resources.getString(R.string.audio_policy_connection)
+        LdacQuality.ADAPTIVE -> resources.getString(R.string.audio_policy_adaptive)
     }
 
-    fun details(value: CodecState): String = details(value.bitsPerSample, value.channelMode, observedPolicy(value))
+    internal fun bitrateLabel(kbps: Int): String =
+        resources.getString(R.string.audio_bitrate_format, kbps, resources.getString(R.string.audio_bitrate_unit))
+
+    internal fun adaptiveLabel(): String = resources.getString(R.string.audio_policy_adaptive)
+
+    internal fun lhdcLabel(codec: LhdcCodec, level: Int): String =
+        lhdcBitrateKbps(codec, level)?.let(::bitrateLabel) ?: adaptiveLabel()
+
+    private fun observedTuning(value: CodecState): String? {
+        value.ldacPolicy?.let { return policyLabel(it) }
+        value.lhdcQuality?.let { return lhdcLabel(it.codec, it.level) }
+        if (value.lhdc?.supportsBitrate == true) {
+            return resources.getString(if (LhdcCodec.isUnspecified(value.specific.one))
+                R.string.audio_bitrate_unspecified else R.string.audio_bitrate_unknown)
+        }
+        if (!LdacQuality.supports(value.id)) return null
+        return resources.getString(if (LdacQuality.isDefault(value)) R.string.audio_policy_default else R.string.audio_policy_unknown)
+    }
+
+    fun details(value: CodecState): String = details(value.bitsPerSample, value.channelMode, observedTuning(value))
 
     fun details(value: CodecRequest): String = details(value.bitsPerSample, value.channelMode,
-        value.ldacQuality?.let(::policyLabel))
+        value.ldacPolicy?.let(::policyLabel) ?: value.lhdcQuality?.let { lhdcLabel(it.codec, it.level) })
 
     private fun details(bits: Int, channel: Int, quality: String?): String = buildList {
         if (AudioParameters.isBitDepth(bits)) add(bitsLabel(bits))
-        if (AudioParameters.isChannel(channel)) add(channelLabel(channel))
         if (quality != null) add(quality)
+        if (AudioParameters.isChannel(channel)) add(channelLabel(channel))
     }.joinToString(resources.getString(R.string.audio_field_separator))
 
     fun suffix(value: CodecState): String = suffix(details(value))
@@ -75,3 +90,12 @@ class AudioText(private val resources: Resources) {
     fun codecLine(codecName: String, value: CodecState): String =
         codecName + resources.getString(R.string.audio_field_separator) + rate(value.sampleRate) + suffix(value)
 }
+
+private val nominalLhdcBitrates = listOf(64, 128, 192, 256, 320, 400, 500, 900, 1000)
+
+internal fun lhdcBitrateKbps(codec: LhdcCodec, level: Int): Int? =
+    when {
+        level == LHDC_ADAPTIVE_LEVEL -> null
+        level == 1 && codec == LhdcCodec.V5 -> 160
+        else -> nominalLhdcBitrates[level]
+    }

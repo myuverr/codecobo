@@ -8,7 +8,7 @@ import com.myuverr.codecobo.core.ApplyEngine.Status
 /** Reads before submission; SAVE does not write Bluetooth parameters. */
 class ManualSubmission(private val pause: ApplyEngine.Pause) {
     fun execute(device: ApplyEngine.Device, target: CodecRequest, intent: SubmissionIntent,
-        current: () -> Boolean): Result {
+        saved: CodecRequest? = null, current: () -> Boolean): Result {
         if (!current() || !device.connected()) return Result.cancelled()
         val actual = try {
             device.read()
@@ -19,6 +19,6 @@ class ManualSubmission(private val pause: ApplyEngine.Pause) {
         if (!current() || !device.connected()) return Result.cancelled()
         if (CodecRules.matches(target, actual)) return Result(Status.VERIFIED, actual, "Actual output verified")
         if (!intent.applies) return Result(Status.DIFFERENT, actual, "Actual output changed; not saved or applied")
-        return ApplyEngine(pause).apply(device, target, current)
+        return ApplyEngine(pause).apply(device, target, actual, saved, current)
     }
 }

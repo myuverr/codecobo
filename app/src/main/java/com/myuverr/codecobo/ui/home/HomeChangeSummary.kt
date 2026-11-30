@@ -5,7 +5,6 @@ package com.myuverr.codecobo.ui.home
 import android.content.res.Resources
 import com.myuverr.codecobo.R
 import com.myuverr.codecobo.core.CodecId
-import com.myuverr.codecobo.core.LdacQuality
 import com.myuverr.codecobo.core.SubmissionIntent.ProfileUpdate
 import com.myuverr.codecobo.platform.CodecNames
 import com.myuverr.codecobo.presentation.AudioText
@@ -25,11 +24,14 @@ internal fun homePendingSummary(state: HomeState, resources: Resources, names: M
                 add(resources.getString(R.string.notice_pending_rate, audio.rate(request.sampleRate)))
             if (request.bitsPerSample != 0 && request.bitsPerSample != actual.bitsPerSample)
                 add(resources.getString(R.string.notice_pending_bits, audio.bitsLabel(request.bitsPerSample)))
-            if (request.channelMode != 0 && request.channelMode != actual.channelMode)
-                add(resources.getString(R.string.notice_pending_channel, audio.channelLabel(request.channelMode)))
-            request.ldacQuality?.takeIf { it != LdacQuality.observe(actual) }?.let {
+            request.ldacPolicy?.takeUnless { it == actual.ldacPolicy }?.let {
                 add(resources.getString(R.string.notice_pending_quality, audio.policyLabel(it)))
             }
+            request.lhdcQuality?.takeUnless { it.matches(actual.lhdcQuality) }?.let {
+                add(audio.lhdcLabel(it.codec, it.level))
+            }
+            if (request.channelMode != 0 && request.channelMode != actual.channelMode)
+                add(resources.getString(R.string.notice_pending_channel, audio.channelLabel(request.channelMode)))
         }
         when (intent?.profile) {
             ProfileUpdate.SAVE_TARGET -> {

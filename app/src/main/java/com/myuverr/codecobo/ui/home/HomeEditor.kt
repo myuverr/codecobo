@@ -9,31 +9,23 @@ import com.myuverr.codecobo.core.CodecRequest
 import com.myuverr.codecobo.core.CodecRules
 import com.myuverr.codecobo.core.CodecState
 import com.myuverr.codecobo.core.LdacQuality
+import com.myuverr.codecobo.core.LhdcQuality
 import java.io.Serializable
 
-internal val CodecCapability.rates get() = AudioParameters.rates(sampleRateMask)
-internal val CodecCapability.bits get() = AudioParameters.bits(bitsPerSampleMask)
-internal val CodecCapability.channels get() = AudioParameters.channels(channelModeMask)
-
-internal data class ParameterSelection(
-    val sampleRate: Int?,
-    val bitsPerSample: Int?,
-    val channelMode: Int?,
-)
-
-/** Only explicit preferences are kept in the draft. A missing preference follows live output. */
+/** The draft keeps explicit choices only; resolving a target never mutates it. */
 internal data class HomeEditor(
     val deviceAddress: String? = null,
     val codecId: CodecId? = null,
     val sampleRate: Int? = null,
     val bitsPerSample: Int? = null,
     val channelMode: Int? = null,
-    val ldacQuality: LdacQuality? = null,
+    val ldacPolicy: LdacQuality? = null,
+    val lhdcLevel: Int? = null,
 ) : Serializable {
-    val hasAudioIntent: Boolean
-        get() = codecId != null || sampleRate != null || bitsPerSample != null || channelMode != null || ldacQuality != null
+    fun resolve(actual: CodecState?, capabilities: List<CodecCapability>, lastKnown: Boolean = false): ParameterValues =
+        ParameterValues(this, actual, capability(actual, capabilities), capabilities, lastKnown)
 
-    fun capability(actual: CodecState?, capabilities: List<CodecCapability>): CodecCapability? {
+    private fun capability(actual: CodecState?, capabilities: List<CodecCapability>): CodecCapability? {
         val key = (codecId ?: actual?.id)?.key ?: return null
         val rows = capabilities.filter { it.id.key == key }
         val first = rows.firstOrNull() ?: return null
@@ -46,32 +38,85 @@ internal data class HomeEditor(
             )
         }
     }
+}
 
-    fun selection(actual: CodecState?, capability: CodecCapability): ParameterSelection {
-        val sameCodec = capability.id.key == actual?.id?.key
-        return ParameterSelection(
-            capability.rates.resolve(sampleRate, actual?.sampleRate, sameCodec),
-            capability.bits.resolve(bitsPerSample, actual?.bitsPerSample, sameCodec),
-            capability.channels.resolve(channelMode, actual?.channelMode, sameCodec),
-        )
+internal typealias ParameterEdit = (ParameterValues, HomeEditor) -> HomeEditor
+
+internal fun <T : Any> parameterEdit(field: (ParameterValues) -> ParameterValue<T>, value: T): ParameterEdit =
+    { parameters, editor -> field(parameters).select(editor, value) }
+
+internal class ParameterValues(
+    editor: HomeEditor,
+    actual: CodecState?,
+    private val capability: CodecCapability?,
+    private val capabilities: List<CodecCapability>,
+    private val lastKnown: Boolean,
+) {
+    val codecId get() = capability?.id
+    val lhdcCodec get() = capability?.lhdcBitrateCodec
+    private val sameCodec = codecId?.key?.let { it == actual?.id?.key } == true
+
+    private val fields = mutableListOf<ParameterValue<*>>()
+
+    val sampleRate = parameter(AudioParameters.rates(capability?.sampleRateMask ?: 0),
+        editor.sampleRate, actual?.sampleRate, unspecified = 0) { copy(sampleRate = it) }
+    val bitsPerSample = parameter(AudioParameters.bits(capability?.bitsPerSampleMask ?: 0),
+        editor.bitsPerSample, actual?.bitsPerSample, unspecified = 0) { copy(bitsPerSample = it) }
+    val channelMode = parameter(AudioParameters.channels(capability?.channelModeMask ?: 0),
+        editor.channelMode, actual?.channelMode, unspecified = 0) { copy(channelMode = it) }
+    val ldacPolicy = parameter(capability?.ldacPolicies.orEmpty(), editor.ldacPolicy, actual?.ldacPolicy) {
+        copy(ldacPolicy = it)
+    }
+    val lhdcLevel = parameter(capability?.lhdcLevels.orEmpty(), editor.lhdcLevel, actual?.lhdcQuality?.level) {
+        copy(lhdcLevel = it)
     }
 
-    fun request(actual: CodecState?, capabilities: List<CodecCapability>): CodecRequest? {
-        val capability = capability(actual, capabilities) ?: return null
-        val selected = selection(actual, capability)
+    val hasAudioIntent = editor.codecId != null || fields.any { it.hasEdit }
+
+    private fun <T : Any> parameter(
+        options: List<T>,
+        explicit: T?,
+        actual: T?,
+        unspecified: T? = null,
+        replace: HomeEditor.(T) -> HomeEditor,
+    ): ParameterValue<T> = ParameterValue(options, explicit, actual, sameCodec, lastKnown, unspecified, replace)
+        .also(fields::add)
+
+    fun request(): CodecRequest? {
+        val id = codecId ?: return null
+        val rate = sampleRate.target ?: return null
+        if (fields.any { it.unavailable }) return null
         return CodecRequest(
-            capability.id, selected.sampleRate ?: return null, selected.bitsPerSample ?: 0,
-            selected.channelMode ?: 0, ldacQuality,
+            id, rate, bitsPerSample.target ?: 0, channelMode.target ?: 0,
+            ldacPolicy = ldacPolicy.target,
+            lhdcQuality = lhdcCodec?.let { codec -> lhdcLevel.target?.let { LhdcQuality(codec, it) } },
         ).takeIf { CodecRules.valid(it, capabilities) }
     }
 }
 
-private fun List<Int>.resolve(preference: Int?, observed: Int?, sameCodec: Boolean): Int? {
-    // Keep explicit values for request validation; zero from a loaded profile is a wildcard.
-    val resolved = when {
-        preference != null -> preference
-        sameCodec -> observed
-        else -> observed?.takeIf { it in this } ?: firstOrNull()
-    }
-    return resolved?.takeUnless { it == 0 }
+internal class ParameterValue<T : Any>(
+    val options: List<T>,
+    explicit: T?,
+    actual: T?,
+    sameCodec: Boolean,
+    lastKnown: Boolean,
+    unspecified: T?,
+    private val replace: HomeEditor.(T) -> HomeEditor,
+) {
+    val observed = actual.takeIf { sameCodec && !lastKnown && it != unspecified }
+    val hasEdit = options.isNotEmpty() && explicit != null && explicit != unspecified
+
+    // An unavailable preference stays the target; replacing it with a default would lose intent.
+    val target = when {
+        options.isEmpty() -> null
+        explicit != null -> explicit
+        sameCodec -> actual
+        else -> actual?.takeIf { it in options } ?: options.first()
+    }.takeUnless { it == unspecified }
+
+    val selected get() = target?.takeIf { it in options }
+    val unavailable get() = target != null && selected == null
+
+    fun select(editor: HomeEditor, value: T): HomeEditor =
+        if (value in options) editor.replace(value) else editor
 }
