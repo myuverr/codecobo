@@ -15,7 +15,8 @@ Codecobo is an open-source Bluetooth codec manager for A2DP headphones and speak
 
 ## Features
 
-- View the current codec, sample rate, bit depth, channel mode, and LDAC quality settings.
+- View the current codec, sample rate, bit depth, and channel mode.
+- Adjust the LDAC playback quality policy or the LHDC V3/V4 and V5 bitrate level. LHDC bitrates are nominal; devices may not accept every level.
 - Adjust audio settings and see the resulting device output.
 - Save configurations for different devices and restore them on reconnect.
 - Turn restoration on or off per device, or pause it for all devices.
