@@ -27,6 +27,8 @@
     <string name="home_actual_legend">Device output</string>
     <string name="home_restore">Restore on connection</string>
     <string name="home_actual_description">Actual device output, %1$s, %2$s</string>
+    <string name="home_last_output_description">Last reported device output, %1$s, %2$s</string>
+    <string name="home_last_output">Last reported output</string>
     <string name="home_actual_unreadable_description">Actual device output is temporarily unavailable</string>
     <string name="home_actual_unreadable">Device output unavailable</string>
     <string name="home_state_both">Device output and target setting</string>
@@ -48,6 +50,7 @@
     <string name="home_bits">Bluetooth Audio Bits Per Sample</string>
     <string name="home_channel">Bluetooth Audio Channel Mode</string>
     <string name="home_quality">Bluetooth Audio LDAC Codec: Playback Quality</string>
+    <string name="home_target_bitrate">LHDC target bitrate</string>
     <string name="home_restore_pending_description">%1$s; %2$s; %3$s; %4$s</string>
     <string name="home_restore_state_description">%1$s; %2$s</string>
 </resources>

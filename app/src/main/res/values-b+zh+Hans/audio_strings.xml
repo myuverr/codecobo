@@ -12,6 +12,8 @@
     <string name="audio_policy_connection">连接优先</string>
     <string name="audio_policy_adaptive">自适应</string>
     <string name="audio_policy_unknown">策略未知</string>
+    <string name="audio_bitrate_unspecified">未指定目标码率</string>
     <string name="audio_field_separator">" · "</string>
+    <string name="audio_bitrate_unknown">目标码率未知</string>
     <string name="audio_detail_suffix">" · %1$s"</string>
 </resources>

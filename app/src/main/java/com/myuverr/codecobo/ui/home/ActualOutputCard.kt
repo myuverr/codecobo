@@ -48,7 +48,8 @@ internal fun ActualOutputCard(state: HomeState) {
     val type = LocalAppTypeScale.current
     val preferredTextWidth = with(LocalDensity.current) { type.codec.toDp() * CodecNameReserve }
     val actualDescription = if (snapshot != null) {
-        stringResource(R.string.home_actual_description, name, audio.rate(snapshot.actual.sampleRate)) + audio.suffix(snapshot.actual)
+        val description = if (snapshot.lastKnown) R.string.home_last_output_description else R.string.home_actual_description
+        stringResource(description, name, audio.rate(snapshot.actual.sampleRate)) + audio.suffix(snapshot.actual)
     } else stringResource(R.string.home_actual_unreadable_description)
     Column(
         Modifier.fillMaxWidth()
@@ -69,6 +70,10 @@ internal fun ActualOutputCard(state: HomeState) {
                     if (snapshot == null) {
                         Text(stringResource(R.string.home_actual_unreadable), color = colors.onTint, fontSize = 21.adaptiveSp, lineHeight = 29.adaptiveSp, fontWeight = FontWeight.SemiBold)
                     } else {
+                        if (snapshot.lastKnown) Text(
+                            stringResource(R.string.home_last_output), color = colors.onTint,
+                            fontSize = 11.adaptiveSp, lineHeight = 17.adaptiveSp,
+                        )
                         val codec = codecLabel(name)
                         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             Text(

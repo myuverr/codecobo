@@ -10,7 +10,6 @@ import androidx.lifecycle.ViewModel
 import com.myuverr.codecobo.controller.ScreenState
 import com.myuverr.codecobo.core.CodecId
 import com.myuverr.codecobo.core.CodecRequest
-import com.myuverr.codecobo.core.LdacQuality
 import com.myuverr.codecobo.core.SubmissionIntent
 import com.myuverr.codecobo.platform.ProfileFacts
 
@@ -63,23 +62,11 @@ internal class HomeViewModel(private val savedState: SavedStateHandle) : ViewMod
     }
 
     fun selectCodec(id: CodecId) = edit {
-        val selected = state.codecIds.firstOrNull { it.key == id.key }
-        if (selected == null || selected.key == codecId?.key) this
-        else copy(codecId = selected, ldacQuality = ldacQuality.takeIf { LdacQuality.supports(selected) })
+        val target = state.capabilities.firstOrNull { it.id.key == id.key } ?: return@edit this
+        if (target.id.key == codecId?.key) this else copy(codecId = target.id)
     }
 
-    fun selectQuality(quality: LdacQuality) = edit {
-        if (quality in state.qualities) copy(ldacQuality = quality.takeUnless { it == ldacQuality }) else this
-    }
-
-    fun selectParameter(kind: ParameterKind, value: Int) = edit {
-        when {
-            kind == ParameterKind.RATE && value in state.rates -> copy(sampleRate = value)
-            kind == ParameterKind.BITS && value in state.bits -> copy(bitsPerSample = value)
-            kind == ParameterKind.CHANNEL && value in state.channels -> copy(channelMode = value)
-            else -> this
-        }
-    }
+    fun selectParameter(selection: ParameterEdit) = edit { selection(state.parameters, this) }
 
     private fun edit(update: HomeEditor.() -> HomeEditor) {
         if (!state.canEditDraft) return
@@ -99,8 +86,9 @@ internal class HomeViewModel(private val savedState: SavedStateHandle) : ViewMod
         val editorState = state
         if (!editorState.canSubmit) return null
         val intent = editorState.submission ?: return HomeSubmission.Prepare
-        return if (intent.applies || intent.saves) HomeSubmission.Submit(checkNotNull(editorState.request), intent)
-        else HomeSubmission.DisableRestore(checkNotNull(editorState.selectedAddress))
+        return if (intent.applies || intent.saves) HomeSubmission.Submit(
+            checkNotNull(editorState.request), intent, explicitLhdcEdit = editorState.parameters.lhdcLevel.hasEdit,
+        ) else HomeSubmission.DisableRestore(checkNotNull(editorState.selectedAddress))
     }
 
     private fun changeDraft(draft: HomeDraft) = publish(state.copy(draft = draft))
@@ -130,5 +118,9 @@ internal sealed interface EditSavedResult {
 internal sealed interface HomeSubmission {
     data object Prepare : HomeSubmission
     data class DisableRestore(val address: String) : HomeSubmission
-    data class Submit(val request: CodecRequest, val intent: SubmissionIntent) : HomeSubmission
+    data class Submit(
+        val request: CodecRequest,
+        val intent: SubmissionIntent,
+        val explicitLhdcEdit: Boolean = false,
+    ) : HomeSubmission
 }

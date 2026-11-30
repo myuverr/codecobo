@@ -36,7 +36,7 @@
     <string name="controller_save_unverified">Device output could not be verified. Nothing was saved or applied.</string>
     <string name="controller_applied">Applied</string>
     <string name="controller_applied_not_saved">Applied, but not saved</string>
-    <string name="controller_save_failed">Could not save the configuration</string>
+    <string name="controller_save_failed">Save failed</string>
     <string name="controller_applied_and_saved">Applied and saved</string>
     <string name="controller_saved">Saved</string>
     <string name="controller_checking_restore">Checking restore settings</string>

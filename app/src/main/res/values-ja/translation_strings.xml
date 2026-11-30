@@ -13,7 +13,9 @@
     <string name="audio_policy_connection">接続安定性優先</string>
     <string name="audio_policy_adaptive">アダプティブ</string>
     <string name="audio_policy_unknown">モードが不明</string>
+    <string name="audio_bitrate_unspecified">目標ビットレート未指定</string>
     <string name="audio_field_separator">" · "</string>
+    <string name="audio_bitrate_unknown">目標ビットレート不明</string>
     <string name="audio_detail_suffix">" · %1$s"</string>
     <!-- controller_strings.xml -->
     <string name="controller_reading">Bluetooth の状態を読み取り中</string>
@@ -52,7 +54,7 @@
     <string name="controller_save_unverified">デバイスの出力を確認できませんでした。保存も適用もしていません。</string>
     <string name="controller_applied">適用しました</string>
     <string name="controller_applied_not_saved">適用しましたが、保存されていません</string>
-    <string name="controller_save_failed">設定を保存できませんでした</string>
+    <string name="controller_save_failed">保存に失敗しました</string>
     <string name="controller_applied_and_saved">適用して保存しました</string>
     <string name="controller_saved">保存しました</string>
     <string name="controller_checking_restore">復元設定を確認中</string>
@@ -91,6 +93,8 @@
     <string name="home_actual_legend">デバイスの出力</string>
     <string name="home_restore">接続時に復元</string>
     <string name="home_actual_description">デバイスの実際の出力、%1$s、%2$s</string>
+    <string name="home_last_output_description">デバイスが最後に報告した出力、%1$s、%2$s</string>
+    <string name="home_last_output">最後に報告された出力</string>
     <string name="home_actual_unreadable_description">現在、デバイスの実際の出力を取得できません</string>
     <string name="home_actual_unreadable">デバイスの出力を取得できません</string>
     <string name="home_state_both">デバイスの出力と目標設定</string>
@@ -112,6 +116,7 @@
     <string name="home_bits">サンプルあたりの Bluetooth オーディオ ビット</string>
     <string name="home_channel">Bluetooth オーディオ チャンネル モード</string>
     <string name="home_quality">Bluetooth オーディオ LDAC コーデック: 再生音質</string>
+    <string name="home_target_bitrate">LHDC 目標ビットレート</string>
     <string name="home_restore_pending_description">%1$s、%2$s、%3$s、%4$s</string>
     <string name="home_restore_state_description">%1$s、%2$s</string>
     <!-- library_strings.xml -->

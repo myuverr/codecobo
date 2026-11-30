@@ -5,7 +5,6 @@ package com.myuverr.codecobo.ui.home
 import com.myuverr.codecobo.controller.ScreenState
 import com.myuverr.codecobo.controller.SubmissionFeedback
 import com.myuverr.codecobo.core.CodecRules
-import com.myuverr.codecobo.core.LdacQuality
 import com.myuverr.codecobo.core.SubmissionIntent
 import com.myuverr.codecobo.platform.ProfileFacts
 
@@ -26,13 +25,9 @@ internal data class HomeState(
     val actual get() = snapshot?.actual
     val capabilities get() = snapshot?.capabilities.orEmpty()
     val codecIds = capabilities.map { it.id }.distinctBy { it.key }
-    private val selectedCapability = editor.capability(actual, capabilities)
-    val selectedCodecId get() = selectedCapability?.id
-    val selection get() = selectedCapability?.let { editor.selection(actual, it) }
-    val rates get() = selectedCapability?.rates.orEmpty()
-    val bits get() = selectedCapability?.bits.orEmpty()
-    val channels get() = selectedCapability?.channels.orEmpty()
-    val qualities get() = if (LdacQuality.supports(selectedCodecId)) LdacQuality.entries else emptyList()
+    val parameters = editor.resolve(actual, capabilities, lastKnown = snapshot?.lastKnown == true)
+    val selectedCodecId get() = parameters.codecId
+    val observedCodecId get() = actual?.id?.key.takeUnless { snapshot?.lastKnown == true }
     val busy get() = connection?.busy == true
     val selectedAddress get() = connection?.selectedAddress
     val selectedDevice get() = connection?.devices?.firstOrNull { it.address == selectedAddress }
@@ -42,9 +37,9 @@ internal data class HomeState(
     private val restoreDraft get() = draft.restore?.takeIf { it.address == selectedAddress }?.enabled
     val restoreEnabled get() = restoreDraft ?: (saved?.enabled == true)
     val restorePending get() = restoreDraft != null && restoreDraft != (saved?.enabled == true)
-    val request = if (draftAttached) editor.request(actual, capabilities) else null
+    val request = if (draftAttached) parameters.request() else null
     val submission = SubmissionIntent.choose(request, actual, saved,
-        audioEdit = editor.hasAudioIntent, restoreEdit = restoreDraft)
+        audioEdit = parameters.hasAudioIntent, restoreEdit = restoreDraft, targetLhdc = parameters.lhdcCodec)
     val canSubmit get() = !changingDevice && connection?.canPrepareEdit == true &&
         (submission != null || capabilities.isEmpty())
 
@@ -53,25 +48,21 @@ internal data class HomeState(
         it.bluetoothPermission && it.modeAvailable && selectedDevice != null
     } == true
 
-    val savedTargetMatches get() = !restorePending && submission == null &&
+    val savedTargetMatches get() = snapshot?.lastKnown != true && !restorePending && submission == null &&
         draftAttached && selectedDeviceAvailable && capabilities.isNotEmpty() && connection?.savePending != true &&
         saved?.request?.let { CodecRules.savedMatches(request, it) && CodecRules.matches(it, actual) } == true
 
     private fun matchesReceipt(receipt: SubmissionFeedback): Boolean {
         val target = request ?: return receipt.status != SubmissionFeedback.Status.RUNNING &&
             capabilities.isEmpty() && editor.codecId == null && editor.sampleRate == null
-        // A completed explicit quality can still be shown after the draft resets to the observed output.
-        val displayed = if (receipt.status != SubmissionFeedback.Status.RUNNING &&
-            target.ldacQuality == null && target.id.key == actual?.id?.key
-        ) target.copy(ldacQuality = LdacQuality.observe(actual)) else target
-        return CodecRules.includes(displayed, receipt.request)
+        return CodecRules.includes(target, receipt.request)
     }
 
     val currentSubmission get() = connection?.submissionFeedback?.takeIf {
         draftAttached && selectedDeviceAvailable && it.address == selectedAddress && matchesReceipt(it)
     }
     val completedTargetMatches get() = currentSubmission?.let { receipt ->
-        !restorePending && connection?.savePending != true && submission == null &&
+        snapshot?.lastKnown != true && !restorePending && connection?.savePending != true && submission == null &&
             when (receipt.status) {
                 SubmissionFeedback.Status.SAVED -> receipt.intent.saves && saved?.let {
                     it.address == receipt.address && CodecRules.includes(it.request, receipt.request) &&

@@ -10,7 +10,11 @@ import java.util.function.Consumer
 
 internal sealed interface SaveAction {
     data object Prepare : SaveAction
-    data class Configure(val request: CodecRequest, val intent: SubmissionIntent) : SaveAction
+    data class Configure(
+        val request: CodecRequest,
+        val intent: SubmissionIntent,
+        val explicitLhdcEdit: Boolean,
+    ) : SaveAction
     data class RestorePreference(val enabled: Boolean) : SaveAction
 }
 

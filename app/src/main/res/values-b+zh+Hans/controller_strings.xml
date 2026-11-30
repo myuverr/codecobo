@@ -36,7 +36,7 @@
     <string name="controller_save_unverified">未能完成实际值核验；未保存、未应用</string>
     <string name="controller_applied">已应用</string>
     <string name="controller_applied_not_saved">已应用，但未保存配置</string>
-    <string name="controller_save_failed">未能保存配置</string>
+    <string name="controller_save_failed">保存失败</string>
     <string name="controller_applied_and_saved">已应用并保存</string>
     <string name="controller_saved">已保存</string>
     <string name="controller_checking_restore">正在检查自动恢复设置</string>
