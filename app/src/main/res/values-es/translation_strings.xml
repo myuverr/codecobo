@@ -117,6 +117,7 @@
     <string name="home_channel">Modo de canal de audio de Bluetooth</string>
     <string name="home_quality">Códec de audio LDAC de Bluetooth: calidad de reproducción</string>
     <string name="home_target_bitrate">LHDC: tasa de bits objetivo</string>
+    <string name="home_fixed_bitrate">Fija</string>
     <string name="home_expand_choices">Mostrar opciones</string>
     <string name="home_collapse_choices">Ocultar opciones</string>
     <string name="home_restore_pending_description">%1$s; %2$s; %3$s; %4$s</string>
