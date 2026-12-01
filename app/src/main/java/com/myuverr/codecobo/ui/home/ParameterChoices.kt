@@ -4,12 +4,14 @@ package com.myuverr.codecobo.ui.home
 
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LocalMinimumInteractiveComponentSize
 import androidx.compose.material3.LocalTextStyle
@@ -20,7 +22,9 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
@@ -58,7 +62,15 @@ internal data class ParameterOption<T : Any>(
     val unit: String? = null,
 )
 
-private val ChoiceGap = 8.dp
+internal data class ChoiceDisclosure<T : Any>(
+    val option: ParameterOption<T>?,
+    val emptyLabel: String,
+    val expanded: Boolean,
+    val onToggle: () -> Unit,
+)
+
+internal val ChoiceGap = 8.dp
+private const val CompactChoiceColumns = 3
 
 @Composable
 internal fun ChoiceTargetMarker(modifier: Modifier = Modifier, container: Color, content: Color) {
@@ -94,6 +106,18 @@ private fun choiceTypography(kind: ParameterKind): ChoiceTypography {
     }
 }
 
+private data class ChoiceStyle(val typography: ChoiceTypography, val geometry: ChoiceGeometry, val compact: Boolean)
+
+@Composable
+private fun choiceStyle(kind: ParameterKind, compact: Boolean = false): ChoiceStyle {
+    val density = LocalDensity.current
+    val minimumInteractiveSize = LocalMinimumInteractiveComponentSize.current
+    val geometry = remember(density, minimumInteractiveSize, compact) {
+        ChoiceGeometry(density, minimumInteractiveSize, compact)
+    }
+    return ChoiceStyle(choiceTypography(kind), geometry, compact)
+}
+
 @Composable
 internal fun <T : Any> ParameterChoices(
     kind: ParameterKind,
@@ -102,12 +126,12 @@ internal fun <T : Any> ParameterChoices(
     actual: T?,
     enabled: Boolean,
     onSelected: (T) -> Unit,
+    compact: Boolean = false,
 ) {
-    val typography = choiceTypography(kind)
+    val style = choiceStyle(kind, compact)
+    val (typography, geometry) = style
     val measurer = rememberTextMeasurer()
     val density = LocalDensity.current
-    val minimumInteractiveSize = LocalMinimumInteractiveComponentSize.current
-    val geometry = remember(density, minimumInteractiveSize) { ChoiceGeometry(density, minimumInteractiveSize) }
     val minWidths = remember(options, typography, geometry, measurer) {
         options.map { option ->
             val primary = option.unit?.let {
@@ -122,56 +146,86 @@ internal fun <T : Any> ParameterChoices(
     BoxWithConstraints(Modifier.fillMaxWidth()) {
         val availableWidth = constraints.maxWidth
         val gap = with(density) { ChoiceGap.roundToPx() }
-        val rows = remember(minWidths, availableWidth, gap) { choiceRows(minWidths, availableWidth, gap) }
+        val maxEqualColumns = if (compact) CompactChoiceColumns else null
+        val rows = remember(minWidths, availableWidth, gap, maxEqualColumns) {
+            choiceRows(minWidths, availableWidth, gap, maxEqualColumns)
+        }
         Column(Modifier.fillMaxWidth().selectableGroup(),
             verticalArrangement = Arrangement.spacedBy(ChoiceGap)) {
             for (row in rows) {
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(ChoiceGap)) {
-                    for (index in row) {
-                        val option = options[index]
-                        key(option.value) {
-                            Choice(
-                                option, kind.tag, typography, geometry,
-                                selected == option.value, actual == option.value,
-                                enabled,
-                                { onSelected(option.value) },
-                                index == row.first, index == row.last,
-                                Modifier.weight(minWidths[index].toFloat()),
-                            )
-                        }
-                    }
-                }
+                ChoiceRow(kind, options.slice(row), style, selected, actual, enabled, onSelected,
+                    weights = if (compact) null else minWidths.slice(row))
             }
         }
     }
 }
 
 @Composable
-private fun Choice(
-    option: ParameterOption<*>,
+internal fun <T : Any> ParameterChoiceRow(
+    kind: ParameterKind,
+    options: List<ParameterOption<T>>,
+    selected: T?,
+    actual: T?,
+    enabled: Boolean,
+    onSelected: (T) -> Unit,
+    disclosure: ChoiceDisclosure<T>,
+) {
+    ChoiceRow(kind, options, choiceStyle(kind), selected, actual, enabled, onSelected,
+        modifier = Modifier.selectableGroup(), disclosure = disclosure)
+}
+
+@Composable
+private fun <T : Any> ChoiceRow(
+    kind: ParameterKind,
+    options: List<ParameterOption<T>>,
+    style: ChoiceStyle,
+    selected: T?,
+    actual: T?,
+    enabled: Boolean,
+    onSelected: (T) -> Unit,
+    modifier: Modifier = Modifier,
+    weights: List<Int>? = null,
+    disclosure: ChoiceDisclosure<T>? = null,
+) {
+    Row(modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(ChoiceGap)) {
+        if (disclosure != null) {
+            val option = disclosure.option
+            Choice(option, option?.label ?: disclosure.emptyLabel, kind.tag, style, selected, actual,
+                enabled, disclosure.onToggle, roundStart = true, roundEnd = options.isEmpty(),
+                modifier = Modifier.weight(1f), expanded = disclosure.expanded)
+        }
+        options.forEachIndexed { index, option ->
+            key(option.value) {
+                Choice(option, option.label, kind.tag, style, selected, actual, enabled, { onSelected(option.value) },
+                    roundStart = disclosure == null && index == 0, roundEnd = index == options.lastIndex,
+                    modifier = Modifier.weight(weights?.get(index)?.toFloat() ?: 1f))
+            }
+        }
+    }
+}
+
+@Composable
+private fun <T : Any> Choice(
+    option: ParameterOption<T>?,
+    label: String,
     tagPrefix: String,
-    typography: ChoiceTypography,
-    geometry: ChoiceGeometry,
-    selected: Boolean,
-    actual: Boolean,
+    style: ChoiceStyle,
+    selectedValue: T?,
+    actualValue: T?,
     enabled: Boolean,
     onClick: () -> Unit,
     roundStart: Boolean,
     roundEnd: Boolean,
     modifier: Modifier,
+    expanded: Boolean? = null,
 ) {
+    val (typography, geometry, compact) = style
+    val value = option?.value
+    val selected = value != null && value == selectedValue
+    val actual = value != null && value == actualValue
     val colors = MaterialTheme.colorScheme
     val interaction = remember { MutableInteractionSource() }
-    val pressed by interaction.collectIsPressedAsState()
-    val startRoundness by animateFloatAsState(
-        if (!pressed && (selected || roundStart)) 1f else 0f,
-        animationSpec = MaterialTheme.motionScheme.fastSpatialSpec(), label = "choiceStartCorner",
-    )
-    val endRoundness by animateFloatAsState(
-        if (!pressed && (selected || roundEnd)) 1f else 0f,
-        animationSpec = MaterialTheme.motionScheme.fastSpatialSpec(), label = "choiceEndCorner",
-    )
-    val shape = parameterChoiceShape(MaterialTheme.shapes.medium, startRoundness, endRoundness)
+    val shape = animatedChoiceShape(interaction, selected, roundStart, roundEnd, compact)
     val foreground = if (selected) colors.onPrimary else colors.onSurface
     val rippleColor = rememberUpdatedState(foreground)
     // Updating tint must not recreate an in-flight ripple.
@@ -184,27 +238,44 @@ private fun Choice(
         actual -> R.string.home_state_actual
         else -> R.string.home_state_none
     })
+    val action = if (expanded == null) {
+        Modifier.selectable(
+            selected = selected, enabled = enabled, role = Role.RadioButton,
+            interactionSource = interaction, indication = indication, onClick = onClick,
+        )
+    } else {
+        Modifier.clickable(
+            interactionSource = interaction, indication = indication, enabled = enabled, role = Role.Button,
+            onClickLabel = stringResource(if (expanded) R.string.home_collapse_choices else R.string.home_expand_choices),
+            onClick = onClick,
+        )
+    }
+    val tag = if (expanded == null) "$tagPrefix-$value" else "$tagPrefix-disclosure"
     Layout(
-        modifier = modifier.clip(shape).background(background)
-            .selectable(
-                selected = selected, enabled = enabled, role = Role.RadioButton,
-                interactionSource = interaction,
-                indication = indication,
-                onClick = onClick,
-            )
-            .testTag("$tagPrefix-${option.value}")
+        modifier = modifier.clip(shape).background(background).then(action).testTag(tag)
             .semantics(mergeDescendants = true) {
-                contentDescription = option.label
+                contentDescription = label
                 stateDescription = status
             },
         content = {
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                if (option.unit != null) {
-                    ValueWithUnit(option.primary, option.unit, typography.primary, typography.unit, foreground)
-                } else {
-                    Text(option.primary, style = typography.primary, color = foreground)
+            Row(horizontalArrangement = Arrangement.spacedBy(ButtonDefaults.IconSpacing),
+                verticalAlignment = Alignment.CenterVertically) {
+                Column(
+                    modifier = if (expanded == null) Modifier else Modifier.weight(1f, fill = false),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    if (option?.unit != null) {
+                        ValueWithUnit(option.primary, option.unit, typography.primary, typography.unit, foreground)
+                    } else {
+                        Text(option?.primary ?: label, style = typography.primary, color = foreground)
+                    }
+                    option?.secondary?.let { Text(it, style = typography.secondary, color = foreground) }
                 }
-                option.secondary?.let { Text(it, style = typography.secondary, color = foreground) }
+                if (expanded != null) {
+                    Icon(painterResource(R.drawable.ic_home_expand), null,
+                        Modifier.size(ButtonDefaults.IconSize).rotate(if (expanded) 180f else 0f),
+                        tint = foreground)
+                }
             }
             Box {
                 if (selected) ChoiceTargetMarker(Modifier.align(Alignment.TopEnd), foreground, background)
@@ -230,4 +301,23 @@ private fun Choice(
                 insets.vertical)
         }
     }
+}
+
+@Composable
+private fun animatedChoiceShape(
+    interaction: MutableInteractionSource, selected: Boolean, roundStart: Boolean, roundEnd: Boolean, compact: Boolean,
+): Shape {
+    val pressed by interaction.collectIsPressedAsState()
+    val restingShape = if (compact) MaterialTheme.shapes.small else MaterialTheme.shapes.medium
+    val pressedShape = if (compact) MaterialTheme.shapes.extraSmall else restingShape
+    val pressedRoundness = if (compact) -1f else 0f
+    fun cornerTarget(rowEdge: Boolean) = when {
+        pressed -> pressedRoundness
+        selected || (!compact && rowEdge) -> 1f
+        else -> 0f
+    }
+    val motion = MaterialTheme.motionScheme.fastSpatialSpec<Float>()
+    val startRoundness by animateFloatAsState(cornerTarget(roundStart), motion, label = "choiceStartCorner")
+    val endRoundness by animateFloatAsState(cornerTarget(roundEnd), motion, label = "choiceEndCorner")
+    return parameterChoiceShape(restingShape, pressedShape, startRoundness, endRoundness)
 }

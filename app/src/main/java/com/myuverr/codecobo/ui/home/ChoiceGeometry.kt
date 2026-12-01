@@ -15,44 +15,62 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.constrainHeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.takeOrElse
+import kotlin.math.abs
 import kotlin.math.ceil
 import kotlin.math.sqrt
 
-/** Packs measured widths into rows, wrapping before the next item would overflow. */
-internal fun choiceRows(widths: List<Int>, available: Int, gap: Int): List<IntRange> {
+/** Equal-width columns must each fit the widest choice in their row. */
+internal fun choiceRows(
+    widths: List<Int>, available: Int, gap: Int, maxEqualColumns: Int? = null,
+): List<IntRange> {
     if (widths.isEmpty()) return emptyList()
     if (available <= 0) return widths.indices.map { it..it }
     val result = mutableListOf<IntRange>()
     var start = 0
-    var used = 0
+    var totalWidth = 0
+    var widestWidth = 0
     for (i in widths.indices) {
+        val count = i - start + 1
         val width = widths[i].coerceAtMost(available)
-        val candidate = used + if (i == start) width else gap + width
-        if (i > start && candidate > available) {
-            result += start..(i - 1)
+        val nextTotal = totalWidth + width
+        val nextWidest = maxOf(widestWidth, width)
+        val contentWidth = if (maxEqualColumns == null) nextTotal else nextWidest * count
+        val fits = (maxEqualColumns == null || count <= maxEqualColumns) &&
+            contentWidth + gap * (count - 1) <= available
+        if (fits) {
+            totalWidth = nextTotal
+            widestWidth = nextWidest
+        } else {
+            result += start until i
             start = i
-            used = width
-        } else used = candidate
+            totalWidth = width
+            widestWidth = width
+        }
     }
     result += start..widths.lastIndex
     return result
 }
 
-private data class CapsuleCorner(val inner: CornerSize, val roundness: Float) : CornerSize {
+private data class ChoiceCorner(
+    val resting: CornerSize, val pressed: CornerSize, val roundness: Float,
+) : CornerSize {
     override fun toPx(shapeSize: Size, density: Density): Float {
-        val outer = shapeSize.minDimension / 2
-        val small = inner.toPx(shapeSize, density).coerceAtMost(outer)
-        return small + (outer - small) * roundness.coerceIn(0f, 1f)
+        val full = shapeSize.minDimension / 2
+        val rest = resting.toPx(shapeSize, density).coerceAtMost(full)
+        val target = if (roundness < 0f) pressed.toPx(shapeSize, density).coerceAtMost(full) else full
+        return rest + (target - rest) * abs(roundness).coerceAtMost(1f)
     }
 }
 
-internal fun parameterChoiceShape(inner: CornerBasedShape, startRoundness: Float, endRoundness: Float) =
-    RoundedCornerShape(
-        topStart = CapsuleCorner(inner.topStart, startRoundness),
-        bottomStart = CapsuleCorner(inner.bottomStart, startRoundness),
-        topEnd = CapsuleCorner(inner.topEnd, endRoundness),
-        bottomEnd = CapsuleCorner(inner.bottomEnd, endRoundness),
-    )
+// Corner progress runs from pressed (-1) through resting (0) to capsule (1).
+internal fun parameterChoiceShape(
+    resting: CornerBasedShape, pressed: CornerBasedShape, startRoundness: Float, endRoundness: Float,
+) = RoundedCornerShape(
+    topStart = ChoiceCorner(resting.topStart, pressed.topStart, startRoundness),
+    bottomStart = ChoiceCorner(resting.bottomStart, pressed.bottomStart, startRoundness),
+    topEnd = ChoiceCorner(resting.topEnd, pressed.topEnd, endRoundness),
+    bottomEnd = ChoiceCorner(resting.bottomEnd, pressed.bottomEnd, endRoundness),
+)
 
 private val ChoiceVisualMinHeight = 72.dp
 internal val ChoiceMarkerSize = 14.dp
@@ -67,14 +85,13 @@ internal data class ChoiceInsets(val horizontal: Int, val vertical: Int) {
     fun labelWidth(width: Int) = (width - 2 * horizontal).coerceAtLeast(0)
 }
 
-internal class ChoiceGeometry(density: Density, minimumInteractiveSize: Dp) {
-    private val mediumPadding = ButtonDefaults.MediumContentPadding
-    private val baseHorizontal = with(density) {
-        mediumPadding.calculateLeftPadding(LayoutDirection.Ltr).roundToPx()
-    }
-    private val baseVertical = with(density) { mediumPadding.calculateTopPadding().roundToPx() }
+internal class ChoiceGeometry(density: Density, minimumInteractiveSize: Dp, compact: Boolean) {
+    private val padding = if (compact) ButtonDefaults.ExtraSmallContentPadding else ButtonDefaults.MediumContentPadding
+    private val baseHorizontal = with(density) { padding.calculateLeftPadding(LayoutDirection.Ltr).roundToPx() }
+    private val baseVertical = with(density) { padding.calculateTopPadding().roundToPx() }
     private val interactiveMin = with(density) { minimumInteractiveSize.takeOrElse { 0.dp }.roundToPx() }
-    private val minHeight = maxOf(with(density) { ChoiceVisualMinHeight.roundToPx() }, interactiveMin)
+    private val minHeight = if (compact) interactiveMin
+        else maxOf(with(density) { ChoiceVisualMinHeight.roundToPx() }, interactiveMin)
     val markerSize = with(density) { ChoiceMarkerSize.roundToPx() }
     private val markerRail = markerSize + with(density) { MarkerLabelGap.roundToPx() }
     private val markerStackHeight = 2 * markerSize + with(density) { MarkerVerticalGap.roundToPx() }

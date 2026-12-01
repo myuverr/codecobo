@@ -51,6 +51,8 @@
     <string name="home_channel">Bluetooth Audio Channel Mode</string>
     <string name="home_quality">Bluetooth Audio LDAC Codec: Playback Quality</string>
     <string name="home_target_bitrate">LHDC target bitrate</string>
+    <string name="home_expand_choices">Show options</string>
+    <string name="home_collapse_choices">Hide options</string>
     <string name="home_restore_pending_description">%1$s; %2$s; %3$s; %4$s</string>
     <string name="home_restore_state_description">%1$s; %2$s</string>
 </resources>

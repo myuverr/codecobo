@@ -51,6 +51,8 @@
     <string name="home_channel">蓝牙音频声道模式</string>
     <string name="home_quality">蓝牙音频 LDAC 编解码器：播放质量</string>
     <string name="home_target_bitrate">LHDC 目标码率</string>
+    <string name="home_expand_choices">展开选项</string>
+    <string name="home_collapse_choices">收起选项</string>
     <string name="home_restore_pending_description">%1$s，%2$s，%3$s，%4$s</string>
     <string name="home_restore_state_description">%1$s，%2$s</string>
 </resources>
