@@ -98,7 +98,7 @@
     <string name="home_actual_unreadable_description">A saída real do dispositivo está temporariamente indisponível</string>
     <string name="home_actual_unreadable">Saída do dispositivo indisponível</string>
     <string name="home_state_both">Saída do dispositivo e configuração desejada</string>
-    <string name="home_state_target">Configuração desejada, ainda não aplicada</string>
+    <string name="home_state_target">Configuração desejada</string>
     <string name="home_state_actual">Saída do dispositivo</string>
     <string name="home_state_none">Não selecionado</string>
     <string name="home_connected">Conectado</string>

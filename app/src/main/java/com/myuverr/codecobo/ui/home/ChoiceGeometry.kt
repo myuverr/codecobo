@@ -2,16 +2,19 @@
 
 package com.myuverr.codecobo.ui.home
 
+import androidx.compose.foundation.shape.CornerBasedShape
 import androidx.compose.foundation.shape.CornerSize
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.ui.Modifier
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.layout.layout
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.constrainHeight
-import androidx.compose.ui.unit.constrainWidth
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.offset
+import androidx.compose.ui.unit.takeOrElse
 import kotlin.math.ceil
 import kotlin.math.sqrt
 
@@ -35,69 +38,77 @@ internal fun choiceRows(widths: List<Int>, available: Int, gap: Int): List<IntRa
     return result
 }
 
-/** The resting corner radius; [CapsuleCorner] grows it towards half the shortest side. */
-private val SmallCornerRadius = 12.dp
-
-private data class CapsuleCorner(val roundness: Float) : CornerSize {
+private data class CapsuleCorner(val inner: CornerSize, val roundness: Float) : CornerSize {
     override fun toPx(shapeSize: Size, density: Density): Float {
-        val small = with(density) { SmallCornerRadius.toPx() }
-        return small + (shapeSize.minDimension / 2 - small) * roundness.coerceIn(0f, 1f)
+        val outer = shapeSize.minDimension / 2
+        val small = inner.toPx(shapeSize, density).coerceAtMost(outer)
+        return small + (outer - small) * roundness.coerceIn(0f, 1f)
     }
 }
 
-internal fun parameterChoiceShape(startRoundness: Float, endRoundness: Float) =
+internal fun parameterChoiceShape(inner: CornerBasedShape, startRoundness: Float, endRoundness: Float) =
     RoundedCornerShape(
-        topStart = CapsuleCorner(startRoundness), bottomStart = CapsuleCorner(startRoundness),
-        topEnd = CapsuleCorner(endRoundness), bottomEnd = CapsuleCorner(endRoundness),
+        topStart = CapsuleCorner(inner.topStart, startRoundness),
+        bottomStart = CapsuleCorner(inner.bottomStart, startRoundness),
+        topEnd = CapsuleCorner(inner.topEnd, endRoundness),
+        bottomEnd = CapsuleCorner(inner.bottomEnd, endRoundness),
     )
 
-// A rectangle inset by r * (1 - 1/sqrt(2)) stays inside a corner of radius r. The corner radius is
-// half the shortest side here, so the safe inset is half of that fraction of the side.
-private val SafeInset = (1f - 1f / sqrt(2f)) / 2f
+private val ChoiceVisualMinHeight = 72.dp
+internal val ChoiceMarkerSize = 14.dp
+private val MarkerLabelGap = 4.dp
+private val MarkerVerticalGap = 4.dp
 
-private fun safeInset(width: Int, height: Int) = ceil(minOf(width, height) * SafeInset).toInt()
+// Insetting both axes by r * (1 - 1/sqrt(2)) clears a corner of radius r. Use the
+// largest possible radius (half the shorter side) so the budget never depends on shape state.
+private val CapsuleInsetFraction = (1f - 1f / sqrt(2f)) / 2f
 
-/** Content padding before the rounded corner starts cutting into the label. */
-private val ChoicePaddingHorizontal = 12.dp
-private val ChoicePaddingVertical = 11.dp
-
-internal fun Density.minimumChoiceWidth(
-    contentWidth: Int,
-    contentHeight: Int,
-    minHeight: Int,
-    reservedWidth: Int,
-    minimumInteractiveWidth: Int,
-): Int {
-    var horizontal = ChoicePaddingHorizontal.roundToPx()
-    var vertical = ChoicePaddingVertical.roundToPx()
-    while (true) {
-        val width = maxOf(minimumInteractiveWidth, contentWidth + reservedWidth + horizontal * 2)
-        val inset = safeInset(width, maxOf(minHeight, contentHeight + vertical * 2))
-        val h = maxOf(horizontal, inset)
-        val v = maxOf(vertical, inset)
-        if (h == horizontal && v == vertical) return width
-        horizontal = h
-        vertical = v
-    }
+internal data class ChoiceInsets(val horizontal: Int, val vertical: Int) {
+    fun labelWidth(width: Int) = (width - 2 * horizontal).coerceAtLeast(0)
 }
 
-internal fun Modifier.safeChoicePadding() = layout { measurable, constraints ->
-    var horizontal = ChoicePaddingHorizontal.roundToPx()
-    var vertical = ChoicePaddingVertical.roundToPx()
-    if (constraints.hasBoundedWidth) {
-        while (true) {
-            val contentHeight = measurable.minIntrinsicHeight((constraints.maxWidth - horizontal * 2).coerceAtLeast(0))
-            val inset = safeInset(constraints.maxWidth,
-                maxOf(constraints.minHeight, contentHeight + vertical * 2))
-            val h = maxOf(horizontal, inset)
-            val v = maxOf(vertical, inset)
-            if (h == horizontal && v == vertical) break
-            horizontal = h; vertical = v
-        }
+internal class ChoiceGeometry(density: Density, minimumInteractiveSize: Dp) {
+    private val mediumPadding = ButtonDefaults.MediumContentPadding
+    private val baseHorizontal = with(density) {
+        mediumPadding.calculateLeftPadding(LayoutDirection.Ltr).roundToPx()
     }
-    val child = measurable.measure(constraints.offset(-horizontal * 2, -vertical * 2))
-    layout(constraints.constrainWidth(child.width + horizontal * 2),
-        constraints.constrainHeight(child.height + vertical * 2)) {
-        child.placeRelative(horizontal, vertical)
+    private val baseVertical = with(density) { mediumPadding.calculateTopPadding().roundToPx() }
+    private val interactiveMin = with(density) { minimumInteractiveSize.takeOrElse { 0.dp }.roundToPx() }
+    private val minHeight = maxOf(with(density) { ChoiceVisualMinHeight.roundToPx() }, interactiveMin)
+    val markerSize = with(density) { ChoiceMarkerSize.roundToPx() }
+    private val markerRail = markerSize + with(density) { MarkerLabelGap.roundToPx() }
+    private val markerStackHeight = 2 * markerSize + with(density) { MarkerVerticalGap.roundToPx() }
+    val labelShift = markerRail / 2
+    val markerEndOffset = markerRail - labelShift
+
+    fun minimumWidth(label: IntSize): Int {
+        fun widthFor(insets: ChoiceInsets) = maxOf(interactiveMin, label.width + 2 * insets.horizontal)
+        val insets = safeInsets { IntSize(widthFor(it), minimumHeight(label.height, it)) }
+        return widthFor(insets)
+    }
+
+    fun paddingFor(constraints: Constraints, labelHeight: (Int) -> Int): ChoiceInsets =
+        safeInsets { insets ->
+            val width = constraints.maxWidth
+            IntSize(width, heightFor(constraints, insets, labelHeight(insets.labelWidth(width))))
+        }
+
+    fun heightFor(constraints: Constraints, insets: ChoiceInsets, labelHeight: Int): Int =
+        constraints.constrainHeight(minimumHeight(labelHeight, insets))
+
+    private fun minimumHeight(labelHeight: Int, insets: ChoiceInsets): Int =
+        maxOf(minHeight, maxOf(labelHeight, markerStackHeight) + 2 * insets.vertical)
+
+    private inline fun safeInsets(sizeFor: (ChoiceInsets) -> IntSize): ChoiceInsets {
+        var insets = ChoiceInsets(baseHorizontal, baseVertical)
+        while (true) {
+            val (width, height) = sizeFor(insets)
+            val safe = ceil(minOf(width, height) * CapsuleInsetFraction).toInt()
+            // A marked label shifts to start; the rail extends equally far at end (up to rounding).
+            val horizontal = maxOf(insets.horizontal, safe + markerEndOffset)
+            val vertical = maxOf(insets.vertical, safe)
+            if (horizontal == insets.horizontal && vertical == insets.vertical) return insets
+            insets = ChoiceInsets(horizontal, vertical)
+        }
     }
 }

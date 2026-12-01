@@ -98,7 +98,7 @@
     <string name="home_actual_unreadable_description">目前無法取得裝置的實際輸出</string>
     <string name="home_actual_unreadable">無法取得裝置輸出</string>
     <string name="home_state_both">裝置輸出與目標設定</string>
-    <string name="home_state_target">目標設定，尚未套用</string>
+    <string name="home_state_target">編輯目標</string>
     <string name="home_state_actual">裝置輸出</string>
     <string name="home_state_none">未選取</string>
     <string name="home_connected">已連線</string>

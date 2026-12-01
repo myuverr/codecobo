@@ -98,7 +98,7 @@
     <string name="home_actual_unreadable_description">現在、デバイスの実際の出力を取得できません</string>
     <string name="home_actual_unreadable">デバイスの出力を取得できません</string>
     <string name="home_state_both">デバイスの出力と目標設定</string>
-    <string name="home_state_target">目標設定、未適用</string>
+    <string name="home_state_target">目標設定</string>
     <string name="home_state_actual">デバイスの出力</string>
     <string name="home_state_none">未選択</string>
     <string name="home_connected">接続中</string>

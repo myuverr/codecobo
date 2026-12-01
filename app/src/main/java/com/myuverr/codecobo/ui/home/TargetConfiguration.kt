@@ -68,6 +68,7 @@ internal fun TargetConfiguration(state: HomeState, actions: HomeActions, names: 
         ParameterOption(id.key, name, label.family, label.variant)
     }
     val rateUnit = stringResource(R.string.audio_rate_unit)
+    val bitsUnit = stringResource(R.string.audio_bits_unit)
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(17.dp)) {
         ParameterGroup(
             ParameterKind.CODEC, stringResource(R.string.home_codec),
@@ -79,7 +80,7 @@ internal fun TargetConfiguration(state: HomeState, actions: HomeActions, names: 
         AudioParameterGroup(
             state, actions, ParameterKind.BITS, stringResource(R.string.home_bits), ParameterValues::bitsPerSample,
             hideSingle = true,
-        ) { ParameterOption(it, audio.bitsLabel(it)) }
+        ) { ParameterOption(it, audio.bitsLabel(it), audio.bitsValue(it), unit = bitsUnit) }
         AudioParameterGroup(
             state, actions, ParameterKind.QUALITY, stringResource(R.string.home_quality), ParameterValues::ldacPolicy,
         ) { ParameterOption(it, audio.policyLabel(it)) }
