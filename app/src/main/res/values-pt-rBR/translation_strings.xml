@@ -98,7 +98,7 @@
     <string name="home_actual_unreadable_description">A saída real do dispositivo está temporariamente indisponível</string>
     <string name="home_actual_unreadable">Saída do dispositivo indisponível</string>
     <string name="home_state_both">Saída do dispositivo e configuração desejada</string>
-    <string name="home_state_target">Configuração desejada, ainda não aplicada</string>
+    <string name="home_state_target">Configuração desejada</string>
     <string name="home_state_actual">Saída do dispositivo</string>
     <string name="home_state_none">Não selecionado</string>
     <string name="home_connected">Conectado</string>
@@ -117,6 +117,9 @@
     <string name="home_channel">Modo de canal de áudio Bluetooth</string>
     <string name="home_quality">Codec de áudio Bluetooth LDAC: qualidade de reprodução</string>
     <string name="home_target_bitrate">LHDC: taxa de bits alvo</string>
+    <string name="home_fixed_bitrate">Fixa</string>
+    <string name="home_expand_choices">Mostrar opções</string>
+    <string name="home_collapse_choices">Ocultar opções</string>
     <string name="home_restore_pending_description">%1$s; %2$s; %3$s; %4$s</string>
     <string name="home_restore_state_description">%1$s; %2$s</string>
     <!-- library_strings.xml -->

@@ -32,7 +32,7 @@
     <string name="home_actual_unreadable_description">设备实际输出暂不可读</string>
     <string name="home_actual_unreadable">实际输出暂不可读</string>
     <string name="home_state_both">设备输出，编辑目标</string>
-    <string name="home_state_target">编辑目标，尚未应用</string>
+    <string name="home_state_target">编辑目标</string>
     <string name="home_state_actual">设备输出</string>
     <string name="home_state_none">未选中</string>
     <string name="home_connected">已连接</string>
@@ -51,6 +51,9 @@
     <string name="home_channel">蓝牙音频声道模式</string>
     <string name="home_quality">蓝牙音频 LDAC 编解码器：播放质量</string>
     <string name="home_target_bitrate">LHDC 目标码率</string>
+    <string name="home_fixed_bitrate">固定</string>
+    <string name="home_expand_choices">展开选项</string>
+    <string name="home_collapse_choices">收起选项</string>
     <string name="home_restore_pending_description">%1$s，%2$s，%3$s，%4$s</string>
     <string name="home_restore_state_description">%1$s，%2$s</string>
 </resources>

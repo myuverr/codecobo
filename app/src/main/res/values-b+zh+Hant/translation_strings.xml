@@ -98,7 +98,7 @@
     <string name="home_actual_unreadable_description">目前無法取得裝置的實際輸出</string>
     <string name="home_actual_unreadable">無法取得裝置輸出</string>
     <string name="home_state_both">裝置輸出與目標設定</string>
-    <string name="home_state_target">目標設定，尚未套用</string>
+    <string name="home_state_target">編輯目標</string>
     <string name="home_state_actual">裝置輸出</string>
     <string name="home_state_none">未選取</string>
     <string name="home_connected">已連線</string>
@@ -117,6 +117,9 @@
     <string name="home_channel">藍牙音訊聲道模式</string>
     <string name="home_quality">藍牙音訊 LDAC 轉碼器：播放品質</string>
     <string name="home_target_bitrate">LHDC 目標位元速率</string>
+    <string name="home_fixed_bitrate">固定</string>
+    <string name="home_expand_choices">展開選項</string>
+    <string name="home_collapse_choices">收合選項</string>
     <string name="home_restore_pending_description">%1$s；%2$s；%3$s；%4$s</string>
     <string name="home_restore_state_description">%1$s；%2$s</string>
     <!-- library_strings.xml -->

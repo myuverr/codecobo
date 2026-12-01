@@ -30,11 +30,18 @@ class AudioText(private val resources: Resources) {
         return if (AudioParameters.isRate(rate)) resources.getString(R.string.audio_rate_format, value) else value
     }
 
-    fun bitsLabel(bits: Int): String = when (bits) {
-        BITS_PER_SAMPLE_16 -> resources.getString(R.string.audio_bits_format, "16")
-        BITS_PER_SAMPLE_24 -> resources.getString(R.string.audio_bits_format, "24")
-        BITS_PER_SAMPLE_32 -> resources.getString(R.string.audio_bits_format, "32")
+    internal fun bitsValue(bits: Int): String = when (bits) {
+        BITS_PER_SAMPLE_16 -> "16"
+        BITS_PER_SAMPLE_24 -> "24"
+        BITS_PER_SAMPLE_32 -> "32"
         else -> resources.getString(R.string.audio_bits_unknown)
+    }
+
+    fun bitsLabel(bits: Int): String {
+        val value = bitsValue(bits)
+        return if (AudioParameters.isBitDepth(bits))
+            resources.getString(R.string.audio_bits_format, value, resources.getString(R.string.audio_bits_unit))
+        else value
     }
 
     fun channelLabel(channel: Int): String = resources.getString(when (channel) {

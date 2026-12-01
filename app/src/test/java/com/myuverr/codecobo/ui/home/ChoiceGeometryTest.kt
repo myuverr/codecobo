@@ -23,6 +23,12 @@ class ChoiceGeometryTest {
     }
 
     @Test
+    fun equalWidthRowsRespectTheColumnLimitAndFitTheWidestChoice() {
+        assertEquals(listOf(0..2, 3..4, 5..5),
+            choiceRows(listOf(40, 40, 40, 40, 40, 80), available = 185, gap = 8, maxEqualColumns = 3))
+    }
+
+    @Test
     fun zeroAvailableWidthPlacesEveryChoiceAlone() {
         assertEquals(listOf(0..0, 1..1), choiceRows(listOf(40, 50), available = 0, gap = 8))
     }

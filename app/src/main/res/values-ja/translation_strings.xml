@@ -98,7 +98,7 @@
     <string name="home_actual_unreadable_description">現在、デバイスの実際の出力を取得できません</string>
     <string name="home_actual_unreadable">デバイスの出力を取得できません</string>
     <string name="home_state_both">デバイスの出力と目標設定</string>
-    <string name="home_state_target">目標設定、未適用</string>
+    <string name="home_state_target">目標設定</string>
     <string name="home_state_actual">デバイスの出力</string>
     <string name="home_state_none">未選択</string>
     <string name="home_connected">接続中</string>
@@ -117,6 +117,9 @@
     <string name="home_channel">Bluetooth オーディオ チャンネル モード</string>
     <string name="home_quality">Bluetooth オーディオ LDAC コーデック: 再生音質</string>
     <string name="home_target_bitrate">LHDC 目標ビットレート</string>
+    <string name="home_fixed_bitrate">固定</string>
+    <string name="home_expand_choices">選択肢を表示</string>
+    <string name="home_collapse_choices">選択肢を閉じる</string>
     <string name="home_restore_pending_description">%1$s、%2$s、%3$s、%4$s</string>
     <string name="home_restore_state_description">%1$s、%2$s</string>
     <!-- library_strings.xml -->

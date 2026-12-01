@@ -6,7 +6,8 @@
     <string name="audio_rate_unit" translatable="false">kHz</string>
     <string name="audio_bitrate_format" translatable="false">%1$d %2$s</string>
     <string name="audio_bitrate_unit" translatable="false">kbps</string>
-    <string name="audio_bits_format" translatable="false">%1$s bit</string>
+    <string name="audio_bits_format" translatable="false">%1$s %2$s</string>
+    <string name="audio_bits_unit" translatable="false">bit</string>
     <string name="audio_bits_unknown">Unknown bit depth</string>
     <string name="audio_channel_mono">Mono</string>
     <string name="audio_channel_stereo">Stereo</string>

@@ -4,12 +4,14 @@ package com.myuverr.codecobo.ui.home
 
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LocalMinimumInteractiveComponentSize
 import androidx.compose.material3.LocalTextStyle
@@ -20,9 +22,11 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -33,9 +37,13 @@ import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
-import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.offset
 import com.myuverr.codecobo.R
+import com.myuverr.codecobo.ui.components.ValueWithUnit
+import com.myuverr.codecobo.ui.components.measureValueWithUnit
 import com.myuverr.codecobo.ui.theme.LocalAppTypeScale
 
 internal enum class ParameterKind(val tag: String) {
@@ -54,15 +62,19 @@ internal data class ParameterOption<T : Any>(
     val unit: String? = null,
 )
 
-private val ChoiceGap = 8.dp
+internal data class ChoiceDisclosure<T : Any>(
+    val option: ParameterOption<T>?,
+    val emptyLabel: String,
+    val expanded: Boolean,
+    val onToggle: () -> Unit,
+)
 
-/** Space reserved at the end of a choice for the target check and the actual-output glyph. */
-private val MarkerRail = 18.dp
-private val RateUnitGap = 4.dp
+internal val ChoiceGap = 8.dp
+private const val CompactChoiceColumns = 3
 
 @Composable
 internal fun ChoiceTargetMarker(modifier: Modifier = Modifier, container: Color, content: Color) {
-    Box(modifier.size(14.dp).background(container, CircleShape), contentAlignment = Alignment.Center) {
+    Box(modifier.size(ChoiceMarkerSize).background(container, CircleShape), contentAlignment = Alignment.Center) {
         Icon(painterResource(R.drawable.ic_choice_check), null, Modifier.size(10.dp), tint = content)
     }
 }
@@ -94,6 +106,18 @@ private fun choiceTypography(kind: ParameterKind): ChoiceTypography {
     }
 }
 
+private data class ChoiceStyle(val typography: ChoiceTypography, val geometry: ChoiceGeometry, val compact: Boolean)
+
+@Composable
+private fun choiceStyle(kind: ParameterKind, compact: Boolean = false): ChoiceStyle {
+    val density = LocalDensity.current
+    val minimumInteractiveSize = LocalMinimumInteractiveComponentSize.current
+    val geometry = remember(density, minimumInteractiveSize, compact) {
+        ChoiceGeometry(density, minimumInteractiveSize, compact)
+    }
+    return ChoiceStyle(choiceTypography(kind), geometry, compact)
+}
+
 @Composable
 internal fun <T : Any> ParameterChoices(
     kind: ParameterKind,
@@ -102,93 +126,106 @@ internal fun <T : Any> ParameterChoices(
     actual: T?,
     enabled: Boolean,
     onSelected: (T) -> Unit,
+    compact: Boolean = false,
 ) {
-    val typography = choiceTypography(kind)
+    val style = choiceStyle(kind, compact)
+    val (typography, geometry) = style
     val measurer = rememberTextMeasurer()
     val density = LocalDensity.current
-    val minHeight = if (kind == ParameterKind.RATE) 67.dp else 72.dp
-    // The option's visual minimum follows the theme's touch-target size.
-    val minimumInteractiveSize = LocalMinimumInteractiveComponentSize.current
-    val minWidths = remember(options, typography, minHeight, minimumInteractiveSize, measurer, density) {
+    val minWidths = remember(options, typography, geometry, measurer) {
         options.map { option ->
-            with(density) {
-                val primary = measurer.measure(option.primary, typography.primary, softWrap = false).size
-                val secondary = option.secondary?.let {
-                    measurer.measure(it, typography.secondary, softWrap = false).size
-                }
-                val unit = option.unit?.let {
-                    measurer.measure(it, typography.unit, softWrap = false).size
-                }
-                val contentWidth = if (unit != null) primary.width + unit.width + RateUnitGap.roundToPx()
-                    else maxOf(primary.width, secondary?.width ?: 0)
-                val contentHeight = if (unit != null) maxOf(primary.height, unit.height)
-                    else primary.height + (secondary?.height ?: 0)
-                minimumChoiceWidth(
-                    contentWidth, contentHeight, minHeight.roundToPx(), MarkerRail.roundToPx(),
-                    minimumInteractiveSize.roundToPx(),
-                ).toDp()
-            }
+            val primary = option.unit?.let {
+                measurer.measureValueWithUnit(option.primary, it, typography.primary, typography.unit, density)
+            } ?: measurer.measure(option.primary, typography.primary, softWrap = false).size
+            val secondary = option.secondary?.let {
+                measurer.measure(it, typography.secondary, softWrap = false).size
+            } ?: IntSize.Zero
+            geometry.minimumWidth(IntSize(maxOf(primary.width, secondary.width), primary.height + secondary.height))
         }
     }
     BoxWithConstraints(Modifier.fillMaxWidth()) {
-        val availableWidth = maxWidth
-        val rows = remember(minWidths, availableWidth, density) {
-            with(density) {
-                choiceRows(minWidths.map { it.roundToPx() }, availableWidth.roundToPx(),
-                    ChoiceGap.roundToPx())
-            }
+        val availableWidth = constraints.maxWidth
+        val gap = with(density) { ChoiceGap.roundToPx() }
+        val maxEqualColumns = if (compact) CompactChoiceColumns else null
+        val rows = remember(minWidths, availableWidth, gap, maxEqualColumns) {
+            choiceRows(minWidths, availableWidth, gap, maxEqualColumns)
         }
         Column(Modifier.fillMaxWidth().selectableGroup(),
             verticalArrangement = Arrangement.spacedBy(ChoiceGap)) {
             for (row in rows) {
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(ChoiceGap)) {
-                    for (index in row) {
-                        val option = options[index]
-                        val minimum = minWidths[index]
-                        key(option.value) {
-                            Choice(
-                                option, kind.tag, typography,
-                                selected == option.value, actual == option.value,
-                                enabled,
-                                { onSelected(option.value) },
-                                index == row.first, index == row.last,
-                                Modifier.weight(minimum.value)
-                                    .widthIn(min = minOf(minimum, availableWidth))
-                                    .heightIn(min = minHeight),
-                            )
-                        }
-                    }
-                }
+                ChoiceRow(kind, options.slice(row), style, selected, actual, enabled, onSelected,
+                    weights = if (compact) null else minWidths.slice(row))
             }
         }
     }
 }
 
 @Composable
-private fun Choice(
-    option: ParameterOption<*>,
+internal fun <T : Any> ParameterChoiceRow(
+    kind: ParameterKind,
+    options: List<ParameterOption<T>>,
+    selected: T?,
+    actual: T?,
+    enabled: Boolean,
+    onSelected: (T) -> Unit,
+    disclosure: ChoiceDisclosure<T>,
+) {
+    ChoiceRow(kind, options, choiceStyle(kind), selected, actual, enabled, onSelected,
+        modifier = Modifier.selectableGroup(), disclosure = disclosure)
+}
+
+@Composable
+private fun <T : Any> ChoiceRow(
+    kind: ParameterKind,
+    options: List<ParameterOption<T>>,
+    style: ChoiceStyle,
+    selected: T?,
+    actual: T?,
+    enabled: Boolean,
+    onSelected: (T) -> Unit,
+    modifier: Modifier = Modifier,
+    weights: List<Int>? = null,
+    disclosure: ChoiceDisclosure<T>? = null,
+) {
+    Row(modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(ChoiceGap)) {
+        if (disclosure != null) {
+            val option = disclosure.option
+            Choice(option, option?.label ?: disclosure.emptyLabel, kind.tag, style, selected, actual,
+                enabled, disclosure.onToggle, roundStart = true, roundEnd = options.isEmpty(),
+                modifier = Modifier.weight(1f), expanded = disclosure.expanded)
+        }
+        options.forEachIndexed { index, option ->
+            key(option.value) {
+                Choice(option, option.label, kind.tag, style, selected, actual, enabled, { onSelected(option.value) },
+                    roundStart = disclosure == null && index == 0, roundEnd = index == options.lastIndex,
+                    modifier = Modifier.weight(weights?.get(index)?.toFloat() ?: 1f))
+            }
+        }
+    }
+}
+
+@Composable
+private fun <T : Any> Choice(
+    option: ParameterOption<T>?,
+    label: String,
     tagPrefix: String,
-    typography: ChoiceTypography,
-    selected: Boolean,
-    actual: Boolean,
+    style: ChoiceStyle,
+    selectedValue: T?,
+    actualValue: T?,
     enabled: Boolean,
     onClick: () -> Unit,
     roundStart: Boolean,
     roundEnd: Boolean,
     modifier: Modifier,
+    expanded: Boolean? = null,
 ) {
+    val (typography, geometry, compact) = style
+    val value = option?.value
+    val selected = value != null && value == selectedValue
+    val actual = value != null && value == actualValue
     val colors = MaterialTheme.colorScheme
     val interaction = remember { MutableInteractionSource() }
-    val pressed by interaction.collectIsPressedAsState()
-    val startRoundness by animateFloatAsState(
-        if (!pressed && (selected || roundStart)) 1f else 0f,
-        animationSpec = MaterialTheme.motionScheme.fastSpatialSpec(), label = "choiceStartCorner",
-    )
-    val endRoundness by animateFloatAsState(
-        if (!pressed && (selected || roundEnd)) 1f else 0f,
-        animationSpec = MaterialTheme.motionScheme.fastSpatialSpec(), label = "choiceEndCorner",
-    )
-    val shape = parameterChoiceShape(startRoundness, endRoundness)
+    val shape = animatedChoiceShape(interaction, selected, roundStart, roundEnd, compact)
     val foreground = if (selected) colors.onPrimary else colors.onSurface
     val rippleColor = rememberUpdatedState(foreground)
     // Updating tint must not recreate an in-flight ripple.
@@ -201,44 +238,86 @@ private fun Choice(
         actual -> R.string.home_state_actual
         else -> R.string.home_state_none
     })
-    Box(
-        modifier.clip(shape).background(background)
-            .selectable(
-                selected = selected, enabled = enabled, role = Role.RadioButton,
-                interactionSource = interaction,
-                indication = indication,
-                onClick = onClick,
-            )
-            .testTag("$tagPrefix-${option.value}")
-            .semantics(mergeDescendants = true) {
-                contentDescription = option.label
-                stateDescription = status
-            }
-            .safeChoicePadding(),
-        contentAlignment = Alignment.Center,
-    ) {
-        Column(
-            Modifier.fillMaxWidth().padding(end = MarkerRail),
-            horizontalAlignment = Alignment.CenterHorizontally,
-        ) {
-            val unit = option.unit
-            if (unit != null) {
-                CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(RateUnitGap),
-                        verticalAlignment = Alignment.CenterVertically) {
-                        Text(option.primary, style = typography.primary, color = foreground)
-                        Text(unit, style = typography.unit, color = foreground)
-                    }
-                }
-            } else {
-                Text(option.primary, style = typography.primary, color = foreground)
-                option.secondary?.let { Text(it, style = typography.secondary, color = foreground) }
-            }
-        }
-        if (selected) ChoiceTargetMarker(Modifier.align(Alignment.TopEnd), foreground, background)
-        if (actual) Icon(
-            painterResource(R.drawable.ic_choice_bluetooth), null,
-            Modifier.align(Alignment.BottomEnd).size(14.dp), tint = foreground,
+    val action = if (expanded == null) {
+        Modifier.selectable(
+            selected = selected, enabled = enabled, role = Role.RadioButton,
+            interactionSource = interaction, indication = indication, onClick = onClick,
+        )
+    } else {
+        Modifier.clickable(
+            interactionSource = interaction, indication = indication, enabled = enabled, role = Role.Button,
+            onClickLabel = stringResource(if (expanded) R.string.home_collapse_choices else R.string.home_expand_choices),
+            onClick = onClick,
         )
     }
+    val tag = if (expanded == null) "$tagPrefix-$value" else "$tagPrefix-disclosure"
+    Layout(
+        modifier = modifier.clip(shape).background(background).then(action).testTag(tag)
+            .semantics(mergeDescendants = true) {
+                contentDescription = label
+                stateDescription = status
+            },
+        content = {
+            Row(horizontalArrangement = Arrangement.spacedBy(ButtonDefaults.IconSpacing),
+                verticalAlignment = Alignment.CenterVertically) {
+                Column(
+                    modifier = if (expanded == null) Modifier else Modifier.weight(1f, fill = false),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    if (option?.unit != null) {
+                        ValueWithUnit(option.primary, option.unit, typography.primary, typography.unit, foreground)
+                    } else {
+                        Text(option?.primary ?: label, style = typography.primary, color = foreground)
+                    }
+                    option?.secondary?.let { Text(it, style = typography.secondary, color = foreground) }
+                }
+                if (expanded != null) {
+                    Icon(painterResource(R.drawable.ic_home_expand), null,
+                        Modifier.size(ButtonDefaults.IconSize).rotate(if (expanded) 180f else 0f),
+                        tint = foreground)
+                }
+            }
+            Box {
+                if (selected) ChoiceTargetMarker(Modifier.align(Alignment.TopEnd), foreground, background)
+                if (actual) Icon(
+                    painterResource(R.drawable.ic_choice_bluetooth), null,
+                    Modifier.align(Alignment.BottomEnd).size(ChoiceMarkerSize), tint = foreground,
+                )
+            }
+        },
+    ) { (label, markers), constraints ->
+        val width = constraints.maxWidth
+        val insets = geometry.paddingFor(constraints, label::minIntrinsicHeight)
+        val text = label.measure(constraints.copy(minWidth = 0, minHeight = 0)
+            .offset(-2 * insets.horizontal, -2 * insets.vertical))
+        val height = geometry.heightFor(constraints, insets, text.height)
+        val markerColumn = markers.measure(Constraints.fixed(geometry.markerSize,
+            (height - 2 * insets.vertical).coerceAtLeast(0)))
+
+        layout(width, height) {
+            val shift = if (selected || actual) geometry.labelShift else 0
+            text.placeRelative((width - text.width) / 2 - shift, (height - text.height) / 2)
+            markerColumn.placeRelative(width - insets.horizontal + geometry.markerEndOffset - markerColumn.width,
+                insets.vertical)
+        }
+    }
+}
+
+@Composable
+private fun animatedChoiceShape(
+    interaction: MutableInteractionSource, selected: Boolean, roundStart: Boolean, roundEnd: Boolean, compact: Boolean,
+): Shape {
+    val pressed by interaction.collectIsPressedAsState()
+    val restingShape = if (compact) MaterialTheme.shapes.small else MaterialTheme.shapes.medium
+    val pressedShape = if (compact) MaterialTheme.shapes.extraSmall else restingShape
+    val pressedRoundness = if (compact) -1f else 0f
+    fun cornerTarget(rowEdge: Boolean) = when {
+        pressed -> pressedRoundness
+        selected || (!compact && rowEdge) -> 1f
+        else -> 0f
+    }
+    val motion = MaterialTheme.motionScheme.fastSpatialSpec<Float>()
+    val startRoundness by animateFloatAsState(cornerTarget(roundStart), motion, label = "choiceStartCorner")
+    val endRoundness by animateFloatAsState(cornerTarget(roundEnd), motion, label = "choiceEndCorner")
+    return parameterChoiceShape(restingShape, pressedShape, startRoundness, endRoundness)
 }

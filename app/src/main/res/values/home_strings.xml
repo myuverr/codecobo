@@ -32,7 +32,7 @@
     <string name="home_actual_unreadable_description">Actual device output is temporarily unavailable</string>
     <string name="home_actual_unreadable">Device output unavailable</string>
     <string name="home_state_both">Device output and target setting</string>
-    <string name="home_state_target">Target setting, not yet applied</string>
+    <string name="home_state_target">Target setting</string>
     <string name="home_state_actual">Device output</string>
     <string name="home_state_none">Not selected</string>
     <string name="home_connected">Connected</string>
@@ -51,6 +51,9 @@
     <string name="home_channel">Bluetooth Audio Channel Mode</string>
     <string name="home_quality">Bluetooth Audio LDAC Codec: Playback Quality</string>
     <string name="home_target_bitrate">LHDC target bitrate</string>
+    <string name="home_fixed_bitrate">Fixed</string>
+    <string name="home_expand_choices">Show options</string>
+    <string name="home_collapse_choices">Hide options</string>
     <string name="home_restore_pending_description">%1$s; %2$s; %3$s; %4$s</string>
     <string name="home_restore_state_description">%1$s; %2$s</string>
 </resources>
