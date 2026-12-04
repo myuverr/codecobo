@@ -25,10 +25,14 @@ internal data class HomeState(
     val actual get() = snapshot?.actual
     val capabilities get() = snapshot?.capabilities.orEmpty()
     val codecIds = capabilities.map { it.id }.distinctBy { it.key }
-    val parameters = editor.resolve(actual, capabilities, lastKnown = snapshot?.lastKnown == true)
+    val probeReport = connection?.probeReport?.takeIf { it.revision.address == selectedAddress }
+    val parameters = editor.resolve(actual, capabilities, lastKnown = snapshot?.lastKnown == true, probeReport)
     val selectedCodecId get() = parameters.codecId
     val observedCodecId get() = actual?.id?.key.takeUnless { snapshot?.lastKnown == true }
     val busy get() = connection?.busy == true
+    val canDiscoverProbe get() = !changingDevice && connection?.canDiscoverProbe(selectedAddress) == true
+    val canOpenProbe get() = canDiscoverProbe && !busy
+    val showProbeIntro get() = canDiscoverProbe && probeReport == null && connection?.probeIntroDismissed == false
     val selectedAddress get() = connection?.selectedAddress
     val selectedDevice get() = connection?.devices?.firstOrNull { it.address == selectedAddress }
     val canShowEditor get() = connection?.let { it.bluetoothPermission && it.devices.isNotEmpty() } == true
@@ -60,6 +64,9 @@ internal data class HomeState(
 
     val currentSubmission get() = connection?.submissionFeedback?.takeIf {
         draftAttached && selectedDeviceAvailable && it.address == selectedAddress && matchesReceipt(it)
+    }
+    val configurationFailure get() = screen?.submissionFeedback?.takeIf {
+        it.status == SubmissionFeedback.Status.NOT_ACHIEVED && it.address == selectedAddress && !changingDevice
     }
     val completedTargetMatches get() = currentSubmission?.let { receipt ->
         snapshot?.lastKnown != true && !restorePending && connection?.savePending != true && submission == null &&

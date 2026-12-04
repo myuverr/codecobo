@@ -11,8 +11,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.Text
 import androidx.compose.material3.LocalTextStyle
-import androidx.compose.ui.platform.LocalLayoutDirection
-import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -87,12 +85,11 @@ internal fun ActualOutputCard(state: HomeState) {
                         }
                         Spacer(Modifier.height(7.dp))
                         val rate = snapshot.actual.sampleRate
-                        CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
-                            Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                                Text(audio.rateValue(rate), Modifier.alignByBaseline(), color = colors.onTint, fontSize = 20.adaptiveSp, lineHeight = 25.adaptiveSp)
-                                if (AudioParameters.isRate(rate)) Text(stringResource(R.string.audio_rate_unit), Modifier.alignByBaseline(), color = colors.onTint, fontSize = 11.adaptiveSp)
-                            }
-                        }
+                        AudioReadout(audio.rateValue(rate),
+                            if (AudioParameters.isRate(rate)) stringResource(R.string.audio_rate_unit) else null,
+                            valueStyle = LocalTextStyle.current.copy(fontSize = 20.adaptiveSp, lineHeight = 25.adaptiveSp),
+                            unitStyle = LocalTextStyle.current.copy(fontSize = 11.adaptiveSp), color = colors.onTint)
+
                         val details = audio.details(snapshot.actual)
                         if (details.isNotEmpty()) {
                             Spacer(Modifier.height(6.dp))

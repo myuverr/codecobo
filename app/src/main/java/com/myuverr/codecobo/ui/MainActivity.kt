@@ -24,6 +24,7 @@ import androidx.core.net.toUri
 import androidx.lifecycle.LiveData
 import com.myuverr.codecobo.R
 import com.myuverr.codecobo.controller.CodecController
+import com.myuverr.codecobo.controller.LhdcProbeViewModel
 import com.myuverr.codecobo.controller.ScreenState
 import com.myuverr.codecobo.platform.BatterySettings
 import com.myuverr.codecobo.platform.DevicePresence
@@ -41,11 +42,13 @@ import java.util.concurrent.atomic.AtomicInteger
 
 internal class MainActivity : ComponentActivity(), LibraryPanel.Actions, SettingsPanel.Actions {
     private val uiTraceId = RestoreTrace.id()
-    // Use a new handle, not just a new field key: AndroidX eagerly reads entries in the old handle.
-    private val home by lazy { ViewModelProvider(this)["codecobo.home.v2", HomeViewModel::class] }
+    // AndroidX eagerly restores the old handle; a new field key cannot bypass an incompatible HomeEditor.
+    private val home by lazy { ViewModelProvider(this)["codecobo.home.v3", HomeViewModel::class] }
+    private val probe by lazy { ViewModelProvider(this)[LhdcProbeViewModel::class] }
     private lateinit var library: LibraryPanel
     private lateinit var settings: SettingsPanel
     private lateinit var controller: CodecController
+    private lateinit var reportClearListener: AutoCloseable
     private lateinit var management: ManagementLoader
     private val managementSnapshot = ManagementSnapshot()
     private lateinit var notificationControl: StatusNotificationControl
@@ -72,6 +75,7 @@ internal class MainActivity : ComponentActivity(), LibraryPanel.Actions, Setting
         home.attachController()
         profileFacts = ProfileStore(this).facts()
         controller = CodecController(this, savedInstanceState?.getString("selectedDevice"), ::render)
+        reportClearListener = LhdcProbeViewModel.observeClears(controller::probeReportCleared)
         management = ManagementLoader(ManagementReader(this)) { data ->
             managementSnapshot.publish(data)
         }
@@ -93,11 +97,17 @@ internal class MainActivity : ComponentActivity(), LibraryPanel.Actions, Setting
         }
         setContent {
             AppNavigation(
-                home, library, settings, managementSnapshot,
+                home, probe, library, settings, managementSnapshot,
                 refreshManagement = ::refreshManagement,
                 onSelectDevice = controller::select,
                 onSubmit = ::submit,
                 onOpenBluetooth = ::openBluetooth,
+                onOpenProbe = ::openProbe,
+                onStartProbe = ::startProbe,
+                onClearProbe = ::clearProbe,
+                onDismissProbeIntro = controller::dismissProbeIntro,
+                onAcknowledgeConfigurationFailure = controller::acknowledgeConfigurationFailure,
+                onNearby = ::nearby,
             )
         }
         render(controller.state())
@@ -107,6 +117,7 @@ internal class MainActivity : ComponentActivity(), LibraryPanel.Actions, Setting
     private fun render(state: ScreenState) {
         if (closed) return
         val facts = profileFacts.value
+        probe.reconcileSelection(state, controller.deviceListKnown)
         home.updateSources(state, devicesKnown = controller.deviceListKnown, facts = facts)
         if (facts != null) library.render(state, facts.paused)
         settings.render(state)
@@ -121,7 +132,7 @@ internal class MainActivity : ComponentActivity(), LibraryPanel.Actions, Setting
     private fun submit(submission: HomeSubmission) = when (submission) {
         HomeSubmission.Prepare -> controller.prepareEdit(::openAssociation, ::submissionCompleted)
         is HomeSubmission.DisableRestore -> enabled(submission.address, false)
-        is HomeSubmission.Submit -> controller.submit(submission.request, submission.intent, submission.explicitLhdcEdit,
+        is HomeSubmission.Submit -> controller.submit(submission.request, submission.intent, submission.explicitLhdcEdit, submission.probeSource,
             ::openAssociation, ::submissionCompleted)
     }
 
@@ -129,6 +140,33 @@ internal class MainActivity : ComponentActivity(), LibraryPanel.Actions, Setting
         if (closed) return
         Toast.makeText(this, text, Toast.LENGTH_LONG).show()
         management.refresh()
+    }
+
+    private fun openProbe(address: String) {
+        val screen = controller.state()
+        if (screen.busy || !screen.canDiscoverProbe(address)) return
+        probe.open(address)
+        screen.submissionFeedback?.let(controller::acknowledgeConfigurationFailure)
+    }
+
+    private fun startProbe(sheet: LhdcProbeViewModel.Sheet) {
+        if (probe.sheet !== sheet || sheet.clearing || controller.state().busy) return
+        sheet.error = null
+        sheet.outcome = null
+        controller.beginProbe(sheet.address, ::openAssociation, { text ->
+            if (probe.sheet === sheet) sheet.error = text
+        }) {
+            if (probe.start(sheet)) controller.refresh()
+            else if (probe.sheet === sheet) sheet.error = getString(R.string.probe_start_unavailable)
+        }
+    }
+
+    private fun clearProbe(sheet: LhdcProbeViewModel.Sheet) {
+        val screen = controller.state()
+        if (!screen.busy && sheet.address == screen.selectedAddress && screen.probeReport != null &&
+            screen.devices.any { it.address == sheet.address }) {
+            probe.clear(sheet)
+        }
     }
 
     override fun refreshManagement() = management.refresh()
@@ -272,6 +310,7 @@ internal class MainActivity : ComponentActivity(), LibraryPanel.Actions, Setting
 
     override fun onDestroy() {
         closed = true
+        reportClearListener.close()
         settings.close()
         management.close()
         notificationControl.close()

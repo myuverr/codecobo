@@ -11,6 +11,7 @@ import com.myuverr.codecobo.controller.ScreenState
 import com.myuverr.codecobo.core.CodecId
 import com.myuverr.codecobo.core.CodecRequest
 import com.myuverr.codecobo.core.SubmissionIntent
+import com.myuverr.codecobo.core.LhdcReportRevision
 import com.myuverr.codecobo.platform.ProfileFacts
 
 internal class HomeViewModel(private val savedState: SavedStateHandle) : ViewModel() {
@@ -22,11 +23,19 @@ internal class HomeViewModel(private val savedState: SavedStateHandle) : ViewMod
     fun attachController() {
         // Revisions and in-flight operations belong to the Activity's controller instance.
         editorRevision = null
+        if (state.screen?.probeInProgress == true) return
         val draft = if (state.screen?.savePending == true) EmptyDraft else state.draft
         publish(HomeState(draft = draft))
     }
 
     fun updateSources(screen: ScreenState, devicesKnown: Boolean, facts: ProfileFacts?) {
+        if (screen.probeInProgress) {
+            val previous = state.screen?.takeIf { it.selectedAddress == screen.selectedAddress }
+            val frozen = screen.copy(devices = previous?.devices ?: screen.devices, snapshot = previous?.snapshot,
+                probeReport = previous?.probeReport ?: screen.probeReport)
+            publish(state.copy(screen = frozen, facts = state.facts ?: facts))
+            return
+        }
         // An empty list before A2DP discovery is not a confirmed device change.
         val draft = if (devicesKnown) {
             val revision = screen.editorRevision
@@ -88,6 +97,7 @@ internal class HomeViewModel(private val savedState: SavedStateHandle) : ViewMod
         val intent = editorState.submission ?: return HomeSubmission.Prepare
         return if (intent.applies || intent.saves) HomeSubmission.Submit(
             checkNotNull(editorState.request), intent, explicitLhdcEdit = editorState.parameters.lhdcLevel.hasEdit,
+            probeSource = editorState.parameters.submissionProbeSource,
         ) else HomeSubmission.DisableRestore(checkNotNull(editorState.selectedAddress))
     }
 
@@ -122,5 +132,6 @@ internal sealed interface HomeSubmission {
         val request: CodecRequest,
         val intent: SubmissionIntent,
         val explicitLhdcEdit: Boolean = false,
+        val probeSource: LhdcReportRevision? = null,
     ) : HomeSubmission
 }

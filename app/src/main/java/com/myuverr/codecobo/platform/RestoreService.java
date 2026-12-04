@@ -14,6 +14,7 @@ import java.util.function.BooleanSupplier;
 public final class RestoreService extends Service {
     public static final String CHANNEL = "codec_restore", PAUSE = "com.myuverr.codecobo.PAUSE_RESTORE";
     private static final int NOTIFICATION = 42;
+    private static final String PROBE_VERSION = "probe.version";
     private final Handler main = new Handler(Looper.getMainLooper());
     private final ExecutorService worker = Executors.newSingleThreadExecutor();
     private ProfileStore profiles;
@@ -44,10 +45,11 @@ public final class RestoreService extends Service {
         requestCheck(context, null, "app_action");
     }
     public static void requestCheck(Context context, String address, String source) {
-        requestCheck(context, address, source, RestoreTrace.id(), -1, () -> true);
+        requestCheck(context, address, source, RestoreTrace.id(), -1, WriteArbiter.SHARED.probeVersion(),
+            () -> true);
     }
     static CompletableFuture<Void> requestCheck(Context context, String address, String source, String id,
-        long expectedSession, BooleanSupplier eligible) {
+        long expectedSession, long queuedProbeVersion, BooleanSupplier eligible) {
         var handoff = new CompletableFuture<Void>();
         Trace trace = new Trace(id, source);
         trace.log(context, "restore.requested", "device=" + address);
@@ -69,7 +71,8 @@ public final class RestoreService extends Service {
                 }
                 Intent intent = new Intent(context, RestoreService.class)
                                     .putExtra("trace.id", id)
-                                    .putExtra("trace.source", source);
+                                    .putExtra("trace.source", source)
+                                    .putExtra(PROBE_VERSION, queuedProbeVersion);
                 if (address != null) {
                     long session = store.pendingRestoreSession(address);
                     if (session == 0 || (expectedSession >= 0 && session != expectedSession)) {
@@ -137,6 +140,13 @@ public final class RestoreService extends Service {
             }
             return START_NOT_STICKY;
         }
+        long queuedProbeVersion = intent == null ? -1L : intent.getLongExtra(PROBE_VERSION, -1L);
+        if (queuedProbeVersion < 0) {
+            trace.log(this, "restore.handler_skipped", "reason=missing_probe_version");
+            if (pending == 0)
+                stopSelfResult(startId);
+            return START_NOT_STICKY;
+        }
         try {
             if (closed || !BackgroundStatus.bluetoothReady(this)) {
                 trace.log(this, "restore.handler_skipped",
@@ -175,8 +185,8 @@ public final class RestoreService extends Service {
             stopSelf(startId);
             return START_NOT_STICKY;
         }
-        String address = intent == null ? null : ProfileStore.address(intent.getStringExtra("address"));
-        long requestedSession = intent == null ? 0 : intent.getLongExtra("session", 0);
+        String address = ProfileStore.address(intent.getStringExtra("address"));
+        long requestedSession = intent.getLongExtra("session", 0);
         if (pending == 0)
             main.postDelayed(watchdog, 60_000);
         pending++;
@@ -191,9 +201,9 @@ public final class RestoreService extends Service {
                     return;
                 }
                 if (address != null)
-                    restore(address, requestedSession, trace);
+                    restore(address, requestedSession, queuedProbeVersion, trace);
                 else
-                    scan(trace);
+                    scan(queuedProbeVersion, trace);
             } catch (InterruptedException e) {
                 trace.log(this, "restore.interrupted", "");
                 Thread.currentThread().interrupt();
@@ -217,7 +227,7 @@ public final class RestoreService extends Service {
         });
         return START_NOT_STICKY;
     }
-    private void scan(Trace trace) throws Exception {
+    private void scan(long queuedProbeVersion, Trace trace) throws Exception {
         List<BluetoothRepository.DeviceInfo> found = List.of();
         for (int i = 0; i < 20 && !closed && profiles.active(); i++) {
             trace.log(this, "restore.devices_read_started", "n=" + (i + 1));
@@ -242,10 +252,10 @@ public final class RestoreService extends Service {
             }
             long session = profiles.pendingRestoreSession(device.getAddress());
             if (session != 0)
-                restore(device.getAddress(), session, trace);
+                restore(device.getAddress(), session, queuedProbeVersion, trace);
         }
     }
-    private void restore(String address, long session, Trace trace) {
+    private void restore(String address, long session, long queuedProbeVersion, Trace trace) {
         DeviceProfile profile = profiles.get(address);
         if (profile == null || !profile.getEnabled() || profiles.paused() || closed) {
             trace.log(this, "restore.device_skipped",
@@ -262,11 +272,11 @@ public final class RestoreService extends Service {
         trace.log(this, "restore.claimed", attempt);
         profiles.recordResult(address, session, revision,
             "Restore started for this connection; not yet verified and not evidence of applied settings");
-        var lease = WriteArbiter.SHARED.automatic();
+        var lease = WriteArbiter.SHARED.automatic(queuedProbeVersion);
         if (lease == null) {
             trace.log(this, "restore.write_lease_unavailable", attempt);
             profiles.recordResult(address, session, revision,
-                "Manual or restore work already running; skipped this connection");
+                "Another codec operation took priority; skipped this connection");
             return;
         }
         activeLease = lease;

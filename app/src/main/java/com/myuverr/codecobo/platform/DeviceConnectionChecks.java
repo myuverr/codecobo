@@ -4,6 +4,7 @@ package com.myuverr.codecobo.platform;
 
 import android.content.Context;
 import android.os.*;
+import com.myuverr.codecobo.core.WriteArbiter;
 import java.util.*;
 import java.util.concurrent.*;
 
@@ -48,7 +49,7 @@ public final class DeviceConnectionChecks {
         }
     }
     private record Request(String address, boolean appearing, boolean restore, String source, Completion done,
-        long epoch, int associationId, boolean companion, String id) {
+        long epoch, int associationId, boolean companion, String id, long queuedProbeVersion) {
         String key() {
             return (companion ? "association=" + associationId + "|" : "") + String.valueOf(address) + "|"
                 + restore;
@@ -216,6 +217,7 @@ public final class DeviceConnectionChecks {
                         // Keep the receipt through dispatch, not merely through I/O queue admission.
                         RestoreService
                             .requestCheck(c, device.getAddress(), request.source(), request.id(), session,
+                                request.queuedProbeVersion(),
                                 ()
                                     -> valid && !request.done().expired
                                     && observedGeneration == lease.repository().getConnectionGeneration())
@@ -263,14 +265,15 @@ public final class DeviceConnectionChecks {
         String source, Completion completion) {
         Context app = context.getApplicationContext();
         Request request = new Request(ProfileStore.address(address), appearing, restore, source, completion,
-            StatusNotifications.generation(app), -1, false, RestoreTrace.id());
+            StatusNotifications.generation(app), -1, false, RestoreTrace.id(),
+            WriteArbiter.SHARED.probeVersion());
         main.post(() -> states.computeIfAbsent(app, State::new).enqueue(request));
     }
     static void associated(Context context, int associationId, String address, boolean appearing) {
         Context app = context.getApplicationContext();
         Request request = new Request(ProfileStore.address(address), appearing, true, "companion_presence",
             new Completion(app, null), StatusNotifications.generation(app), associationId, true,
-            RestoreTrace.id());
+            RestoreTrace.id(), WriteArbiter.SHARED.probeVersion());
         main.post(() -> states.computeIfAbsent(app, State::new).enqueue(request));
     }
 }

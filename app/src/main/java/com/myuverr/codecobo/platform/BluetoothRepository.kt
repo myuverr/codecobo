@@ -133,7 +133,7 @@ class BluetoothRepository(context: Context, private val changed: Runnable) : Aut
         reports.invalidate()
     }
 
-    private fun notifyChanged() {
+    internal fun notifyChanged() {
         main.post { if (!closed) changed.run() }
     }
 
@@ -198,18 +198,19 @@ class BluetoothRepository(context: Context, private val changed: Runnable) : Aut
     @Throws(Exception::class)
     fun read(address: String): Snapshot = readSnapshot(address, CodecWriteReports.Age.CURRENT)
 
-    internal fun readForDisplay(address: String): Snapshot = readSnapshot(address, CodecWriteReports.Age.PREVIOUS_CONNECTION)
+    internal fun readForDisplay(address: String, learnTag: () -> Boolean): Snapshot =
+        readSnapshot(address, CodecWriteReports.Age.PREVIOUS_CONNECTION, learnTag)
 
     internal fun lastReported(address: String): Snapshot? =
         reports.cached(address, connectionGeneration)?.let { snapshot(StatusRead(it.value, currentOutput = null)) }
 
     private fun readSnapshot(
-        address: String, maxAge: CodecWriteReports.Age,
+        address: String, maxAge: CodecWriteReports.Age, learnTag: () -> Boolean = { true },
     ): Snapshot {
         val generation = connectionGeneration
         val read = status(address, generation, maxAge)
         return snapshot(read).also {
-            if (!it.lastKnown) rememberTag(address, generation, it.actual)
+            if (!it.lastKnown && learnTag()) rememberTag(address, generation, it.actual)
         }
     }
 

@@ -13,9 +13,10 @@ data class SubmissionFeedback(
     val intent: SubmissionIntent,
     val status: Status,
 ) {
-    enum class Status { RUNNING, SAVED, APPLIED, FINISHED }
+    enum class Status { RUNNING, SAVED, APPLIED, NOT_ACHIEVED, FINISHED }
 
-    fun completed(verified: Boolean, profileUpdated: Boolean): SubmissionFeedback = copy(status = when {
+    fun completed(verified: Boolean, profileUpdated: Boolean, notAchieved: Boolean) = copy(status = when {
+        notAchieved -> Status.NOT_ACHIEVED
         verified && intent.saves && profileUpdated -> Status.SAVED
         verified && intent.applies && !intent.saves &&
             (intent.profile == SubmissionIntent.ProfileUpdate.NONE || profileUpdated) -> Status.APPLIED

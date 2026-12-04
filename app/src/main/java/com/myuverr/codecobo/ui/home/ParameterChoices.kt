@@ -10,7 +10,6 @@ import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LocalMinimumInteractiveComponentSize
@@ -73,10 +72,8 @@ internal val ChoiceGap = 8.dp
 private const val CompactChoiceColumns = 3
 
 @Composable
-internal fun ChoiceTargetMarker(modifier: Modifier = Modifier, container: Color, content: Color) {
-    Box(modifier.size(ChoiceMarkerSize).background(container, CircleShape), contentAlignment = Alignment.Center) {
-        Icon(painterResource(R.drawable.ic_choice_check), null, Modifier.size(10.dp), tint = content)
-    }
+internal fun ChoiceTargetMarker(tint: Color, modifier: Modifier = Modifier) {
+    Icon(painterResource(R.drawable.ic_choice_target), null, modifier.size(ChoiceMarkerSize), tint = tint)
 }
 
 /**
@@ -278,7 +275,7 @@ private fun <T : Any> Choice(
                 }
             }
             Box {
-                if (selected) ChoiceTargetMarker(Modifier.align(Alignment.TopEnd), foreground, background)
+                if (selected) ChoiceTargetMarker(foreground, Modifier.align(Alignment.TopEnd))
                 if (actual) Icon(
                     painterResource(R.drawable.ic_choice_bluetooth), null,
                     Modifier.align(Alignment.BottomEnd).size(ChoiceMarkerSize), tint = foreground,

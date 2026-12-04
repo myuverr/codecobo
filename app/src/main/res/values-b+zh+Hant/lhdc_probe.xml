@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-License-Identifier: MPL-2.0 -->
+<resources>
+    <string name="probe_intro">只顯示可用的 LHDC 位元速率</string>
+    <string name="probe_dismiss_intro">不再提示這台裝置</string>
+    <string name="probe_filter_lhdc">篩選 LHDC 位元速率</string>
+    <string name="probe_explain">探測可以隱藏無法使用的位元速率選項。</string>
+    <string name="probe_start">開始探測</string>
+    <string name="probe_start_unavailable">這台裝置目前無法開始探測。</string>
+    <string name="probe_authorizing">正在授權裝置…</string>
+    <string name="probe_stopping">正在停止探測…</string>
+    <string name="probe_finishing">正在結束探測…</string>
+    <string name="probe_restoring">正在還原原本的音訊設定…</string>
+    <string name="probe_no_options">目前組合沒有可用的位元速率，請調整音訊參數。</string>
+    <string name="probe_reselect_bitrate">請選擇目前組合可用的位元速率。</string>
+    <string name="configuration_not_achieved">設定未生效，裝置可能不支援目前的參數組合。</string>
+    <string name="probe_updated">位元速率篩選已更新。</string>
+    <string name="probe_not_updated">無法更新篩選結果，可以再試一次。</string>
+    <string name="probe_updated_restore_unverified">已更新 LHDC 位元速率選項，但無法確認原本的音訊設定已還原。</string>
+    <string name="probe_not_updated_restore_unverified">位元速率選項未更新，也無法確認原本的音訊設定已還原。</string>
+    <string name="probe_unfiltered">未篩選</string>
+    <string name="probe_filtered">已篩選</string>
+    <string name="probe_needs_retest">需重探</string>
+    <string name="probe_saved_title">已儲存篩選結果</string>
+    <string name="probe_saved_body">現有結果未涵蓋目前的編輯組合。</string>
+    <string name="probe_filtered_title">已依探測結果篩選</string>
+    <string name="probe_retest_title">需要重新探測</string>
+    <string name="probe_retest_body">上次設定未生效，仍使用原篩選結果。</string>
+    <string name="probe_sound_hint">探測期間聲音可能短暫中斷或改變。</string>
+    <string name="probe_retest">重新探測</string>
+    <string name="probe_clear">清除篩選結果</string>
+    <string name="probe_clear_failed">無法清除篩選結果，請再試一次。</string>
+    <string name="probe_preparing">正在準備探測…</string>
+    <string name="probe_testing_target">正在探測 · %1$s</string>
+    <string name="probe_kept_result">探測未完成，仍使用原篩選結果。</string>
+</resources>

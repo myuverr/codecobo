@@ -13,4 +13,6 @@ internal class HomeActions(
     val onOpenBluetooth: () -> Unit,
     val onOpenSettings: () -> Unit,
     val onRestoreChanged: (Boolean) -> Unit,
+    val onOpenProbe: (String) -> Unit,
+    val onDismissProbeIntro: (String) -> Unit,
 )

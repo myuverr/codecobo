@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-License-Identifier: MPL-2.0 -->
+<resources>
+    <string name="probe_intro">利用可能な LHDC ビットレートのみを表示</string>
+    <string name="probe_dismiss_intro">このデバイスには今後表示しない</string>
+    <string name="probe_filter_lhdc">LHDC ビットレートを絞り込む</string>
+    <string name="probe_explain">テストすると、利用できないビットレートを非表示にできます。</string>
+    <string name="probe_start">テストを開始</string>
+    <string name="probe_start_unavailable">現在このデバイスでテストを開始できません。</string>
+    <string name="probe_authorizing">デバイスを認証中…</string>
+    <string name="probe_stopping">テストを停止中…</string>
+    <string name="probe_finishing">テストを終了中…</string>
+    <string name="probe_restoring">元のオーディオ設定に戻しています…</string>
+    <string name="probe_no_options">この組み合わせで利用できるビットレートはありません。オーディオ設定を変更してください。</string>
+    <string name="probe_reselect_bitrate">この組み合わせで利用できるビットレートを選んでください。</string>
+    <string name="configuration_not_achieved">設定が反映されませんでした。この組み合わせはデバイスでサポートされていない可能性があります。</string>
+    <string name="probe_updated">ビットレートの絞り込みを更新しました。</string>
+    <string name="probe_not_updated">絞り込み結果を更新できませんでした。もう一度お試しください。</string>
+    <string name="probe_updated_restore_unverified">LHDC ビットレートの選択肢は更新しましたが、元のオーディオ設定に戻ったことは確認できませんでした。</string>
+    <string name="probe_not_updated_restore_unverified">ビットレートの選択肢は更新されず、元のオーディオ設定に戻ったことも確認できませんでした。</string>
+    <string name="probe_unfiltered">未絞り込み</string>
+    <string name="probe_filtered">絞り込み済み</string>
+    <string name="probe_needs_retest">要再テスト</string>
+    <string name="probe_saved_title">絞り込み結果を保存済み</string>
+    <string name="probe_saved_body">保存した結果は現在の組み合わせに対応していません。</string>
+    <string name="probe_filtered_title">テスト結果で絞り込み済み</string>
+    <string name="probe_retest_title">再テストが必要です</string>
+    <string name="probe_retest_body">設定が反映されなかったため、以前の絞り込み結果を引き続き使用しています。</string>
+    <string name="probe_sound_hint">テスト中は音が一時的に途切れたり変化したりすることがあります。</string>
+    <string name="probe_retest">再テスト</string>
+    <string name="probe_clear">絞り込み結果を消去</string>
+    <string name="probe_clear_failed">絞り込み結果を消去できませんでした。もう一度お試しください。</string>
+    <string name="probe_preparing">テストを準備中…</string>
+    <string name="probe_testing_target">テスト中 · %1$s</string>
+    <string name="probe_kept_result">テストが完了しなかったため、以前の絞り込み結果を引き続き使用しています。</string>
+</resources>
