@@ -3,9 +3,10 @@
 ## Codebase
 
 - [ ] Migrate the remaining Java code to Kotlin.
-- [ ] Add regression tests for codec changes, saved configurations, and reconnect restoration.
+- [ ] Rework diagnostic logging.
 
 ## User experience
 
-- [ ] Add a transition screen for language and theme changes.
+- [ ] Improve transitions when switching the app language or theme.
 - [ ] Implement offline editing of saved device configurations.
+- [ ] Add a first-run screen to guide users through granting permissions.

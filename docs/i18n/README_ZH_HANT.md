@@ -6,21 +6,21 @@
 
 [![Android CI](https://github.com/myuverr/codecobo/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/myuverr/codecobo/actions/workflows/ci.yml) [![Android 13+](https://img.shields.io/badge/Android-13%2B-3DDC84?logo=android&logoColor=white)](#使用) [![MPL-2.0](https://img.shields.io/badge/License-MPL--2.0-blue)](../../LICENSE)
 
-Codecobo 是一款開源的藍牙編解碼器管理工具，適用於 A2DP 耳機和喇叭。支援透過 Android 系統介面關聯裝置，也可使用 Shizuku 特權服務靜默完成關聯。
+Codecobo 是一款開源的藍牙音訊設定工具，適用於 A2DP 耳機和喇叭。
 
 <p align="center">
-  <img src="../screenshots/home.webp" width="280" alt="Codecobo 首頁">
-  <img src="../screenshots/library.webp" width="280" alt="Codecobo 設定庫">
+  <img src="../screenshots/home.webp" width="270" alt="首頁">
+  <img src="../screenshots/lhdc-probe.webp" width="270" alt="正在探測 LHDC 位元速率">
+  <img src="../screenshots/library.webp" width="270" alt="設定庫">
 </p>
 
 ## 功能
 
-- 查看目前的編解碼器、取樣率、位元深度及聲道。
-- 調整 LDAC 播放品質策略或 LHDC V3/V4、V5 位元率檔位。LHDC 顯示的是標稱位元率，裝置可能不接受所有檔位。
-- 調整音訊參數，並查看套用後的實際狀態。
-- 為不同裝置儲存設定，重新連線時自動還原。
-- 分別開啟或關閉各裝置的自動還原，或一次暫停全部還原。
-- 透過常駐通知查看目前的音訊狀態。
+- 查看和調整藍牙音訊編解碼器、取樣率、位元深度等參數。
+- 調整 LDAC 和 LHDC（V3/V4、V5）的播放品質。
+- 自動探測並篩選可用的 LHDC 位元速率，不必手動逐一嘗試。
+- 依裝置儲存音訊設定，並在重新連線時自動還原。
+- 透過常駐通知查看目前的音訊設定。
 
 ## 下載
 
@@ -28,14 +28,13 @@ Codecobo 是一款開源的藍牙編解碼器管理工具，適用於 A2DP 耳�
 
 ## 使用
 
-支援 Android 13 以上版本，無需 Root。
+需要 Android 13 或更新版本，無需 root。可使用 Shizuku 關聯裝置，不必手動確認系統對話框。
 
-1. 在系統藍牙設定中連接耳機或喇叭。
-2. 開啟 Codecobo，允許「附近裝置」權限，選擇要調整的裝置。
-3. 選擇編解碼器和音訊參數，點選**儲存**。首次使用時，依照提示完成裝置關聯。
-4. 需要在重新連線時還原設定，可為該裝置開啟自動還原。已儲存的設定可在**設定庫**中管理。
+1. 連接藍牙耳機或喇叭，開啟 Codecobo 並依提示授權。
+2. 選擇裝置，調整音訊參數後，點選 **送出變更**。
+3. 若要在下次連線時自動還原設定，請在送出前開啟「連線時還原」。
 
-常駐狀態通知可在**設定**中單獨開啟。
+若裝置支援調整 LHDC 品質，可使用目標位元速率旁的篩選按鈕探測可用檔位。探測期間音訊可能短暫中斷。
 
 ## 從原始碼建置
 

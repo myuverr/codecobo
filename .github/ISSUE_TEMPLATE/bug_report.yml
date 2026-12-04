@@ -1,0 +1,49 @@
+name: Bug report
+description: Report something that isn't working as expected.
+labels: [bug]
+body:
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened?
+      description: Describe the problem and what you expected to happen.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1.
+        2.
+        3.
+    validations:
+      required: true
+  - type: input
+    id: app-version
+    attributes:
+      label: App version
+      description: You can find this in Settings → About Codecobo.
+      placeholder: "e.g. 0.4.0"
+    validations:
+      required: true
+  - type: input
+    id: phone-and-android
+    attributes:
+      label: Phone and Android version
+      placeholder: "e.g. OnePlus 13, Android 16 (OxygenOS 16)"
+    validations:
+      required: true
+  - type: input
+    id: bluetooth-device
+    attributes:
+      label: Bluetooth device
+      description: If relevant, include the model and the codec in use, if known.
+      placeholder: "e.g. OPPO Enco X3, LHDC V5"
+  - type: textarea
+    id: logs-and-screenshots
+    attributes:
+      label: Logs and screenshots
+      description: |
+        Attach relevant screenshots or paste the log from Settings → Activity log → Copy log, if available.
+        Review anything you share for personal information first.

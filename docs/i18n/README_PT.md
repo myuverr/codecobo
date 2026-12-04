@@ -6,21 +6,21 @@
 
 [![Android CI](https://github.com/myuverr/codecobo/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/myuverr/codecobo/actions/workflows/ci.yml) [![Android 13+](https://img.shields.io/badge/Android-13%2B-3DDC84?logo=android&logoColor=white)](#como-usar) [![MPL-2.0](https://img.shields.io/badge/License-MPL--2.0-blue)](../../LICENSE)
 
-O Codecobo é uma ferramenta de código aberto para gerenciar codecs Bluetooth de fones de ouvido e caixas de som A2DP. A associação de dispositivos pode ser feita pela interface do sistema Android ou de forma silenciosa pelo serviço privilegiado do Shizuku.
+O Codecobo é uma ferramenta de código aberto para configurar o áudio Bluetooth de fones de ouvido e caixas de som com suporte a A2DP.
 
 <p align="center">
-  <img src="../screenshots/home.webp" width="280" alt="Tela inicial do Codecobo">
-  <img src="../screenshots/library.webp" width="280" alt="Biblioteca do Codecobo">
+  <img src="../screenshots/home.webp" width="270" alt="Tela inicial">
+  <img src="../screenshots/lhdc-probe.webp" width="270" alt="Teste de taxas de bits LHDC">
+  <img src="../screenshots/library.webp" width="270" alt="Biblioteca">
 </p>
 
 ## Recursos
 
-- Veja o codec, a taxa de amostragem, a profundidade de bits e o modo de canal em uso.
-- Ajuste a política de qualidade de reprodução do LDAC ou o nível de taxa de bits do LHDC V3/V4 e V5. As taxas do LHDC são nominais; nem todos os dispositivos aceitam todos os níveis.
-- Ajuste os parâmetros de áudio e confira o resultado no dispositivo.
-- Salve configurações para cada dispositivo e restaure-as ao reconectar.
-- Ative ou desative a restauração por dispositivo ou pause todas de uma vez.
-- Acompanhe o estado do áudio por uma notificação permanente.
+- Veja e ajuste o codec de áudio Bluetooth, a taxa de amostragem, a profundidade de bits e outros parâmetros.
+- Ajuste a qualidade de reprodução do LDAC e do LHDC (V3/V4 e V5).
+- Detecte e filtre automaticamente as taxas de bits LHDC disponíveis sem precisar testá-las uma por uma.
+- Salve as configurações de áudio de cada dispositivo e restaure-as automaticamente ao reconectar.
+- Confira as configurações de áudio atuais em uma notificação permanente.
 
 ## Download
 
@@ -28,14 +28,13 @@ O Codecobo é uma ferramenta de código aberto para gerenciar codecs Bluetooth d
 
 ## Como usar
 
-Requer Android 13 ou superior. Não precisa de root.
+Requer Android 13 ou superior. Não precisa de root. É possível usar o Shizuku para associar o dispositivo sem confirmar o aviso do sistema.
 
-1. Conecte os fones de ouvido ou a caixa de som nas configurações de Bluetooth do Android.
-2. Abra o Codecobo, conceda a permissão de "Dispositivos por perto" e selecione o dispositivo que deseja ajustar.
-3. Escolha o codec e os parâmetros de áudio e toque em **Salvar**. No primeiro uso, conclua a associação do dispositivo se for solicitado.
-4. Ative a restauração automática se quiser recuperar a configuração ao reconectar o dispositivo. Gerencie as configurações salvas na **Biblioteca**.
+1. Conecte os fones de ouvido ou a caixa de som Bluetooth, abra o Codecobo e conceda a permissão quando solicitado.
+2. Selecione o dispositivo, ajuste os parâmetros de áudio e toque em **Enviar alterações**.
+3. Para recuperar essas configurações na próxima conexão, ative **Restaurar ao conectar** antes de enviar as alterações.
 
-A notificação permanente de estado pode ser ativada separadamente em **Configurações**.
+Em dispositivos que permitem ajustar a qualidade do LHDC, use o filtro ao lado da taxa de bits alvo para testar os níveis disponíveis. O áudio pode ser interrompido brevemente durante o teste.
 
 ## Compilar a partir do código-fonte
 
