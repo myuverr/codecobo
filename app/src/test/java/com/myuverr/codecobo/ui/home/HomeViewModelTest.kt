@@ -43,6 +43,29 @@ class HomeViewModelTest {
     private val limited = Snapshot(aac44State, listOf(CodecCapability(CodecId.Legacy(1), 1, 1, 2)))
 
     @Test
+    fun probeKeepsTheLastHomeOutputAndDraftAcrossControllerRecreationUntilReadback() {
+        val viewModel = HomeViewModel(SavedStateHandle())
+        viewModel.updateSources(screen(), true, noProfiles)
+        viewModel.select(ParameterValues::sampleRate, aac48Request.sampleRate)
+        viewModel.setRestore(true)
+
+        val temporary = Snapshot(aac44State.copy(sampleRate = 8), limited.capabilities)
+        val probing = screen(snapshot = temporary).copy(busy = true, probeInProgress = true)
+        viewModel.updateSources(probing, true, noProfiles)
+        assertEquals(aac44State, viewModel.state.actual)
+        assertNull(viewModel.submission())
+        assertTrue(viewModel.state.restorePending)
+
+        viewModel.attachController()
+        viewModel.updateSources(probing.copy(devices = emptyList(), snapshot = null), false, noProfiles)
+        assertEquals(aac44State, viewModel.state.actual)
+        assertTrue(viewModel.state.busy)
+
+        viewModel.updateSources(screen(), true, noProfiles)
+        assertEquals(HomeSubmission.Submit(aac48Request, SubmissionIntent(true, SAVE_TARGET)), viewModel.submission())
+    }
+
+    @Test
     fun restoredEditsWaitForDevicesAndProfilesAndUseCurrentCapabilities() {
         val handle = SavedStateHandle()
         val original = HomeViewModel(handle)

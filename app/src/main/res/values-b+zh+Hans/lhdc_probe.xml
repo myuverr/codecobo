@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-License-Identifier: MPL-2.0 -->
+<resources>
+    <string name="probe_intro">只显示可用的 LHDC 码率</string>
+    <string name="probe_dismiss_intro">不再提示这台设备</string>
+    <string name="probe_filter_lhdc">筛选 LHDC 码率</string>
+    <string name="probe_explain">探测可以隐藏不可用的码率选项。</string>
+    <string name="probe_start">开始探测</string>
+    <string name="probe_start_unavailable">这台设备目前无法开始探测。</string>
+    <string name="probe_authorizing">正在授权设备…</string>
+    <string name="probe_stopping">正在停止探测…</string>
+    <string name="probe_finishing">正在结束探测…</string>
+    <string name="probe_restoring">正在恢复原音频配置…</string>
+    <string name="probe_no_options">当前组合没有可用码率，请调整音频参数。</string>
+    <string name="probe_reselect_bitrate">请选择当前组合可用的码率。</string>
+    <string name="configuration_not_achieved">配置未生效，设备可能不支持当前参数组合。</string>
+    <string name="probe_updated">码率筛选已更新。</string>
+    <string name="probe_not_updated">未能更新筛选结果，可以重试。</string>
+    <string name="probe_updated_restore_unverified">已更新 LHDC 码率选项，但未能确认原音频配置已恢复。</string>
+    <string name="probe_not_updated_restore_unverified">码率选项未更新，也未能确认原音频配置已恢复。</string>
+    <string name="probe_unfiltered">未筛选</string>
+    <string name="probe_filtered">已筛选</string>
+    <string name="probe_needs_retest">需重探</string>
+    <string name="probe_saved_title">已保存筛选结果</string>
+    <string name="probe_saved_body">现有结果未覆盖当前编辑组合。</string>
+    <string name="probe_filtered_title">已按探测结果筛选</string>
+    <string name="probe_retest_title">需要重新探测</string>
+    <string name="probe_retest_body">上次配置未生效，仍在使用原筛选结果。</string>
+    <string name="probe_sound_hint">探测期间声音可能短暂中断或变化。</string>
+    <string name="probe_retest">重新探测</string>
+    <string name="probe_clear">清除筛选结果</string>
+    <string name="probe_clear_failed">未能清除筛选结果，请重试。</string>
+    <string name="probe_preparing">正在准备探测…</string>
+    <string name="probe_testing_target">正在探测 · %1$s</string>
+    <string name="probe_kept_result">探测未完成，仍使用原筛选结果。</string>
+</resources>

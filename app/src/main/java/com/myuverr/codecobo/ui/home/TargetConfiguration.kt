@@ -30,12 +30,14 @@ import com.myuverr.codecobo.platform.CodecNames
 import com.myuverr.codecobo.presentation.AudioText
 import com.myuverr.codecobo.presentation.lhdcBitrateKbps
 import com.myuverr.codecobo.ui.LocalNavigationActionSize
+import com.myuverr.codecobo.ui.components.PageNote
 import com.myuverr.codecobo.ui.theme.adaptiveSp
 
 @Composable
 internal fun PendingTarget(state: HomeState, names: Map<CodecId, String>) {
     val summary = homePendingSummary(state, LocalResources.current, names)
-    val unavailable = state.submission == null && (state.savedDraftUnavailable || state.targetUnavailable)
+    val unavailable = state.submission == null && (state.savedDraftUnavailable ||
+        (state.targetUnavailable && !state.parameters.lhdcLevel.unavailable))
     Row(
         Modifier.fillMaxWidth().heightIn(min = 27.dp)
             .semantics { liveRegion = LiveRegionMode.Polite }.padding(horizontal = 2.dp, vertical = 2.dp),
@@ -76,6 +78,11 @@ internal fun TargetConfiguration(state: HomeState, actions: HomeActions, names: 
             ParameterGroup(ParameterKind.CODEC, stringResource(R.string.home_codec), trailing = { ChoiceLegend() }) {
                 ParameterChoices(ParameterKind.CODEC, codecs, state.selectedCodecId?.key, state.observedCodecId,
                     state.canEditDraft, actions.onCodecSelected)
+                state.selectedAddress?.takeIf { state.showProbeIntro && state.parameters.lhdcCodec == null }?.let { address ->
+                    LhdcProbeIntro(state.canOpenProbe, { actions.onOpenProbe(address) }) {
+                        actions.onDismissProbeIntro(address)
+                    }
+                }
             }
         }
         AudioParameterGroup(
@@ -120,7 +127,6 @@ private fun <T : Any> AudioParameterGroup(
 private fun LhdcParameterGroup(state: HomeState, actions: HomeActions, audio: AudioText) {
     val codec = state.parameters.lhdcCodec ?: return
     val parameter = state.parameters.lhdcLevel
-    if (parameter.options.isEmpty()) return
     val (fixedLevels, adaptiveLevels) = parameter.options.partition { it != LHDC_ADAPTIVE_LEVEL }
     val unit = stringResource(R.string.audio_bitrate_unit)
     val fixedOptions = fixedLevels.sorted().map { level ->
@@ -130,7 +136,17 @@ private fun LhdcParameterGroup(state: HomeState, actions: HomeActions, audio: Au
     val adaptiveOption = adaptiveLevels.firstOrNull()?.let { ParameterOption(it, audio.adaptiveLabel()) }
     val title = stringResource(R.string.home_target_bitrate)
     key(codec) {
-        ParameterGroup(ParameterKind.QUALITY, title) {
+        ParameterGroup(ParameterKind.QUALITY, title, trailing = {
+            state.selectedAddress?.takeIf { state.canDiscoverProbe }?.let { address ->
+                LhdcFilterButton(state.parameters.lhdcFilterStatus, state.canOpenProbe) {
+                    actions.onOpenProbe(address)
+                }
+            }
+        }) {
+            if (parameter.options.isEmpty()) {
+                PageNote(stringResource(R.string.probe_no_options))
+                return@ParameterGroup
+            }
             ExpandableParameterChoices(
                 kind = ParameterKind.QUALITY,
                 label = title,
@@ -142,6 +158,7 @@ private fun LhdcParameterGroup(state: HomeState, actions: HomeActions, audio: Au
                 enabled = state.canEditDraft,
                 onSelected = { actions.onParameterSelected(parameterEdit(ParameterValues::lhdcLevel, it)) },
             )
+            if (parameter.unavailable) PageNote(stringResource(R.string.probe_reselect_bitrate))
         }
     }
 }
@@ -181,7 +198,7 @@ private fun ChoiceLegend() {
             Text(stringResource(R.string.home_actual_legend), fontSize = 10.adaptiveSp, lineHeight = 15.adaptiveSp, color = MaterialTheme.colorScheme.primary)
         }
         Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
-            ChoiceTargetMarker(container = MaterialTheme.colorScheme.primary, content = MaterialTheme.colorScheme.onPrimary)
+            ChoiceTargetMarker(MaterialTheme.colorScheme.primary)
             Text(stringResource(R.string.home_target_legend), fontSize = 10.adaptiveSp, lineHeight = 15.adaptiveSp, color = MaterialTheme.colorScheme.primary)
         }
     }

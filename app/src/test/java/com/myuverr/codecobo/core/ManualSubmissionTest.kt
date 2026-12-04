@@ -14,8 +14,11 @@ class ManualSubmissionTest {
 
     private fun submit(
         intent: SubmissionIntent,
-        pause: ApplyEngine.Pause = ApplyEngine.Pause {},
-    ) = ManualSubmission(pause).execute(device, aac48Request, intent) { gate.isCurrent(token) }
+        afterWait: () -> Unit = {},
+    ): ApplyEngine.Result {
+        device.clock.afterWait = afterWait
+        return ManualSubmission(device.clock.engine).execute(device, aac48Request, intent) { gate.isCurrent(token) }
+    }
 
     @Test
     fun saveVerifiesActualOutputWithoutWritingBluetooth() {

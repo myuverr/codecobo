@@ -10,8 +10,10 @@ class RestoreEngineTest {
     private val device = FakeDevice()
     private var current = true
 
-    private fun restore(pause: ApplyEngine.Pause = ApplyEngine.Pause {}) =
-        RestoreEngine(pause).restore(aac48Request, device) { current }
+    private fun restore(pause: RestoreEngine.Pause = RestoreEngine.Pause {}): RestoreEngine.Result {
+        device.clock.afterWait = { pause.await() }
+        return RestoreEngine(pause, device.clock.engine).restore(aac48Request, device) { current }
+    }
 
     @Test
     fun waitsForReadinessThenRestoresAndVerifies() {
@@ -34,8 +36,8 @@ class RestoreEngineTest {
             val host = FakeDevice(CodecState(id, 1, 1, 2)).apply {
                 capabilities = listOf(CodecCapability(id, 3, 1, 2))
             }
-            val result = RestoreEngine { host.actual = CodecState(id, 2, 1, 2) }
-                .restore(target, host) { true }
+            host.clock.afterWait = { host.actual = CodecState(id, 2, 1, 2) }
+            val result = RestoreEngine({}, host.clock.engine).restore(target, host) { true }
             assertEquals(RestoreEngine.Status.VERIFIED, result.status)
             assertEquals(listOf(target), host.writes)
         }
@@ -52,7 +54,8 @@ class RestoreEngineTest {
         val host = FakeDevice(final.copy(specific = CodecSpecific())).apply {
             capabilities = listOf(CodecCapability(id, 2, 1, 2))
         }
-        val result = RestoreEngine { host.actual = final }.restore(target, host) { true }
+        host.clock.afterWait = { host.actual = final }
+        val result = RestoreEngine({}, host.clock.engine).restore(target, host) { true }
         assertEquals(RestoreEngine.Status.VERIFIED, result.status)
         assertEquals(listOf(target), host.writes)
     }
@@ -66,8 +69,8 @@ class RestoreEngineTest {
             capabilities = listOf(CodecCapability(id, 2, 1, 2, systemName = "LHDC V5"))
         }
 
-        val result = RestoreEngine { host.actual = before.copy(specific = CodecSpecific(one = 0x8006)) }
-            .restore(saved, host) { true }
+        host.clock.afterWait = { host.actual = before.copy(specific = CodecSpecific(one = 0x8006)) }
+        val result = RestoreEngine({}, host.clock.engine).restore(saved, host) { true }
         assertEquals(RestoreEngine.Status.VERIFIED, result.status)
         assertEquals(listOf(saved.copy(lhdcQuality = LhdcQuality(LhdcCodec.V5, 6, 0x8000))), host.writes)
     }

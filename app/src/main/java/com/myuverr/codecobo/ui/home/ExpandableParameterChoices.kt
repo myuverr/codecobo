@@ -54,12 +54,12 @@ internal fun <T : Any> ExpandableParameterChoices(
     onSelected: (T) -> Unit,
 ) {
     val alternateOptions = listOfNotNull(alternate)
+    var expanded by rememberSaveable { mutableStateOf(false) }
     if (orderedOptions.size < 2) {
         ParameterChoices(kind, orderedOptions + alternateOptions, selected, actual, enabled, onSelected)
         return
     }
 
-    var expanded by rememberSaveable { mutableStateOf(false) }
     val selectedIndex = orderedOptions.indexOfFirst { it.value == selected }
     val selectedOption = orderedOptions.getOrNull(selectedIndex)
     val selectAndCollapse: (T) -> Unit = { value ->
@@ -110,7 +110,7 @@ private fun <T : Any> ParameterSlider(
     modifier: Modifier,
 ) {
     val lastIndex = options.lastIndex
-    val state = remember(lastIndex) { SliderState(steps = lastIndex - 1, trackRange = 0f..lastIndex.toFloat()) }
+    val state = remember(options) { SliderState(steps = lastIndex - 1, trackRange = 0f..lastIndex.toFloat()) }
     state.value = selectedIndex.toFloat()
     val selectIndex: (Int) -> Unit = { index ->
         if (index != selectedIndex) onSelected(options[index].value)

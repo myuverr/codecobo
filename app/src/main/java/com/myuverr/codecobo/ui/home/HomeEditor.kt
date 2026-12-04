@@ -9,7 +9,9 @@ import com.myuverr.codecobo.core.CodecRequest
 import com.myuverr.codecobo.core.CodecRules
 import com.myuverr.codecobo.core.CodecState
 import com.myuverr.codecobo.core.LdacQuality
+import com.myuverr.codecobo.core.LhdcProbeGroup
 import com.myuverr.codecobo.core.LhdcQuality
+import com.myuverr.codecobo.core.LhdcProbeReport
 import java.io.Serializable
 
 /** The draft keeps explicit choices only; resolving a target never mutates it. */
@@ -22,8 +24,10 @@ internal data class HomeEditor(
     val ldacPolicy: LdacQuality? = null,
     val lhdcLevel: Int? = null,
 ) : Serializable {
-    fun resolve(actual: CodecState?, capabilities: List<CodecCapability>, lastKnown: Boolean = false): ParameterValues =
-        ParameterValues(this, actual, capability(actual, capabilities), capabilities, lastKnown)
+    fun resolve(
+        actual: CodecState?, capabilities: List<CodecCapability>, lastKnown: Boolean = false,
+        probeReport: LhdcProbeReport? = null,
+    ): ParameterValues = ParameterValues(this, actual, capability(actual, capabilities), capabilities, lastKnown, probeReport)
 
     private fun capability(actual: CodecState?, capabilities: List<CodecCapability>): CodecCapability? {
         val key = (codecId ?: actual?.id)?.key ?: return null
@@ -45,12 +49,15 @@ internal typealias ParameterEdit = (ParameterValues, HomeEditor) -> HomeEditor
 internal fun <T : Any> parameterEdit(field: (ParameterValues) -> ParameterValue<T>, value: T): ParameterEdit =
     { parameters, editor -> field(parameters).select(editor, value) }
 
+internal enum class LhdcFilterStatus { UNFILTERED, FILTERED, NEEDS_RETEST }
+
 internal class ParameterValues(
     editor: HomeEditor,
     actual: CodecState?,
     private val capability: CodecCapability?,
     private val capabilities: List<CodecCapability>,
     private val lastKnown: Boolean,
+    probeReport: LhdcProbeReport?,
 ) {
     val codecId get() = capability?.id
     val lhdcCodec get() = capability?.lhdcBitrateCodec
@@ -67,8 +74,25 @@ internal class ParameterValues(
     val ldacPolicy = parameter(capability?.ldacPolicies.orEmpty(), editor.ldacPolicy, actual?.ldacPolicy) {
         copy(ldacPolicy = it)
     }
-    val lhdcLevel = parameter(capability?.lhdcLevels.orEmpty(), editor.lhdcLevel, actual?.lhdcQuality?.level) {
-        copy(lhdcLevel = it)
+    private val protocolLevels = capability?.lhdcLevels.orEmpty()
+    private val filteredLevels = probeReport?.let(::deriveFilteredLevels)
+    private val filterSource = probeReport?.takeIf { filteredLevels != null }
+    val lhdcLevel = parameter(protocolLevels, editor.lhdcLevel, actual?.lhdcQuality?.level,
+        available = filteredLevels ?: protocolLevels) { copy(lhdcLevel = it) }
+
+    val lhdcFilterStatus = when {
+        filterSource == null -> LhdcFilterStatus.UNFILTERED
+        filterSource.needsRetest -> LhdcFilterStatus.NEEDS_RETEST
+        else -> LhdcFilterStatus.FILTERED
+    }
+    val submissionProbeSource get() = filterSource?.revision?.takeIf { lhdcLevel.selected != null }
+
+    private fun deriveFilteredLevels(report: LhdcProbeReport): List<Int>? {
+        val row = capability ?: return null
+        val version = row.lhdcBitrateCodec ?: return null
+        val group = LhdcProbeGroup(row.id.key, sampleRate.selected ?: return null,
+            bitsPerSample.selected ?: return null, channelMode.selected ?: return null)
+        return report.confirmedLevels(group, version)
     }
 
     val hasAudioIntent = editor.codecId != null || fields.any { it.hasEdit }
@@ -78,8 +102,9 @@ internal class ParameterValues(
         explicit: T?,
         actual: T?,
         unspecified: T? = null,
+        available: List<T> = options,
         replace: HomeEditor.(T) -> HomeEditor,
-    ): ParameterValue<T> = ParameterValue(options, explicit, actual, sameCodec, lastKnown, unspecified, replace)
+    ): ParameterValue<T> = ParameterValue(options, available, explicit, actual, sameCodec, lastKnown, unspecified, replace)
         .also(fields::add)
 
     fun request(): CodecRequest? {
@@ -95,6 +120,7 @@ internal class ParameterValues(
 }
 
 internal class ParameterValue<T : Any>(
+    supported: List<T>,
     val options: List<T>,
     explicit: T?,
     actual: T?,
@@ -104,15 +130,15 @@ internal class ParameterValue<T : Any>(
     private val replace: HomeEditor.(T) -> HomeEditor,
 ) {
     val observed = actual.takeIf { sameCodec && !lastKnown && it != unspecified }
-    val hasEdit = options.isNotEmpty() && explicit != null && explicit != unspecified
+    val hasEdit = supported.isNotEmpty() && explicit != null && explicit != unspecified
 
-    // An unavailable preference stays the target; replacing it with a default would lose intent.
+    // A restriction can remove an implicit default, but must never replace an explicit preference.
     val target = when {
-        options.isEmpty() -> null
+        supported.isEmpty() -> null
         explicit != null -> explicit
         sameCodec -> actual
-        else -> actual?.takeIf { it in options } ?: options.first()
-    }.takeUnless { it == unspecified }
+        else -> actual?.takeIf { it in supported } ?: supported.first()
+    }.takeUnless { it == unspecified || (explicit == null && options != supported && it !in options) }
 
     val selected get() = target?.takeIf { it in options }
     val unavailable get() = target != null && selected == null

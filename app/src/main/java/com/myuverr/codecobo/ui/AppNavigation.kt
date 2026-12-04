@@ -2,6 +2,7 @@
 
 package com.myuverr.codecobo.ui
 
+import android.widget.Toast
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.SpringSpec
 import androidx.compose.animation.core.animateFloatAsState
@@ -31,6 +32,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.navigation3.runtime.NavKey
@@ -39,13 +41,18 @@ import androidx.navigation3.runtime.rememberDecoratedNavEntries
 import androidx.navigation3.runtime.rememberNavBackStack
 import androidx.navigation3.runtime.rememberSaveableStateHolderNavEntryDecorator
 import com.myuverr.codecobo.R
+import com.myuverr.codecobo.controller.LhdcProbeViewModel
+import com.myuverr.codecobo.controller.ProbeReportOutcome
+import com.myuverr.codecobo.controller.SubmissionFeedback
 import com.myuverr.codecobo.ui.components.FloatingOverlayState
 import com.myuverr.codecobo.ui.home.EditSavedResult
 import com.myuverr.codecobo.ui.home.HomeActions
 import com.myuverr.codecobo.ui.home.HomeScreen
 import com.myuverr.codecobo.ui.home.HomeSubmission
 import com.myuverr.codecobo.ui.home.HomeViewModel
+import com.myuverr.codecobo.ui.home.LhdcProbeSheet
 import com.myuverr.codecobo.ui.home.SubmitTarget
+import com.myuverr.codecobo.ui.home.probeRestoreWarning
 import com.myuverr.codecobo.ui.library.DeviceKey
 import com.myuverr.codecobo.ui.management.ManagementSnapshot
 import com.myuverr.codecobo.ui.settings.AssetTextScreen
@@ -74,6 +81,7 @@ internal val MotionScheme.slideSpec: SpringSpec<Float>
 @Composable
 internal fun AppNavigation(
     home: HomeViewModel,
+    probe: LhdcProbeViewModel,
     library: LibraryPanel,
     settings: SettingsPanel,
     management: ManagementSnapshot,
@@ -81,13 +89,20 @@ internal fun AppNavigation(
     onSelectDevice: (String) -> Unit,
     onSubmit: (HomeSubmission) -> Unit,
     onOpenBluetooth: () -> Unit,
+    onOpenProbe: (String) -> Unit,
+    onStartProbe: (LhdcProbeViewModel.Sheet) -> Unit,
+    onClearProbe: (LhdcProbeViewModel.Sheet) -> Unit,
+    onDismissProbeIntro: (String) -> Unit,
+    onAcknowledgeConfigurationFailure: (SubmissionFeedback) -> Boolean,
+    onNearby: () -> Unit,
 ) {
     val backStack = rememberNavBackStack(MainTabs)
     var selectedTab by rememberSaveable { mutableStateOf(TopLevelPage.CONTROL) }
     val currentRoute = backStack.last()
     val showingTabs = currentRoute == MainTabs
+    val showingHome = showingTabs && selectedTab == TopLevelPage.CONTROL
     val overlay = remember { FloatingOverlayState() }
-    val homeActions = remember(home, backStack, onSelectDevice, onOpenBluetooth) {
+    val homeActions = remember(home, backStack, onSelectDevice, onOpenBluetooth, onOpenProbe, onDismissProbeIntro) {
         HomeActions(
             onDeviceSelected = { address -> if (home.selectDevice(address)) onSelectDevice(address) },
             onCodecSelected = home::selectCodec,
@@ -98,6 +113,8 @@ internal fun AppNavigation(
                 backStack.add(SettingsRoute.ACCESS)
             },
             onRestoreChanged = home::setRestore,
+            onOpenProbe = onOpenProbe,
+            onDismissProbeIntro = onDismissProbeIntro,
         )
     }
 
@@ -163,7 +180,7 @@ internal fun AppNavigation(
                                     modifier = Modifier.align(Alignment.BottomCenter)
                                         .padding(start = 20.dp, end = 20.dp, bottom = 12.dp)
                                         .onSizeChanged { overlay.navigationMeasured(it.height) },
-                                    onSelected = { selectedTab = it },
+                                    onSelected = { if (probe.sheet == null) selectedTab = it },
                                 )
                             }
                         }
@@ -190,6 +207,57 @@ internal fun AppNavigation(
                 },
             )
             ChildNavigationDisplay(entries, ::goBack, Modifier.fillMaxSize().clipToBounds())
+            val homeState = home.state
+            val screen = homeState.screen
+            val sheet = probe.sheet?.takeIf { it.address == screen?.selectedAddress }
+            val context = LocalContext.current
+            val failure = homeState.configurationFailure.takeIf { showingHome && sheet == null }
+            LaunchedEffect(failure) {
+                if (failure != null && onAcknowledgeConfigurationFailure(failure)) {
+                    Toast.makeText(context, R.string.configuration_not_achieved, Toast.LENGTH_LONG).show()
+                }
+            }
+            if (sheet != null && screen != null) {
+                val outcome = sheet.outcome.takeUnless { screen.probeInProgress }
+                val restoreWarning = outcome?.probeRestoreWarning()
+                val updated = outcome?.report == ProbeReportOutcome.PUBLISHED && restoreWarning == null
+                if (showingHome) key(sheet) {
+                    LhdcProbeSheet(
+                        readiness = screen.probeReadiness(sheet.address),
+                        running = probe.running,
+                        authorizing = screen.probeAuthorizing,
+                        readingBack = screen.probeInProgress && probe.running == null,
+                        clearing = sheet.clearing,
+                        updated = updated,
+                        status = homeState.parameters.lhdcFilterStatus,
+                        hasReport = homeState.probeReport != null,
+                        error = sheet.error,
+                        outcome = outcome,
+                        canDismiss = {
+                            // Gestures can end before Compose has applied the new modal properties.
+                            val latestScreen = home.state.screen
+                            probe.sheet === sheet && probe.running == null &&
+                                latestScreen?.probeAuthorizing != true &&
+                                latestScreen?.probeInProgress != true && !sheet.clearing
+                        },
+                        onStart = { onStartProbe(sheet) },
+                        onClear = { onClearProbe(sheet) },
+                        onNearby = onNearby,
+                        onAccess = { backStack.add(SettingsRoute.ACCESS) },
+                        onCancel = probe::cancel,
+                        onDismiss = { probe.closeSheet(sheet) },
+                        onUpdated = {
+                            if (probe.closeSheet(sheet)) Toast.makeText(context, R.string.probe_updated, Toast.LENGTH_SHORT).show()
+                        },
+                    )
+                } else if (restoreWarning != null || updated) {
+                    LaunchedEffect(sheet, outcome) {
+                        if (probe.closeSheet(sheet)) {
+                            Toast.makeText(context, restoreWarning ?: R.string.probe_updated, Toast.LENGTH_SHORT).show()
+                        }
+                    }
+                }
+            }
         }
     }
 }

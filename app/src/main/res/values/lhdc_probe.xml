@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-License-Identifier: MPL-2.0 -->
+<resources>
+    <string name="probe_intro">Show only available LHDC bitrates</string>
+    <string name="probe_dismiss_intro">Don’t show this suggestion again for this device</string>
+    <string name="probe_filter_lhdc">Filter LHDC bitrates</string>
+    <string name="probe_explain">Testing can hide unavailable bitrates.</string>
+    <string name="probe_start">Start testing</string>
+    <string name="probe_start_unavailable">Testing isn’t available for this device right now.</string>
+    <string name="probe_authorizing">Authorizing device…</string>
+    <string name="probe_stopping">Stopping the test…</string>
+    <string name="probe_finishing">Finishing the test…</string>
+    <string name="probe_restoring">Restoring original audio settings…</string>
+    <string name="probe_no_options">No bitrate options for this combination. Try changing the audio parameters.</string>
+    <string name="probe_reselect_bitrate">Choose a bitrate available for this combination.</string>
+    <string name="configuration_not_achieved">Settings didn’t take effect. The device may not support this combination.</string>
+    <string name="probe_updated">Bitrate filter updated.</string>
+    <string name="probe_not_updated">Testing didn’t update the filter. Try again.</string>
+    <string name="probe_updated_restore_unverified">LHDC bitrate options were updated, but restoration of the original audio settings couldn’t be confirmed.</string>
+    <string name="probe_not_updated_restore_unverified">Bitrate options were not updated, and restoration of the original audio settings couldn’t be confirmed.</string>
+    <string name="probe_unfiltered">Not filtered</string>
+    <string name="probe_filtered">Filtered</string>
+    <string name="probe_needs_retest">Needs retest</string>
+    <string name="probe_saved_title">Filter saved</string>
+    <string name="probe_saved_body">The saved result doesn’t cover the current target.</string>
+    <string name="probe_filtered_title">Filtered by test results</string>
+    <string name="probe_retest_title">Retest needed</string>
+    <string name="probe_retest_body">A setting didn’t take effect. The previous filter is still in use.</string>
+    <string name="probe_sound_hint">Sound may briefly stop or change during the test.</string>
+    <string name="probe_retest">Retest</string>
+    <string name="probe_clear">Clear filter</string>
+    <string name="probe_clear_failed">Couldn’t clear the filter. Try again.</string>
+    <string name="probe_preparing">Preparing test…</string>
+    <string name="probe_testing_target">Testing · %1$s</string>
+    <string name="probe_kept_result">Testing didn’t finish. The previous filter is still in use.</string>
+</resources>

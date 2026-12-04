@@ -25,6 +25,7 @@ import com.myuverr.codecobo.core.CodecCapability
 import com.myuverr.codecobo.core.CodecId
 import com.myuverr.codecobo.core.CodecRequest
 import com.myuverr.codecobo.core.CodecState
+import com.myuverr.codecobo.core.sameOutput
 import com.myuverr.codecobo.core.v5Tag
 import com.myuverr.codecobo.core.withLhdcTag
 import java.util.concurrent.ConcurrentHashMap
@@ -43,12 +44,9 @@ class BluetoothRepository(context: Context, private val changed: Runnable) : Aut
         val lastKnown: Boolean = false,
     )
 
-    private data class Cached(val generation: Long, val status: BluetoothCodecStatus, val receivedAtNanos: Long)
     private data class StatusRead(
         val status: BluetoothCodecStatus,
-        val receivedAtNanos: Long? = null,
-        /** True when only a stale report was available. */
-        val superseded: Boolean = false,
+        val currentOutput: BluetoothCodecStatus? = status,
     )
     private data class KnownTag(val generation: Long, val id: CodecId, val tag: Long)
     private data class ConnectionHint(val state: Int, val receivedAt: Long)
@@ -56,8 +54,10 @@ class BluetoothRepository(context: Context, private val changed: Runnable) : Aut
     private val app = context.applicationContext
     private val adapter = app.getSystemService(BluetoothManager::class.java)?.adapter
     private val main = Handler(Looper.getMainLooper())
-    private val broadcasts = ConcurrentHashMap<String, Cached>()
-    private val readFloor = ConcurrentHashMap<String, Long>()
+    private val reports = CodecWriteReports<BluetoothCodecStatus> { a, b ->
+        A2dpCodecs.state(a.requireActual()).sameOutput(A2dpCodecs.state(b.requireActual()))
+    }
+    private val setterLock = Any()
     private val v5Tags = ConcurrentHashMap<String, KnownTag>()
     private val connectionStates = ConcurrentHashMap<String, ConnectionHint>()
     private val connections = AtomicLong()
@@ -74,13 +74,13 @@ class BluetoothRepository(context: Context, private val changed: Runnable) : Aut
 
     private val receiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
+            val receivedAt = System.nanoTime()
+            val generation = connectionGeneration
             val address = intent.getParcelableExtra(BluetoothDevice.EXTRA_DEVICE, BluetoothDevice::class.java)?.address
             when (intent.action) {
                 CodecChanged -> if (address != null) {
                     val status = intent.getParcelableExtra(BluetoothCodecStatus.EXTRA_CODEC_STATUS, BluetoothCodecStatus::class.java)
-                    if (status?.codecConfig != null) {
-                        broadcasts[address] = Cached(connectionGeneration, status, SystemClock.elapsedRealtimeNanos())
-                    }
+                    if (status?.codecConfig != null) reports.report(address, generation, receivedAt, status)
                 }
                 BluetoothAdapter.ACTION_STATE_CHANGED -> {
                     invalidateConnection(null)
@@ -88,7 +88,7 @@ class BluetoothRepository(context: Context, private val changed: Runnable) : Aut
                 }
                 BluetoothA2dp.ACTION_CONNECTION_STATE_CHANGED -> if (address != null) {
                     val state = intent.getIntExtra(BluetoothProfile.EXTRA_STATE, BluetoothAdapter.ERROR)
-                    if (state != BluetoothProfile.STATE_CONNECTED) broadcasts.remove(address)
+                    if (state != BluetoothProfile.STATE_CONNECTED) reports.forget(address)
                     connectionStates[address] = ConnectionHint(state, SystemClock.elapsedRealtime())
                     invalidateConnection(address)
                 }
@@ -124,17 +124,16 @@ class BluetoothRepository(context: Context, private val changed: Runnable) : Aut
 
     private fun invalidateConnection(address: String?) {
         if (address == null) {
-            broadcasts.clear()
-            readFloor.clear()
+            reports.forget(null)
             v5Tags.clear()
         } else {
-            readFloor.remove(address)
             v5Tags.remove(address)
         }
         connections.incrementAndGet()
+        reports.invalidate()
     }
 
-    private fun notifyChanged() {
+    internal fun notifyChanged() {
         main.post { if (!closed) changed.run() }
     }
 
@@ -195,30 +194,30 @@ class BluetoothRepository(context: Context, private val changed: Runnable) : Aut
     private fun BluetoothA2dp.isConnected(address: String): Boolean =
         connectedDevices.any { it.address == address }
 
-    /** The latest report of this connection. */
+    /** A direct observation or a broadcast usable as current output, never a display fallback. */
     @Throws(Exception::class)
-    fun read(address: String): Snapshot = readSnapshot(address)
+    fun read(address: String): Snapshot = readSnapshot(address, CodecWriteReports.Age.CURRENT)
 
-    internal fun readForDisplay(address: String): Snapshot = readSnapshot(address, allowSuperseded = true)
+    internal fun readForDisplay(address: String, learnTag: () -> Boolean): Snapshot =
+        readSnapshot(address, CodecWriteReports.Age.PREVIOUS_CONNECTION, learnTag)
 
     internal fun lastReported(address: String): Snapshot? =
-        broadcasts[address]?.status?.let { snapshot(it, lastKnown = true) }
+        reports.cached(address, connectionGeneration)?.let { snapshot(StatusRead(it.value, currentOutput = null)) }
 
-    private fun readBack(address: String): CodecState =
-        readSnapshot(address, notBefore = readFloor[address] ?: 0).actual
-
-    private fun readSnapshot(address: String, notBefore: Long = 0, allowSuperseded: Boolean = false): Snapshot {
+    private fun readSnapshot(
+        address: String, maxAge: CodecWriteReports.Age, learnTag: () -> Boolean = { true },
+    ): Snapshot {
         val generation = connectionGeneration
-        val read = status(address, notBefore, allowSuperseded)
-        return snapshot(read.status, lastKnown = read.superseded).also {
-            if (!read.superseded) rememberTag(address, generation, it.actual)
+        val read = status(address, generation, maxAge)
+        return snapshot(read).also {
+            if (!it.lastKnown && learnTag()) rememberTag(address, generation, it.actual)
         }
     }
 
-    private fun snapshot(status: BluetoothCodecStatus, lastKnown: Boolean): Snapshot {
-        val config = status.requireActual()
-        val candidates = A2dpCodecs.candidates(status)
-        return Snapshot(A2dpCodecs.state(config), candidates.map { it.capability }, lastKnown)
+    private fun snapshot(read: StatusRead): Snapshot {
+        val config = (read.currentOutput ?: read.status).requireActual()
+        val candidates = A2dpCodecs.candidates(read.status)
+        return Snapshot(A2dpCodecs.state(config), candidates.map { it.capability }, lastKnown = read.currentOutput == null)
     }
 
     private fun rememberTag(address: String, generation: Long, actual: CodecState) {
@@ -228,66 +227,124 @@ class BluetoothRepository(context: Context, private val changed: Runnable) : Aut
         v5Tags[address] = KnownTag(generation, id.key, tag)
     }
 
-    /**
-     * Prefers a live query. Without one, the latest report of this connection is still the system's
-     * current configuration: every codec change is broadcast, so age alone does not invalidate it.
-     * Only a report received at or before [notBefore] is not a new observation.
-     */
-    private fun status(address: String, notBefore: Long = 0, allowSuperseded: Boolean = false): StatusRead {
+    private fun directStatus(proxy: BluetoothA2dp, address: String, generation: Long): BluetoothCodecStatus = try {
+        val startedAt = System.nanoTime()
+        val result = HiddenApiBypass.invoke(
+            BluetoothA2dp::class.java, proxy, "getCodecStatus", device(address),
+        ) as BluetoothCodecStatus?
+        check(result?.codecConfig != null) { "Bluetooth service has not returned codec status" }
+        reports.observedDirect(address, generation, startedAt, System.nanoTime(), result)
+        result
+    } catch (error: LinkageError) {
+        throw IllegalStateException("Platform codec query unavailable", error)
+    }
+
+    private fun status(
+        address: String, generation: Long, maxAge: CodecWriteReports.Age = CodecWriteReports.Age.CURRENT,
+        onDisconnected: (() -> Unit)? = null,
+    ): StatusRead {
         val proxy = requireProxy()
-        check(proxy.isConnected(address)) { "Device disconnected" }
-        val failure = try {
-            val result = HiddenApiBypass.invoke(
-                BluetoothA2dp::class.java, proxy, "getCodecStatus", device(address),
-            ) as BluetoothCodecStatus?
-            if (result?.codecConfig != null) return StatusRead(result)
-            IllegalStateException("Bluetooth service has not returned codec status")
-        } catch (error: ReflectiveOperationException) {
-            error
-        } catch (error: RuntimeException) {
-            error
-        } catch (error: LinkageError) {
-            IllegalStateException("Platform codec query unavailable", error)
+        check(proxy.isConnected(address)) {
+            onDisconnected?.invoke()
+            "Device disconnected"
         }
-        val cached = broadcasts[address]
-        if (cached?.status?.codecConfig != null) {
-            val current = isCurrentCodecReport(cached.generation, connectionGeneration, cached.receivedAtNanos, notBefore)
-            if (current || allowSuperseded) {
-                return StatusRead(cached.status, cached.receivedAtNanos, superseded = !current)
+        return try {
+            StatusRead(directStatus(proxy, address, generation))
+        } catch (failure: Exception) {
+            val cached = reports.cached(address, generation) ?: throw failure
+            if (cached.age > maxAge) throw failure
+            StatusRead(cached.value, cached.currentOutput)
+        }
+    }
+
+    fun operation(address: String, current: BooleanSupplier): ApplyEngine.ReadableDevice =
+        operation(address, null, null, null, current)
+
+    internal fun operation(
+        address: String,
+        authorized: (() -> Boolean)?,
+        admitSetter: ((Long) -> Boolean)?,
+        onDisconnected: (() -> Unit)?,
+        current: BooleanSupplier,
+    ): ApplyEngine.ReadableDevice {
+        val generation = connectionGeneration
+        fun operationCurrent() = !closed && generation == connectionGeneration &&
+            !Thread.currentThread().isInterrupted && current.asBoolean
+        return object : ApplyEngine.ReadableDevice {
+            override fun connected(): Boolean {
+                if (!operationCurrent()) return false
+                val connected = this@BluetoothRepository.connected(address)
+                if (!connected) onDisconnected?.invoke()
+                return connected && operationCurrent()
+            }
+
+            override fun sessionLhdcTag(id: CodecId): Long? = v5Tags[address]
+                ?.takeIf { it.generation == generation && it.id == id.key && operationCurrent() }?.tag
+
+            override fun write(request: CodecRequest): ApplyEngine.PendingWrite? = synchronized(setterLock) {
+                check(Looper.myLooper() != Looper.getMainLooper()) { "Apply must run off the receiver thread" }
+                if (!operationCurrent()) return@synchronized null
+                // A superseded report still supplies candidates, not an output to inherit private bits from.
+                val prepared = status(address, generation, CodecWriteReports.Age.SUPERSEDED, onDisconnected)
+                val before = prepared.currentOutput?.let { A2dpCodecs.state(it.requireActual()) }
+                if (before != null && operationCurrent()) rememberTag(address, generation, before)
+                val submitted = request.withLhdcTag(before)
+                val config = A2dpCodecs.preference(submitted, before, A2dpCodecs.candidates(prepared.status))
+                    ?: return@synchronized null
+                val proxy = requireProxy()
+                val peer = device(address)
+                if (!operationCurrent() || authorized?.invoke() == false) return@synchronized null
+                val floor = System.nanoTime()
+                val window = reports.begin(address, generation, floor)
+                try {
+                    if (!operationCurrent() || !window.isCurrent() || admitSetter?.invoke(floor) == false) {
+                        window.close()
+                        return@synchronized null
+                    }
+                    window.markDispatched()
+                    HiddenApiBypass.invoke(BluetoothA2dp::class.java, proxy, "setCodecConfigPreference", peer, config)
+                } catch (failure: Throwable) {
+                    window.close()
+                    throw failure
+                }
+                object : ApplyEngine.PendingWrite {
+                    override val submitted = submitted.copy(
+                        bitsPerSample = config.bitsPerSample, channelMode = config.channelMode,
+                    )
+                    override val before = before
+                    override val startedAtNanos = floor
+                    override fun isCurrent() = window.isCurrent() && operationCurrent()
+                    override fun awaitReport(timeoutNanos: Long) = window.awaitReport(timeoutNanos)
+                    override fun drainReports() = window.drain().map {
+                        ApplyEngine.Report(A2dpCodecs.state(it.value.requireActual()), it.receivedAt)
+                    }
+                    override fun close() = window.close()
+
+                    override fun rememberBroadcastTag(actual: CodecState) {
+                        if (isCurrent()) rememberTag(address, generation, actual)
+                    }
+
+                    override fun readDirect(): CodecState? {
+                        if (!isCurrent()) return null
+                        val state = A2dpCodecs.state(directStatus(proxy, address, generation).requireActual())
+                        if (!isCurrent()) return null
+                        rememberTag(address, generation, state)
+                        return state
+                    }
+                }
+            }
+
+            override fun read(): CodecState? {
+                if (!operationCurrent()) return null
+                val status = status(address, generation, onDisconnected = onDisconnected)
+                if (!operationCurrent()) return null
+                val observed = status.currentOutput ?: return null
+                return A2dpCodecs.state(observed.requireActual()).also { rememberTag(address, generation, it) }
             }
         }
-        throw failure
     }
 
-    fun operation(address: String, current: BooleanSupplier): ApplyEngine.Device = object : ApplyEngine.Device {
-        override fun connected() = this@BluetoothRepository.connected(address)
-
-        override fun sessionLhdcTag(id: CodecId): Long? = v5Tags[address]
-            ?.takeIf { it.generation == connectionGeneration && it.id == id.key }?.tag
-
-        override fun write(request: CodecRequest): CodecRequest? {
-            // Candidates may come from the latest report of this connection even when it predates an
-            // earlier write; only a report newer than that write is a new tag observation.
-            val fresh = status(address)
-            val actual = A2dpCodecs.state(fresh.status.requireActual())
-            val submitted = if (fresh.receivedAtNanos?.let { it <= (readFloor[address] ?: 0) } == true)
-                request else request.withLhdcTag(actual)
-            val config = A2dpCodecs.preference(submitted, actual, A2dpCodecs.candidates(fresh.status)) ?: return null
-            // The query may have blocked across reconnect or cancellation.
-            check(current.asBoolean) { "Save request or connection is no longer current" }
-            readFloor[address] = SystemClock.elapsedRealtimeNanos()
-            HiddenApiBypass.invoke(BluetoothA2dp::class.java, requireProxy(), "setCodecConfigPreference", device(address), config)
-            return submitted
-        }
-
-        override fun read(): CodecState {
-            val generation = connectionGeneration
-            val status = status(address).status
-            return A2dpCodecs.state(status.requireActual()).also { rememberTag(address, generation, it) }
-        }
-
-        override fun readBack(): CodecState = this@BluetoothRepository.readBack(address)
-    }
+    internal fun discardReportsBefore(address: String, lastSetter: Long) = reports.discardBefore(address, lastSetter)
 
     private fun BluetoothCodecStatus.requireActual(): BluetoothCodecConfig =
         checkNotNull(codecConfig) { "Current codec unknown" }
@@ -304,8 +361,8 @@ class BluetoothRepository(context: Context, private val changed: Runnable) : Aut
     override fun close() {
         closed = true
         app.unregisterReceiver(receiver)
-        broadcasts.clear()
-        readFloor.clear()
+        reports.forget(null)
+        reports.invalidate()
         v5Tags.clear()
         connectionStates.clear()
         val service = proxy
@@ -318,11 +375,3 @@ class BluetoothRepository(context: Context, private val changed: Runnable) : Aut
         const val ActiveDeviceChanged = "android.bluetooth.a2dp.profile.action.ACTIVE_DEVICE_CHANGED"
     }
 }
-
-/** A report is current only when it belongs to this connection and postdates [notBefore]. */
-internal fun isCurrentCodecReport(
-    reportGeneration: Long,
-    currentGeneration: Long,
-    receivedAt: Long,
-    notBefore: Long,
-): Boolean = reportGeneration == currentGeneration && receivedAt > notBefore

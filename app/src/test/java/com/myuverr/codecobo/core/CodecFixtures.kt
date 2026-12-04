@@ -2,26 +2,70 @@
 
 package com.myuverr.codecobo.core
 
+import java.util.concurrent.TimeUnit.NANOSECONDS
+
 // AOSP masks: rates 1/2 = 44.1/48 kHz; depth 1 = 16 bit; channel 2 = stereo.
 internal val aac44State = CodecState(CodecId.Legacy(1), 1, 1, 2)
 internal val aac48State = CodecState(CodecId.Legacy(1), 2, 1, 2)
 internal val aac48Request = CodecRequest(CodecId.Legacy(1), 2, 1, 2)
 internal val aacCapabilities = listOf(CodecCapability(CodecId.Legacy(1), 3, 1, 2))
 
-internal class FakeDevice(var actual: CodecState? = aac44State) : RestoreEngine.Host {
+internal class FakeDevice(var actual: CodecState? = aac44State) : RestoreEngine.Host, ApplyEngine.ReadableDevice {
     var isConnected = true
     var isAssociated = true
     var capabilities = aacCapabilities
     val writes = mutableListOf<CodecRequest>()
+    val clock = VerificationClock()
 
     override fun connected() = isConnected
     override fun associated() = isAssociated
     override fun snapshot() = RestoreEngine.Ready(actual, capabilities)
     override fun read() = actual
-    // No cached report: every read already reflects the last write.
-    override fun readBack() = read()
-    override fun write(request: CodecRequest): CodecRequest {
+    override fun write(request: CodecRequest): ApplyEngine.PendingWrite {
         writes += request
-        return request
+        return TestPendingWrite(request, actual, clock, ::read)
+    }
+}
+
+internal class VerificationClock {
+    var now = 1L
+    var afterWait: () -> Unit = {}
+    val engine = ApplyEngine { now }
+    fun millisSince(start: Long) = NANOSECONDS.toMillis(now - start)
+}
+
+internal class TestPendingWrite(
+    override val submitted: CodecRequest,
+    override val before: CodecState?,
+    private val clock: VerificationClock,
+    private val direct: () -> CodecState?,
+) : ApplyEngine.PendingWrite {
+    override val startedAtNanos = clock.now
+    val reads = mutableListOf<Long>()
+    private val reports = mutableListOf<ApplyEngine.Report>()
+    private var closed = false
+
+    fun report(actual: CodecState) {
+        reports += ApplyEngine.Report(actual, clock.now.coerceAtLeast(startedAtNanos + 1))
+    }
+
+    override fun isCurrent() = !closed
+    override fun readDirect(): CodecState? {
+        reads += clock.millisSince(startedAtNanos)
+        return direct()
+    }
+
+    override fun drainReports() = reports.toList().also { reports.clear() }
+
+    override fun awaitReport(timeoutNanos: Long): Boolean {
+        if (reports.isEmpty()) {
+            clock.now += timeoutNanos
+            clock.afterWait()
+        }
+        return reports.isNotEmpty()
+    }
+
+    override fun close() {
+        closed = true
     }
 }

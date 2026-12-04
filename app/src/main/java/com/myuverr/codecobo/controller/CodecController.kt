@@ -7,6 +7,7 @@ import android.content.IntentSender
 import android.os.Handler
 import android.os.Looper
 import android.os.Process
+import android.util.Log
 import androidx.core.content.edit
 import com.myuverr.codecobo.R
 import com.myuverr.codecobo.controller.ScreenState.AccessMode
@@ -14,6 +15,8 @@ import com.myuverr.codecobo.controller.ScreenState.OperationFailure
 import com.myuverr.codecobo.core.ApplyEngine
 import com.myuverr.codecobo.core.CodecRequest
 import com.myuverr.codecobo.core.CodecRules
+import com.myuverr.codecobo.core.LhdcProbeReport
+import com.myuverr.codecobo.core.LhdcReportRevision
 import com.myuverr.codecobo.core.ManualSubmission
 import com.myuverr.codecobo.core.OperationGate
 import com.myuverr.codecobo.core.AssociationFlow
@@ -25,6 +28,7 @@ import com.myuverr.codecobo.platform.BluetoothRuntime
 import com.myuverr.codecobo.platform.CodecNames
 import com.myuverr.codecobo.platform.CompanionAssociations
 import com.myuverr.codecobo.platform.DevicePresence
+import com.myuverr.codecobo.platform.LhdcProbeReportStore
 import com.myuverr.codecobo.platform.ProfileStore
 import com.myuverr.codecobo.platform.RestoreService
 import com.myuverr.codecobo.platform.ShizukuBridge
@@ -54,6 +58,11 @@ internal class CodecController(
     private var devices = emptyList<BluetoothRepository.DeviceInfo>()
     private var selected = restoredAddress
     private var snapshot: BluetoothRepository.Snapshot? = null
+    private var probeAssociated = false
+    private var reportRead: ReportRead? = null
+    private val probePreferences by lazy { app.getSharedPreferences("lhdc_probe_ui", Context.MODE_PRIVATE) }
+    private var probeReadingBack = false
+    private val probeBusy get() = probeReadingBack || WriteArbiter.SHARED.probing()
     private var accessMode = if (preferences.getBoolean(ShizukuModeKey, false) && shizuku.ready())
         AccessMode.SHIZUKU else AccessMode.SYSTEM
     private var operationFailure = OperationFailure.NONE
@@ -88,9 +97,12 @@ internal class CodecController(
     }
 
     fun state() = ScreenState(
-        devices, selected, snapshot, saving != null || accessMode == AccessMode.AUTHORIZING || profileChanging,
+        devices, selected, snapshot, saving != null || accessMode == AccessMode.AUTHORIZING || profileChanging || probeBusy,
         bluetooth.hasPermission(), accessMode, shizuku.ready(), messageId, operationFailure, detail,
-        editorRevision, saving?.connectionBound == true, submissionFeedback,
+        editorRevision, saving?.let { it.connectionBound && !it.authorizingProbe } == true,
+        submissionFeedback, probeBusy, probeAssociated, reportRead?.takeIf { it.address == selected }?.report,
+        probeIntroDismissed = selected?.let { probePreferences.getBoolean(it, false) } == true,
+        probeAuthorizing = saving?.authorizingProbe == true,
     )
 
     private fun emit() {
@@ -124,17 +136,18 @@ internal class CodecController(
     }
 
     fun select(address: String) {
-        if (selected == address) return
+        if (probeBusy || selected == address) return
         invalidateSave()
         reads.invalidate()
         selected = address
         snapshot = null
+        probeAssociated = false
         retainOutcome = false
         refresh()
     }
 
     fun setShizukuMode(enabled: Boolean) {
-        if (closed || enabled && accessMode.requested &&
+        if (closed || probeBusy || enabled && accessMode.requested &&
             (accessMode == AccessMode.AUTHORIZING || shizuku.ready())) return
         invalidateSave()
         reads.invalidate()
@@ -186,17 +199,50 @@ internal class CodecController(
     }
 
     fun refresh() {
-        if (closed || saving != null || accessMode == AccessMode.AUTHORIZING || profileChanging) return
+        if (closed) return
+        val arbiter = WriteArbiter.SHARED
+        if (arbiter.probing()) {
+            reads.invalidate()
+            if (!probeReadingBack) {
+                probeReadingBack = true
+                emit()
+            }
+            return
+        }
+        if (saving != null || accessMode == AccessMode.AUTHORIZING || profileChanging) return
         bluetooth.bind()
+        val probeVersion = arbiter.probeVersion()
         val token = reads.issue()
         val requested = selected
+        val previousReport = reportRead
         worker.execute {
+            if (!reads.isCurrent(token) || probeVersion != arbiter.probeVersion()) return@execute
             val connection = bluetooth.connectionGeneration
-            val result = readConnection(requested)
+            val result = readConnection(requested) { probeVersion == arbiter.probeVersion() }
+            val report = readProbeReport(result, probeVersion, previousReport)
             main.post {
-                if (closed || !reads.isCurrent(token) || connection != bluetooth.connectionGeneration) return@post
+                if (closed || !reads.isCurrent(token) || connection != bluetooth.connectionGeneration ||
+                    probeVersion != arbiter.probeVersion()) return@post
+                // Unfreeze the editor with the same readback that supplies its new options.
+                reportRead = report
+                probeReadingBack = false
                 showConnection(result)
             }
+        }
+    }
+
+    private data class ReportRead(val address: String, val version: Long, val report: LhdcProbeReport?)
+
+    private fun readProbeReport(result: ConnectionRead, version: Long, previous: ReportRead?): ReportRead? {
+        val address = result.address ?: return null
+        val cached = previous?.takeIf { it.address == address }
+        if (cached?.version == version || result.snapshot?.capabilities.orEmpty().none { it.lhdcBitrateCodec != null }) {
+            return cached
+        }
+        return try {
+            ReportRead(address, version, LhdcProbeReportStore.get(app).find(address))
+        } catch (_: RuntimeException) {
+            cached
         }
     }
 
@@ -206,9 +252,10 @@ internal class CodecController(
         val address: String?,
         val snapshot: BluetoothRepository.Snapshot?,
         val error: String,
+        val probeAssociated: Boolean,
     )
 
-    private fun readConnection(requested: String?): ConnectionRead {
+    private fun readConnection(requested: String?, learnTag: () -> Boolean): ConnectionRead {
         var known = false
         var found = emptyList<BluetoothRepository.DeviceInfo>()
         var address: String? = null
@@ -220,14 +267,24 @@ internal class CodecController(
             known = true
             address = found.firstOrNull { it.address == requested }?.address
                 ?: (found.firstOrNull { it.active } ?: found.singleOrNull())?.address
-            if (address != null) value = bluetooth.readForDisplay(address)
+            if (address != null) value = bluetooth.readForDisplay(address, learnTag)
             ""
         } catch (error: Exception) {
             describe(error)
         } catch (error: LinkageError) {
             describe(error)
         }
-        return ConnectionRead(known, found, address, value, error)
+        val candidates = value?.takeUnless { it.lastKnown }?.capabilities.orEmpty()
+        val associated = if (address != null && candidates.any { it.lhdcBitrateCodec != null }) {
+            try {
+                associations.associated(address)
+            } catch (_: RuntimeException) {
+                false
+            } catch (_: LinkageError) {
+                false
+            }
+        } else false
+        return ConnectionRead(known, found, address, value, error, associated)
     }
 
     private fun showConnection(result: ConnectionRead) {
@@ -246,6 +303,7 @@ internal class CodecController(
         deviceListKnown = result.devicesKnown
         devices = result.devices
         snapshot = result.snapshot
+        probeAssociated = result.probeAssociated
         if (!authorizationFailed) {
             when {
                 result.error.isNotEmpty() -> {
@@ -276,7 +334,7 @@ internal class CodecController(
     }
 
     fun submit(request: CodecRequest, intent: SubmissionIntent, explicitLhdcEdit: Boolean,
-        pending: Consumer<IntentSender>, completed: Consumer<String>) {
+        probeSource: LhdcReportRevision?, pending: Consumer<IntentSender>, completed: Consumer<String>) {
         val current = state()
         if (!current.canEdit || !CodecRules.valid(request, current.snapshot?.capabilities.orEmpty())) {
             messageId = R.string.controller_edit_unavailable
@@ -284,8 +342,46 @@ internal class CodecController(
             completed.accept(app.getString(messageId))
             return
         }
-        beginSave(checkNotNull(current.selectedAddress), SaveAction.Configure(request, intent, explicitLhdcEdit),
-            pending, completed)
+        val address = checkNotNull(current.selectedAddress)
+        val activeRevision = current.probeReport?.takeUnless { it.needsRetest }?.revision
+        val source = probeSource?.takeIf { it == activeRevision }
+        beginSave(address, SaveAction.Configure(request, intent, explicitLhdcEdit, source), pending, completed)
+    }
+
+    fun dismissProbeIntro(address: String) {
+        if (closed || state().let { it.busy || !it.canDiscoverProbe(address) }) return
+        probePreferences.edit { putBoolean(address, true) }
+        emit()
+    }
+
+    fun probeReportCleared(address: String) {
+        if (closed) return
+        reads.invalidate()
+        if (selected == address) {
+            reportRead = ReportRead(address, WriteArbiter.SHARED.probeVersion(), null)
+            emit()
+        } else if (reportRead?.address == address) {
+            reportRead = null
+        }
+        refresh()
+    }
+
+    fun beginProbe(
+        address: String, pending: Consumer<IntentSender>, completed: Consumer<String>,
+        start: () -> Unit,
+    ) {
+        if (closed) return
+        fun unavailable() = completed.accept(app.getString(R.string.probe_start_unavailable))
+        fun startAfterAssociation() {
+            if (state().probeReadiness(address) == ProbeReadiness.READY) start() else unavailable()
+        }
+        when (state().probeReadiness(address)) {
+            ProbeReadiness.READY -> start()
+            ProbeReadiness.ASSOCIATION_REQUIRED -> {
+                if (!beginSave(address, SaveAction.AuthorizeProbe(::startAfterAssociation), pending, completed)) unavailable()
+            }
+            else -> unavailable()
+        }
     }
 
     fun prepareEdit(pending: Consumer<IntentSender>, completed: Consumer<String>) {
@@ -295,18 +391,20 @@ internal class CodecController(
     }
 
     fun setAutoRestore(address: String, enabled: Boolean,
-        pending: Consumer<IntentSender>, completed: Consumer<String>) =
+        pending: Consumer<IntentSender>, completed: Consumer<String>) {
         beginSave(address, SaveAction.RestorePreference(enabled), pending, completed)
+    }
 
     private fun beginSave(address: String, action: SaveAction,
-        pending: Consumer<IntentSender>, completed: Consumer<String>) {
-        if (closed || saving != null || profileChanging || accessMode == AccessMode.AUTHORIZING) return
-        reads.invalidate()
+        pending: Consumer<IntentSender>, completed: Consumer<String>): Boolean {
+        if (closed || saving != null || profileChanging || accessMode == AccessMode.AUTHORIZING || probeBusy) return false
         val connectionBound = action !is SaveAction.RestorePreference
+        val lease = if (connectionBound) WriteArbiter.SHARED.manual() ?: return false else null
+        reads.invalidate()
         val transaction = SaveTransaction(
             operations.issue(), address, action,
             bluetooth.connectionGeneration.takeIf { connectionBound },
-            if (connectionBound) WriteArbiter.SHARED.manual() else null, pending, completed,
+            lease, pending, completed,
         )
         saving = transaction
         operationFailure = OperationFailure.NONE
@@ -317,7 +415,7 @@ internal class CodecController(
         detail = ""
         if (action is SaveAction.RestorePreference && !action.enabled) {
             completeAuthorized(transaction)
-            return
+            return true
         }
         messageId = R.string.controller_checking_association
         emit()
@@ -334,17 +432,23 @@ internal class CodecController(
             override fun authorized() = completeAuthorized(transaction)
             override fun failed() = failSave(transaction, R.string.controller_association_missing, detail)
         }).start()
+        return true
     }
 
     private fun completeAuthorized(transaction: SaveTransaction) {
         when (val action = transaction.action) {
-            SaveAction.Prepare -> {
+            SaveAction.Prepare, is SaveAction.AuthorizeProbe -> {
                 val notice = transaction.takeNotice()
                 operations.invalidate()
                 releaseSave()
+                probeAssociated = true
                 messageId = R.string.controller_edit_prepared
-                emit()
-                notice?.accept(app.getString(R.string.controller_options_ready))
+                if (action is SaveAction.AuthorizeProbe) {
+                    action.onAuthorized()
+                } else {
+                    emit()
+                    notice?.accept(app.getString(R.string.controller_options_ready))
+                }
                 refresh()
             }
             is SaveAction.Configure -> runWrite(transaction, action)
@@ -459,6 +563,8 @@ internal class CodecController(
         val error: String?,
         val profileUpdated: Boolean,
         val profileNote: String,
+        val notAchieved: Boolean,
+        val markedReport: LhdcReportRevision?,
     )
 
     private fun executeSubmission(
@@ -472,7 +578,7 @@ internal class CodecController(
             val saved = if (intent.applies && request.lhdcQuality?.codec?.negotiatesTag == true) {
                 profiles.get(address)?.request
             } else null
-            ManualSubmission { Thread.sleep(500) }.execute(device, request, intent, saved) { current(transaction) }
+            ManualSubmission().execute(device, request, intent, saved) { current(transaction) }
         } catch (failure: Exception) {
             error = describe(failure)
             null
@@ -520,7 +626,22 @@ internal class CodecController(
             }
         }
         val display = fresh ?: if (current(transaction)) bluetooth.lastReported(address) else null
-        return SubmissionResult(outcome, display, confirmed != null, error, profileUpdated, profileNote)
+        val notAchieved = intent.applies && confirmed == null && fresh != null && when (outcome?.status) {
+            ApplyEngine.Status.DIFFERENT -> true
+            ApplyEngine.Status.VERIFIED -> fresh.actual.id != null
+            else -> false
+        }
+        val source = action.probeSource
+        val markedReport = if (notAchieved && source != null && current(transaction) && bluetooth.hasPermission()) {
+            try {
+                source.takeIf { LhdcProbeReportStore.get(app).markNeedsRetest(it) }
+            } catch (failure: RuntimeException) {
+                Log.w("CodecController", "Could not mark LHDC probe report for retesting", failure)
+                null
+            }
+        } else null
+        return SubmissionResult(outcome, display, confirmed != null, error, profileUpdated, profileNote,
+            notAchieved, markedReport)
     }
 
     private fun finishSubmission(transaction: SaveTransaction, action: SaveAction.Configure, result: SubmissionResult) {
@@ -559,8 +680,14 @@ internal class CodecController(
         }
         detail = if (outcome == null) failure.orEmpty()
             else outcome.detail + failure?.let { "\nCurrent state read: $it" }.orEmpty() + profileNote
+        val notAchieved = result.notAchieved
+        val cached = reportRead
+        val report = cached?.report
+        if (report != null && report.revision == result.markedReport) {
+            reportRead = cached.copy(report = report.copy(needsRetest = true))
+        }
         submissionFeedback?.takeIf { it.id == transaction.id }?.let {
-            submissionFeedback = it.completed(verified, profileUpdated)
+            submissionFeedback = it.completed(verified, profileUpdated, notAchieved)
         }
         emit()
         val completed = when {
@@ -573,8 +700,15 @@ internal class CodecController(
             intent.applies -> R.string.controller_applied_and_saved
             else -> R.string.controller_saved
         }
-        notice?.accept(app.getString(completed))
+        if (!notAchieved) notice?.accept(app.getString(completed))
         if (profileUpdated) DevicePresence.sync(app)
+    }
+
+    fun acknowledgeConfigurationFailure(feedback: SubmissionFeedback): Boolean {
+        if (submissionFeedback != feedback || feedback.status != SubmissionFeedback.Status.NOT_ACHIEVED) return false
+        submissionFeedback = feedback.copy(status = SubmissionFeedback.Status.FINISHED)
+        emit()
+        return true
     }
 
     private fun cancelProfileWork() {
@@ -616,7 +750,7 @@ internal class CodecController(
     }
 
     private fun changeProfiles(success: Int, retryPendingRestores: Boolean = false, change: () -> Boolean) {
-        if (closed || saving != null || accessMode == AccessMode.AUTHORIZING || profileChanging) return
+        if (closed || saving != null || accessMode == AccessMode.AUTHORIZING || profileChanging || probeBusy) return
         val token = profileJobs.issue()
         profileChanging = true
         operationFailure = OperationFailure.NONE

@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-License-Identifier: MPL-2.0 -->
+<resources>
+    <string name="probe_intro">Mostrar solo las tasas de bits LHDC disponibles</string>
+    <string name="probe_dismiss_intro">No volver a mostrar esta sugerencia para este dispositivo</string>
+    <string name="probe_filter_lhdc">Filtrar tasas de bits LHDC</string>
+    <string name="probe_explain">La prueba puede ocultar las tasas de bits no disponibles.</string>
+    <string name="probe_start">Iniciar prueba</string>
+    <string name="probe_start_unavailable">No se puede iniciar la prueba con este dispositivo en este momento.</string>
+    <string name="probe_authorizing">Autorizando el dispositivo…</string>
+    <string name="probe_stopping">Deteniendo la prueba…</string>
+    <string name="probe_finishing">Finalizando la prueba…</string>
+    <string name="probe_restoring">Restaurando los ajustes de audio originales…</string>
+    <string name="probe_no_options">No hay tasas de bits disponibles para esta combinación. Prueba a cambiar los parámetros de audio.</string>
+    <string name="probe_reselect_bitrate">Elige una tasa de bits disponible para esta combinación.</string>
+    <string name="configuration_not_achieved">Los ajustes no se aplicaron. Es posible que el dispositivo no admita esta combinación.</string>
+    <string name="probe_updated">Filtro de tasas de bits actualizado.</string>
+    <string name="probe_not_updated">La prueba no actualizó el filtro. Inténtalo de nuevo.</string>
+    <string name="probe_updated_restore_unverified">Se actualizaron las opciones de tasa de bits LHDC, pero no se pudo confirmar la restauración de los ajustes de audio originales.</string>
+    <string name="probe_not_updated_restore_unverified">No se actualizaron las opciones de tasa de bits ni se pudo confirmar la restauración de los ajustes de audio originales.</string>
+    <string name="probe_unfiltered">Sin filtrar</string>
+    <string name="probe_filtered">Filtrado</string>
+    <string name="probe_needs_retest">Repetición necesaria</string>
+    <string name="probe_saved_title">Filtro guardado</string>
+    <string name="probe_saved_body">El resultado guardado no cubre la combinación actual.</string>
+    <string name="probe_filtered_title">Filtrado según la prueba</string>
+    <string name="probe_retest_title">Hay que repetir la prueba</string>
+    <string name="probe_retest_body">Un ajuste no se aplicó. Se sigue usando el filtro anterior.</string>
+    <string name="probe_sound_hint">El sonido puede interrumpirse o cambiar brevemente durante la prueba.</string>
+    <string name="probe_retest">Volver a probar</string>
+    <string name="probe_clear">Borrar filtro</string>
+    <string name="probe_clear_failed">No se pudo borrar el filtro. Inténtalo de nuevo.</string>
+    <string name="probe_preparing">Preparando la prueba…</string>
+    <string name="probe_testing_target">Probando · %1$s</string>
+    <string name="probe_kept_result">La prueba no terminó. Se sigue usando el filtro anterior.</string>
+</resources>
