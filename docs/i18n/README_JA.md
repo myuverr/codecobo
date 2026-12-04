@@ -6,21 +6,21 @@
 
 [![Android CI](https://github.com/myuverr/codecobo/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/myuverr/codecobo/actions/workflows/ci.yml) [![Android 13+](https://img.shields.io/badge/Android-13%2B-3DDC84?logo=android&logoColor=white)](#使い方) [![MPL-2.0](https://img.shields.io/badge/License-MPL--2.0-blue)](../../LICENSE)
 
-Codecobo は、A2DP 対応のヘッドホンやスピーカー向けのオープンソースの Bluetooth コーデック管理アプリです。Android のシステム画面からのデバイス関連付けに加え、Shizuku の特権サービスによるサイレントな関連付けにも対応しています。
+Codecobo は、A2DP 対応のヘッドホンやスピーカーの Bluetooth オーディオ設定を変更できるオープンソースのアプリです。
 
 <p align="center">
-  <img src="../screenshots/home.webp" width="280" alt="Codecobo のホーム">
-  <img src="../screenshots/library.webp" width="280" alt="Codecobo のライブラリ">
+  <img src="../screenshots/home.webp" width="280" alt="ホーム">
+  <img src="../screenshots/lhdc-probe.webp" width="280" alt="LHDC ビットレートのテスト">
+  <img src="../screenshots/library.webp" width="280" alt="ライブラリ">
 </p>
 
 ## 機能
 
-- 現在のコーデック、サンプルレート、ビット深度、チャンネルモードを確認。
-- LDAC の再生品質設定や LHDC V3/V4・V5 のビットレート段階を変更。LHDC のビットレートは公称値で、すべての段階を選べるとは限りません。
-- オーディオ設定を変更し、デバイスに反映された結果を確認。
-- デバイスごとに設定を保存し、再接続時に自動で復元。
-- デバイスごとに自動復元をオン・オフ。すべての復元の一時停止にも対応。
-- 常駐通知で現在のオーディオ状態を確認。
+- Bluetooth オーディオのコーデック、サンプルレート、ビット深度などを確認・変更。
+- LDAC と LHDC（V3/V4、V5）の再生品質を調整。
+- 利用できる LHDC ビットレートを自動で検出して絞り込み、一つずつ手動で試す手間を削減。
+- デバイスごとにオーディオ設定を保存し、再接続時に自動で復元。
+- 常駐通知で現在のオーディオ設定を確認。
 
 ## ダウンロード
 
@@ -28,14 +28,13 @@ Codecobo は、A2DP 対応のヘッドホンやスピーカー向けのオープ
 
 ## 使い方
 
-Android 13 以降に対応。root 権限は不要です。
+Android 13 以降に対応。root 権限は不要です。Shizuku を使うと、システムの確認ダイアログを操作せずにデバイスを関連付けられます。
 
-1. Android の Bluetooth 設定でヘッドホンやスピーカーを接続します。
-2. Codecobo を開き、「付近のデバイス」へのアクセスを許可して、設定するデバイスを選びます。
-3. コーデックとオーディオ設定を選び、**保存**をタップします。初回にデバイスの関連付けを求められた場合は、画面の案内に従います。
-4. 再接続時に設定を復元したい場合は、そのデバイスの自動復元を有効にします。保存した設定は**ライブラリ**で管理できます。
+1. Bluetooth ヘッドホンやスピーカーを接続し、Codecobo を開いて、求められた権限を許可します。
+2. デバイスを選び、オーディオ設定を調整して **変更を送信** をタップします。
+3. 次回の接続時に設定を復元するには、変更を送信する前に **接続時に復元** をオンにします。
 
-常駐の状態通知は、**設定**から個別に有効にできます。
+LHDC の品質を調整できるデバイスでは、目標ビットレートの横にある絞り込みボタンから、利用できる段階をテストできます。テスト中は音が一時的に途切れることがあります。
 
 ## ソースからビルド
 

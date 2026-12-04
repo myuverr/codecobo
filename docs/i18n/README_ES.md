@@ -6,21 +6,21 @@
 
 [![Android CI](https://github.com/myuverr/codecobo/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/myuverr/codecobo/actions/workflows/ci.yml) [![Android 13+](https://img.shields.io/badge/Android-13%2B-3DDC84?logo=android&logoColor=white)](#uso) [![MPL-2.0](https://img.shields.io/badge/License-MPL--2.0-blue)](../../LICENSE)
 
-Codecobo es una herramienta de código abierto para gestionar los códecs Bluetooth de auriculares y altavoces A2DP. Los dispositivos pueden asociarse desde la interfaz del sistema de Android o de forma silenciosa mediante el servicio privilegiado de Shizuku.
+Codecobo es una herramienta de código abierto para configurar el audio Bluetooth de auriculares y altavoces compatibles con A2DP.
 
 <p align="center">
-  <img src="../screenshots/home.webp" width="280" alt="Inicio de Codecobo">
-  <img src="../screenshots/library.webp" width="280" alt="Biblioteca de Codecobo">
+  <img src="../screenshots/home.webp" width="280" alt="Inicio">
+  <img src="../screenshots/lhdc-probe.webp" width="280" alt="Prueba de tasas de bits LHDC">
+  <img src="../screenshots/library.webp" width="280" alt="Biblioteca">
 </p>
 
 ## Funciones
 
-- Consulta el códec, la frecuencia de muestreo, la profundidad de bits y el modo de canal actuales.
-- Ajusta la política de calidad de reproducción de LDAC o el nivel de tasa de bits de LHDC V3/V4 y V5. Las tasas de LHDC son nominales; los dispositivos pueden no aceptar todos los niveles.
-- Ajusta los parámetros de audio y consulta el resultado en el dispositivo.
-- Guarda la configuración de cada dispositivo y restáurala cuando vuelva a conectarse.
-- Activa o desactiva la restauración por dispositivo, o páusala para todos.
-- Consulta el estado del audio mediante una notificación permanente.
+- Consulta y ajusta el códec de audio Bluetooth, la frecuencia de muestreo, la profundidad de bits y otros parámetros.
+- Ajusta la calidad de reproducción de LDAC y LHDC (V3/V4 y V5).
+- Detecta y filtra automáticamente las tasas de bits LHDC disponibles sin tener que probarlas una por una.
+- Guarda los ajustes de audio de cada dispositivo y restáuralos automáticamente al volver a conectarlo.
+- Consulta la configuración de audio actual en una notificación permanente.
 
 ## Descarga
 
@@ -28,14 +28,13 @@ Codecobo es una herramienta de código abierto para gestionar los códecs Blueto
 
 ## Uso
 
-Requiere Android 13 o posterior. No necesita acceso root.
+Requiere Android 13 o posterior. No necesita acceso root. Puedes usar Shizuku para asociar el dispositivo sin confirmar el aviso del sistema.
 
-1. Conecta los auriculares o el altavoz desde los ajustes de Bluetooth de Android.
-2. Abre Codecobo, concede el permiso de "Dispositivos cercanos" y selecciona el dispositivo que quieras ajustar.
-3. Elige el códec y los parámetros de audio y pulsa **Guardar**. La primera vez, completa la asociación del dispositivo si se solicita.
-4. Activa la restauración automática si quieres recuperar la configuración al reconectar el dispositivo. Gestiona las configuraciones guardadas en **Biblioteca**.
+1. Conecta los auriculares o el altavoz Bluetooth, abre Codecobo y concede el permiso cuando se te solicite.
+2. Selecciona el dispositivo, ajusta los parámetros de audio y pulsa **Enviar cambios**.
+3. Para recuperar la configuración la próxima vez que conectes el dispositivo, activa **Restaurar al conectar** antes de enviar los cambios.
 
-La notificación permanente de estado se puede activar por separado en **Ajustes**.
+Si el dispositivo permite ajustar la calidad de LHDC, usa el filtro junto a la tasa de bits objetivo para probar los niveles disponibles. El audio puede interrumpirse brevemente durante la prueba.
 
 ## Compilar desde el código fuente
 

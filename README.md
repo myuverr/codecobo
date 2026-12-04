@@ -6,21 +6,21 @@
 
 [![Android CI](https://github.com/myuverr/codecobo/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/myuverr/codecobo/actions/workflows/ci.yml) [![Android 13+](https://img.shields.io/badge/Android-13%2B-3DDC84?logo=android&logoColor=white)](#usage) [![MPL-2.0](https://img.shields.io/badge/License-MPL--2.0-blue)](LICENSE)
 
-Codecobo is an open-source Bluetooth codec manager for A2DP headphones and speakers. Devices can be associated through Android's system interface or silently through Shizuku's privileged service.
+Codecobo is an open-source Bluetooth audio configuration tool for A2DP headphones and speakers.
 
 <p align="center">
-  <img src="docs/screenshots/home.webp" width="280" alt="Codecobo Home">
-  <img src="docs/screenshots/library.webp" width="280" alt="Codecobo Library">
+  <img src="docs/screenshots/home.webp" width="280" alt="Home">
+  <img src="docs/screenshots/lhdc-probe.webp" width="280" alt="Testing LHDC bitrates">
+  <img src="docs/screenshots/library.webp" width="280" alt="Library">
 </p>
 
 ## Features
 
-- View the current codec, sample rate, bit depth, and channel mode.
-- Adjust the LDAC playback quality policy or the LHDC V3/V4 and V5 bitrate level. LHDC bitrates are nominal; devices may not accept every level.
-- Adjust audio settings and see the resulting device output.
-- Save configurations for different devices and restore them on reconnect.
-- Turn restoration on or off per device, or pause it for all devices.
-- Check the current audio status through a persistent notification.
+- View and adjust the Bluetooth audio codec, sample rate, bit depth, and other settings.
+- Adjust playback quality for LDAC and LHDC (V3/V4 and V5).
+- Test and filter available LHDC bitrates without trying each level by hand.
+- Save audio settings per device and restore them automatically on reconnect.
+- Check the current audio settings through a persistent notification.
 
 ## Download
 
@@ -28,14 +28,13 @@ Codecobo is an open-source Bluetooth codec manager for A2DP headphones and speak
 
 ## Usage
 
-Requires Android 13 or later. No root access needed.
+Requires Android 13 or later. No root needed. Shizuku is optional and can associate devices without the system confirmation prompt.
 
-1. Connect your headphones or speaker in Android's Bluetooth settings.
-2. Open Codecobo, grant the "Nearby devices" permission, and select the device you want to adjust.
-3. Choose a codec and audio settings, then tap **Save**. Complete the device association prompt if it appears on first use.
-4. Enable automatic restoration for the device if wanted. Manage saved configurations in **Library**.
+1. Connect your Bluetooth headphones or speaker, then open Codecobo and grant access when prompted.
+2. Select your device, adjust the audio settings, and submit your changes.
+3. To restore these settings the next time the device connects, turn on **Restore on connection** before submitting.
 
-The persistent status notification can be enabled separately in **Settings**.
+On devices with LHDC quality controls, use the filter next to the target bitrate to test available levels. Audio may briefly cut out during the test.
 
 ## Build from source
 
