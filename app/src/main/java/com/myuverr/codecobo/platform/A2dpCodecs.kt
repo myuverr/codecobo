@@ -60,12 +60,12 @@ internal object A2dpCodecs {
         return rows.filterNot { it.capability.id.key in ambiguous }
     }
 
-    fun preference(request: CodecRequest, actual: CodecState, candidates: List<Candidate>): BluetoothCodecConfig? {
+    fun preference(request: CodecRequest, actual: CodecState?, candidates: List<Candidate>): BluetoothCodecConfig? {
         val matching = candidates.firstOrNull { it.capability.supports(request) }
         require(matching != null && CodecRules.sane(request)) {
             "Device capabilities changed; select again after the state updates"
         }
-        val old = actual.takeIf { it.id?.key == request.id.key }
+        val old = actual?.takeIf { it.id?.key == request.id.key }
         val inherited = request.copy(
             bitsPerSample = if (request.bitsPerSample == 0) old?.bitsPerSample ?: 0 else request.bitsPerSample,
             channelMode = if (request.channelMode == 0) old?.channelMode ?: 0 else request.channelMode,

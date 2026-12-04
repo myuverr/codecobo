@@ -56,3 +56,9 @@ object CodecRules {
         this.id.key == id?.key && sampleRate == rate &&
             (bitsPerSample == 0 || bitsPerSample == bits) && (channelMode == 0 || channelMode == channel)
 }
+
+// Ignore names and opaque private bits; a tag change matters for a staged LHDC write.
+internal fun CodecState.sameOutput(other: CodecState): Boolean =
+    id?.key == other.id?.key && sampleRate == other.sampleRate &&
+        bitsPerSample == other.bitsPerSample && channelMode == other.channelMode &&
+        lhdcTag == other.lhdcTag && lhdcQuality == other.lhdcQuality && ldacPolicy == other.ldacPolicy

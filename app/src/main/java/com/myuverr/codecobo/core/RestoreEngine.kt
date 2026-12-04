@@ -5,7 +5,11 @@ package com.myuverr.codecobo.core
 import java.util.function.BooleanSupplier
 
 /** Waits for readiness, then applies and verifies the saved request. */
-class RestoreEngine(private val pause: ApplyEngine.Pause) {
+class RestoreEngine(private val pause: Pause, private val engine: ApplyEngine) {
+    fun interface Pause {
+        @Throws(InterruptedException::class)
+        fun await()
+    }
     enum class Status { MATCHED, VERIFIED, DIFFERENT, UNVERIFIED, CANCELLED, FAILED }
     data class Ready(val actual: CodecState?, val capabilities: List<CodecCapability>)
     data class Result(val status: Status, val actual: CodecState?, val detail: String)
@@ -63,7 +67,7 @@ class RestoreEngine(private val pause: ApplyEngine.Pause) {
             "Saved combination is unsupported; no automatic submission")
         if (CodecRules.matches(target, ready.actual)) return Result(Status.MATCHED, ready.actual,
             "Actual output already matches; no duplicate submission")
-        val result = ApplyEngine(pause).apply(host, target, ready.actual, current = current)
+        val result = engine.apply(host, target, ready.actual, current = current)
         if (result.status == ApplyEngine.Status.CANCELLED || !current()) return cancelled()
         return Result(Status.valueOf(result.status.name), result.actual ?: ready.actual, result.detail)
     }

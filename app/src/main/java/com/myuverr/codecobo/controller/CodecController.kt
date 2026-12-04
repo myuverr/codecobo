@@ -472,7 +472,7 @@ internal class CodecController(
             val saved = if (intent.applies && request.lhdcQuality?.codec?.negotiatesTag == true) {
                 profiles.get(address)?.request
             } else null
-            ManualSubmission { Thread.sleep(500) }.execute(device, request, intent, saved) { current(transaction) }
+            ManualSubmission().execute(device, request, intent, saved) { current(transaction) }
         } catch (failure: Exception) {
             error = describe(failure)
             null

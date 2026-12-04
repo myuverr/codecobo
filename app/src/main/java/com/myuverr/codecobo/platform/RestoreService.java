@@ -334,7 +334,7 @@ public final class RestoreService extends Service {
                 public Long sessionLhdcTag(com.myuverr.codecobo.core.CodecId id) {
                     return operation.sessionLhdcTag(id);
                 }
-                public CodecRequest write(CodecRequest request) throws Exception {
+                public ApplyEngine.PendingWrite write(CodecRequest request) throws Exception {
                     trace.log(RestoreService.this, "restore.write_started", attempt + " target=" + request);
                     try {
                         var submitted = operation.write(request);
@@ -345,31 +345,8 @@ public final class RestoreService extends Service {
                         throw e;
                     }
                 }
-                public CodecState read() throws Exception {
-                    trace.log(RestoreService.this, "restore.read_started", attempt);
-                    try {
-                        var value = operation.read();
-                        trace.log(RestoreService.this, "restore.read_finished", "actual=" + value);
-                        return value;
-                    } catch (Exception | LinkageError e) {
-                        trace.failure(RestoreService.this, "restore.read_failed", e);
-                        throw e;
-                    }
-                }
-                public CodecState readBack() throws Exception {
-                    trace.log(RestoreService.this, "restore.verification_read_started", attempt);
-                    try {
-                        var value = operation.readBack();
-                        trace.log(
-                            RestoreService.this, "restore.verification_read_finished", "actual=" + value);
-                        return value;
-                    } catch (Exception | LinkageError e) {
-                        trace.failure(RestoreService.this, "restore.verification_read_failed", e);
-                        throw e;
-                    }
-                }
             };
-            var result = new RestoreEngine(() -> Thread.sleep(500)).restore(profile.getRequest(), host, current);
+            var result = new RestoreEngine(() -> Thread.sleep(500), new ApplyEngine()).restore(profile.getRequest(), host, current);
             trace.log(this, "restore.finished",
                 attempt + " status=" + result.getStatus() + " actual=" + result.getActual());
             if (current.getAsBoolean()) {
