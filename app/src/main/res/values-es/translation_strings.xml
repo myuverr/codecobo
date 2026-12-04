@@ -67,7 +67,6 @@
     <string name="controller_restore_resumed">Restauración automática reanudada</string>
     <!-- home_strings.xml -->
     <string name="home_loading_title">Leyendo el estado de Bluetooth</string>
-    <string name="home_loading_hint">Aquí aparecerán el códec y la frecuencia de muestreo Bluetooth que indiquen los auriculares.</string>
     <string name="home_permission_title">Se necesita permiso de dispositivos cercanos</string>
     <string name="home_permission_hint">Permite el acceso a dispositivos cercanos para ver tus auriculares.</string>
     <string name="home_permissions">Permisos y acceso</string>

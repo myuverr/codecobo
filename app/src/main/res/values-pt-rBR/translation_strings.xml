@@ -67,7 +67,6 @@
     <string name="controller_restore_resumed">Restauração automática retomada</string>
     <!-- home_strings.xml -->
     <string name="home_loading_title">Lendo o status do Bluetooth</string>
-    <string name="home_loading_hint">O codec e a taxa de amostragem Bluetooth informados pelos fones aparecerão aqui.</string>
     <string name="home_permission_title">É necessária a permissão de dispositivos por perto</string>
     <string name="home_permission_hint">Permita o acesso a dispositivos por perto para ver seus fones.</string>
     <string name="home_permissions">Permissões e acesso</string>
