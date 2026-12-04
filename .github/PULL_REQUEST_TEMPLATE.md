@@ -1,14 +1,15 @@
 ## Summary
 
-<!-- Describe the change and why it is needed. -->
+<!-- Describe what changed and why. -->
 
-## Verification
+## Testing
 
-<!-- Record commands and results. Mark device checks N/A when not applicable. -->
+<!-- Describe what you checked, the results, and anything you couldn't verify. -->
 
-- Automated checks:
-- Device checks (if applicable):
+## Screenshots
 
-## Notes
+<!-- For UI changes, include before/after screenshots if applicable. -->
 
-<!-- Known limitations or risks, if any. -->
+## Related issues
+
+<!-- Closes #123, if this PR resolves an issue. -->
