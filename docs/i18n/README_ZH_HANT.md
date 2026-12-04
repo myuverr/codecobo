@@ -9,9 +9,9 @@
 Codecobo 是一款開源的藍牙音訊設定工具，適用於 A2DP 耳機和喇叭。
 
 <p align="center">
-  <img src="../screenshots/home.webp" width="280" alt="首頁">
-  <img src="../screenshots/lhdc-probe.webp" width="280" alt="正在探測 LHDC 位元速率">
-  <img src="../screenshots/library.webp" width="280" alt="設定庫">
+  <img src="../screenshots/home.webp" width="270" alt="首頁">
+  <img src="../screenshots/lhdc-probe.webp" width="270" alt="正在探測 LHDC 位元速率">
+  <img src="../screenshots/library.webp" width="270" alt="設定庫">
 </p>
 
 ## 功能

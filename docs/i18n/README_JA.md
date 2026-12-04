@@ -9,9 +9,9 @@
 Codecobo は、A2DP 対応のヘッドホンやスピーカーの Bluetooth オーディオ設定を変更できるオープンソースのアプリです。
 
 <p align="center">
-  <img src="../screenshots/home.webp" width="280" alt="ホーム">
-  <img src="../screenshots/lhdc-probe.webp" width="280" alt="LHDC ビットレートのテスト">
-  <img src="../screenshots/library.webp" width="280" alt="ライブラリ">
+  <img src="../screenshots/home.webp" width="270" alt="ホーム">
+  <img src="../screenshots/lhdc-probe.webp" width="270" alt="LHDC ビットレートのテスト">
+  <img src="../screenshots/library.webp" width="270" alt="ライブラリ">
 </p>
 
 ## 機能

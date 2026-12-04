@@ -9,9 +9,9 @@
 O Codecobo é uma ferramenta de código aberto para configurar o áudio Bluetooth de fones de ouvido e caixas de som com suporte a A2DP.
 
 <p align="center">
-  <img src="../screenshots/home.webp" width="280" alt="Tela inicial">
-  <img src="../screenshots/lhdc-probe.webp" width="280" alt="Teste de taxas de bits LHDC">
-  <img src="../screenshots/library.webp" width="280" alt="Biblioteca">
+  <img src="../screenshots/home.webp" width="270" alt="Tela inicial">
+  <img src="../screenshots/lhdc-probe.webp" width="270" alt="Teste de taxas de bits LHDC">
+  <img src="../screenshots/library.webp" width="270" alt="Biblioteca">
 </p>
 
 ## Recursos

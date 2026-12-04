@@ -9,9 +9,9 @@
 Codecobo 是一款开源的蓝牙音频配置工具，适用于 A2DP 耳机和音箱。
 
 <p align="center">
-  <img src="../screenshots/home.webp" width="280" alt="首页">
-  <img src="../screenshots/lhdc-probe.webp" width="280" alt="正在探测 LHDC 码率">
-  <img src="../screenshots/library.webp" width="280" alt="配置库">
+  <img src="../screenshots/home.webp" width="270" alt="首页">
+  <img src="../screenshots/lhdc-probe.webp" width="270" alt="正在探测 LHDC 码率">
+  <img src="../screenshots/library.webp" width="270" alt="配置库">
 </p>
 
 ## 功能
