@@ -1,7 +1,6 @@
 <!-- SPDX-License-Identifier: MPL-2.0 -->
 <resources>
     <string name="home_loading_title">正在读取蓝牙状态</string>
-    <string name="home_loading_hint">这里会显示耳机实际报告的编解码器和蓝牙音频采样率。</string>
     <string name="home_permission_title">需要附近设备权限</string>
     <string name="home_permission_hint">允许附近设备权限后，即可查看耳机。</string>
     <string name="home_permissions">查看权限与工作模式</string>

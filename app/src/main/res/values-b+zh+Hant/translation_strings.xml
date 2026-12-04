@@ -67,7 +67,6 @@
     <string name="controller_restore_resumed">已繼續自動還原</string>
     <!-- home_strings.xml -->
     <string name="home_loading_title">正在讀取 Bluetooth 狀態</string>
-    <string name="home_loading_hint">耳機回報的轉碼器與藍牙音訊取樣率會顯示在這裡。</string>
     <string name="home_permission_title">需要附近裝置權限</string>
     <string name="home_permission_hint">請允許存取附近裝置，以顯示耳機。</string>
     <string name="home_permissions">權限與存取</string>

@@ -1,7 +1,6 @@
 <!-- SPDX-License-Identifier: MPL-2.0 -->
 <resources xmlns:tools="http://schemas.android.com/tools" tools:locale="en">
     <string name="home_loading_title">Reading Bluetooth status</string>
-    <string name="home_loading_hint">The codec and Bluetooth sample rate reported by your headphones will appear here.</string>
     <string name="home_permission_title">Nearby devices permission needed</string>
     <string name="home_permission_hint">Allow Nearby devices access to see your headphones.</string>
     <string name="home_permissions">Permissions and access</string>

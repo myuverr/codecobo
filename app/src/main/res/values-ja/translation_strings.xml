@@ -67,7 +67,6 @@
     <string name="controller_restore_resumed">自動復元を再開しました</string>
     <!-- home_strings.xml -->
     <string name="home_loading_title">Bluetooth の状態を読み取り中</string>
-    <string name="home_loading_hint">ヘッドホンが報告するコーデックと Bluetooth オーディオ サンプルレートをここに表示します。</string>
     <string name="home_permission_title">付近のデバイスの権限が必要です</string>
     <string name="home_permission_hint">ヘッドホンを表示するには、付近のデバイスへのアクセスを許可してください。</string>
     <string name="home_permissions">権限とアクセス</string>
