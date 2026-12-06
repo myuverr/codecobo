@@ -21,14 +21,13 @@
     <string name="probe_needs_retest">要再テスト</string>
     <string name="probe_saved_title">絞り込み結果を保存済み</string>
     <string name="probe_saved_body">保存した結果は現在の組み合わせに対応していません。</string>
-    <string name="probe_filtered_title">テスト結果で絞り込み済み</string>
     <string name="probe_retest_title">再テストが必要です</string>
-    <string name="probe_retest_body">設定が反映されなかったため、以前の絞り込み結果を引き続き使用しています。</string>
+    <string name="probe_retest_body">設定が反映されませんでした。以前の絞り込み結果は保存されています。</string>
     <string name="probe_sound_hint">テスト中は音が一時的に途切れたり変化したりすることがあります。</string>
     <string name="probe_retest">再テスト</string>
     <string name="probe_clear">絞り込み結果を消去</string>
     <string name="probe_clear_failed">絞り込み結果を消去できませんでした。もう一度お試しください。</string>
     <string name="probe_preparing">テストを準備中…</string>
     <string name="probe_testing_target">テスト中 · %1$s</string>
-    <string name="probe_kept_result">テストが完了しなかったため、以前の絞り込み結果を引き続き使用しています。</string>
+    <string name="probe_kept_result">テストは完了しませんでした。以前の絞り込み結果は保持されました。</string>
 </resources>

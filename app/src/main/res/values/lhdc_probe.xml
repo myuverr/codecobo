@@ -21,14 +21,13 @@
     <string name="probe_needs_retest">Needs retest</string>
     <string name="probe_saved_title">Filter saved</string>
     <string name="probe_saved_body">The saved result doesn’t cover the current target.</string>
-    <string name="probe_filtered_title">Filtered by test results</string>
     <string name="probe_retest_title">Retest needed</string>
-    <string name="probe_retest_body">A setting didn’t take effect. The previous filter is still in use.</string>
+    <string name="probe_retest_body">A setting didn’t take effect. The previous result is still saved.</string>
     <string name="probe_sound_hint">Sound may briefly stop or change during the test.</string>
     <string name="probe_retest">Retest</string>
     <string name="probe_clear">Clear filter</string>
     <string name="probe_clear_failed">Couldn’t clear the filter. Try again.</string>
     <string name="probe_preparing">Preparing test…</string>
     <string name="probe_testing_target">Testing · %1$s</string>
-    <string name="probe_kept_result">Testing didn’t finish. The previous filter is still in use.</string>
+    <string name="probe_kept_result">Testing didn’t finish. The previous result was kept.</string>
 </resources>

@@ -60,7 +60,7 @@ internal class ParameterValues(
     probeReport: LhdcProbeReport?,
 ) {
     val codecId get() = capability?.id
-    val lhdcCodec get() = capability?.lhdcBitrateCodec
+    val lhdcCodec = capability?.lhdcBitrateCodec
     private val sameCodec = codecId?.key?.let { it == actual?.id?.key } == true
 
     private val fields = mutableListOf<ParameterValue<*>>()
@@ -74,26 +74,28 @@ internal class ParameterValues(
     val ldacPolicy = parameter(capability?.ldacPolicies.orEmpty(), editor.ldacPolicy, actual?.ldacPolicy) {
         copy(ldacPolicy = it)
     }
+    private val audioTarget = codecId?.let { id ->
+        sampleRate.target?.let { CodecRequest(id, it, bitsPerSample.target ?: 0, channelMode.target ?: 0) }
+    }
+    // A request may omit bit depth or channel mode, but a probe group must match one complete capability row.
+    private val probeGroup = audioTarget?.takeIf {
+        lhdcCodec != null && it.bitsPerSample != 0 && it.channelMode != 0 && CodecRules.valid(it, capabilities)
+    }?.let { LhdcProbeGroup(it.id.key, it.sampleRate, it.bitsPerSample, it.channelMode) }
+
     private val protocolLevels = capability?.lhdcLevels.orEmpty()
-    private val filteredLevels = probeReport?.let(::deriveFilteredLevels)
-    private val filterSource = probeReport?.takeIf { filteredLevels != null }
+    private val filteredLevels = if (probeGroup != null && lhdcCodec != null)
+        probeReport?.confirmedLevels(probeGroup, lhdcCodec) else null
     val lhdcLevel = parameter(protocolLevels, editor.lhdcLevel, actual?.lhdcQuality?.level,
         available = filteredLevels ?: protocolLevels) { copy(lhdcLevel = it) }
 
     val lhdcFilterStatus = when {
-        filterSource == null -> LhdcFilterStatus.UNFILTERED
-        filterSource.needsRetest -> LhdcFilterStatus.NEEDS_RETEST
+        probeReport == null -> LhdcFilterStatus.UNFILTERED
+        probeReport.needsRetest -> LhdcFilterStatus.NEEDS_RETEST
+        probeGroup != null && lhdcCodec != null && !probeReport.hasGroup(probeGroup, lhdcCodec) ->
+            LhdcFilterStatus.UNFILTERED
         else -> LhdcFilterStatus.FILTERED
     }
-    val submissionProbeSource get() = filterSource?.revision?.takeIf { lhdcLevel.selected != null }
-
-    private fun deriveFilteredLevels(report: LhdcProbeReport): List<Int>? {
-        val row = capability ?: return null
-        val version = row.lhdcBitrateCodec ?: return null
-        val group = LhdcProbeGroup(row.id.key, sampleRate.selected ?: return null,
-            bitsPerSample.selected ?: return null, channelMode.selected ?: return null)
-        return report.confirmedLevels(group, version)
-    }
+    val submissionProbeSource = probeReport?.revision?.takeIf { filteredLevels != null && lhdcLevel.selected != null }
 
     val hasAudioIntent = editor.codecId != null || fields.any { it.hasEdit }
 
@@ -108,11 +110,9 @@ internal class ParameterValues(
         .also(fields::add)
 
     fun request(): CodecRequest? {
-        val id = codecId ?: return null
-        val rate = sampleRate.target ?: return null
+        val target = audioTarget ?: return null
         if (fields.any { it.unavailable }) return null
-        return CodecRequest(
-            id, rate, bitsPerSample.target ?: 0, channelMode.target ?: 0,
+        return target.copy(
             ldacPolicy = ldacPolicy.target,
             lhdcQuality = lhdcCodec?.let { codec -> lhdcLevel.target?.let { LhdcQuality(codec, it) } },
         ).takeIf { CodecRules.valid(it, capabilities) }

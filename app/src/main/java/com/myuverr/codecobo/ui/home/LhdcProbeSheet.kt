@@ -238,7 +238,7 @@ private fun ProbeOptions(
     val notice = error ?: outcome?.let {
         val message = it.probeRestoreWarning() ?: when (it.report) {
             ProbeReportOutcome.PUBLISHED, ProbeReportOutcome.CANCELLED -> null
-            else -> if (status == LhdcFilterStatus.UNFILTERED) R.string.probe_not_updated else R.string.probe_kept_result
+            else -> if (hasReport) R.string.probe_kept_result else R.string.probe_not_updated
         }
         message?.let { id -> stringResource(id) }
     }
@@ -271,7 +271,7 @@ private fun ProbeOptions(
 private fun ProbeSummary(status: LhdcFilterStatus) {
     val (title, body) = when (status) {
         LhdcFilterStatus.UNFILTERED -> R.string.probe_saved_title to R.string.probe_saved_body
-        LhdcFilterStatus.FILTERED -> R.string.probe_filtered_title to null
+        LhdcFilterStatus.FILTERED -> R.string.probe_saved_title to null
         LhdcFilterStatus.NEEDS_RETEST -> R.string.probe_retest_title to R.string.probe_retest_body
     }
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {

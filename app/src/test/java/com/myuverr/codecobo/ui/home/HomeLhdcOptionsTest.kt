@@ -43,8 +43,13 @@ class HomeLhdcOptionsTest {
     @Test fun onlyCompleteAndConclusiveGroupEvidenceCanRemoveAllOptions() {
         val partial = report(covered = { it != 9 }) { if (it == 3) CONFIRMED else UNCONFIRMED }
         val uncertain = report { if (it == 9) UNCONFIRMED else NOT_ACHIEVED }
-        for (fallback in listOf(null, partial, uncertain)) {
-            assertEquals(levels, editor.resolve(actual, rows, probeReport = fallback).lhdcLevel.options)
+        val plannedButUnattempted = report(covered = { false }) { UNCONFIRMED }
+        for (fallback in listOf(null, partial, uncertain, plannedButUnattempted)) {
+            val values = editor.resolve(actual, rows, probeReport = fallback)
+            assertEquals(levels, values.lhdcLevel.options)
+            assertEquals(if (fallback == null) LhdcFilterStatus.UNFILTERED else LhdcFilterStatus.FILTERED,
+                values.lhdcFilterStatus)
+            assertNull(values.submissionProbeSource)
         }
 
         val unavailable = report { NOT_ACHIEVED }
@@ -66,13 +71,53 @@ class HomeLhdcOptionsTest {
         assertEquals(LhdcFilterStatus.NEEDS_RETEST, values.lhdcFilterStatus)
         assertEquals(marked.revision, values.submissionProbeSource)
 
-        val fallback = editor.copy(bitsPerSample = 2).resolve(actual, rows, probeReport = marked)
-        assertEquals(LhdcFilterStatus.UNFILTERED, fallback.lhdcFilterStatus)
-        assertNull(fallback.submissionProbeSource)
+        val missingGroup = editor.copy(bitsPerSample = 2).resolve(actual, rows, probeReport = marked)
+        assertNotNull(missingGroup.request())
+        assertEquals(LhdcFilterStatus.NEEDS_RETEST, missingGroup.lhdcFilterStatus)
+        assertNull(missingGroup.submissionProbeSource)
 
         val excluded = editor.resolve(actual, rows, probeReport = report { NOT_ACHIEVED })
         assertEquals(LhdcFilterStatus.FILTERED, excluded.lhdcFilterStatus)
         assertNull(excluded.submissionProbeSource)
+    }
+
+    @Test fun unavailableBitDepthOrChannelDoesNotHideTheRetestMark() {
+        val marked = report { CONFIRMED }.copy(needsRetest = true)
+        val restricted = rows.map { it.copy(bitsPerSampleMask = 1, channelModeMask = 2) }
+        for (draft in listOf(editor.copy(bitsPerSample = 2), editor.copy(channelMode = 1))) {
+            val values = draft.resolve(actual, restricted, probeReport = marked)
+            assertTrue(values.bitsPerSample.unavailable || values.channelMode.unavailable)
+            assertEquals(LhdcFilterStatus.NEEDS_RETEST, values.lhdcFilterStatus)
+        }
+    }
+
+    @Test fun individualChoicesDoNotMakeACombinationMixingCapabilityRowsValid() {
+        val splitRows = listOf(CodecCapability(id, 1, 1, 2), CodecCapability(id, 2, 2, 2))
+        val currentGroup = group.copy(sampleRate = 1)
+        val outdated = report { if (it == 3) CONFIRMED else NOT_ACHIEVED }
+        val current = outdated.copy(entries = outdated.entries.map {
+            it.copy(target = it.target.copy(group = currentGroup))
+        })
+        for (saved in listOf(current, outdated)) {
+            val values = editor.resolve(actual, splitRows, probeReport = saved)
+            assertEquals(2, values.sampleRate.selected)
+            assertEquals(1, values.bitsPerSample.selected)
+            assertEquals(2, values.channelMode.selected)
+            assertNull(values.request())
+            assertEquals(LhdcFilterStatus.FILTERED, values.lhdcFilterStatus)
+            assertEquals(levels, values.lhdcLevel.options)
+            assertNull(values.submissionProbeSource)
+        }
+    }
+
+    @Test fun anUnavailableQualityDoesNotHideAValidCombinationMissingFromTheReport() {
+        val report = report { if (it == 3) CONFIRMED else NOT_ACHIEVED }
+        val values = editor.copy(sampleRate = actual.sampleRate, lhdcLevel = 8)
+            .resolve(actual, rows, probeReport = report)
+
+        assertTrue(values.lhdcLevel.unavailable)
+        assertNull(values.request())
+        assertEquals(LhdcFilterStatus.UNFILTERED, values.lhdcFilterStatus)
     }
 
     @Test fun aFilteredOutExplicitQualityIsNotReplacedAndRecoversInItsOriginalGroup() {

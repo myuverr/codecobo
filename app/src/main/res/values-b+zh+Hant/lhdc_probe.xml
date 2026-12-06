@@ -21,14 +21,13 @@
     <string name="probe_needs_retest">需重探</string>
     <string name="probe_saved_title">已儲存篩選結果</string>
     <string name="probe_saved_body">現有結果未涵蓋目前的編輯組合。</string>
-    <string name="probe_filtered_title">已依探測結果篩選</string>
     <string name="probe_retest_title">需要重新探測</string>
-    <string name="probe_retest_body">上次設定未生效，仍使用原篩選結果。</string>
+    <string name="probe_retest_body">上次設定未生效，原篩選結果已保留。</string>
     <string name="probe_sound_hint">探測期間聲音可能短暫中斷或改變。</string>
     <string name="probe_retest">重新探測</string>
     <string name="probe_clear">清除篩選結果</string>
     <string name="probe_clear_failed">無法清除篩選結果，請再試一次。</string>
     <string name="probe_preparing">正在準備探測…</string>
     <string name="probe_testing_target">正在探測 · %1$s</string>
-    <string name="probe_kept_result">探測未完成，仍使用原篩選結果。</string>
+    <string name="probe_kept_result">探測未完成，已保留原篩選結果。</string>
 </resources>

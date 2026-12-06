@@ -2,6 +2,8 @@
 
 package com.myuverr.codecobo.ui.home
 
+import android.bluetooth.BluetoothCodecConfig.SAMPLE_RATE_192000
+import android.bluetooth.BluetoothCodecConfig.SAMPLE_RATE_48000
 import androidx.lifecycle.SavedStateHandle
 import com.myuverr.codecobo.controller.ScreenState
 import com.myuverr.codecobo.controller.SubmissionFeedback
@@ -13,7 +15,12 @@ import com.myuverr.codecobo.core.CodecState
 import com.myuverr.codecobo.core.DeviceProfile
 import com.myuverr.codecobo.core.LdacQuality
 import com.myuverr.codecobo.core.LhdcCodec
+import com.myuverr.codecobo.core.LhdcProbe
+import com.myuverr.codecobo.core.LhdcProbeEntry
+import com.myuverr.codecobo.core.LhdcProbeReport
+import com.myuverr.codecobo.core.LhdcProbeStatus
 import com.myuverr.codecobo.core.LhdcQuality
+import com.myuverr.codecobo.core.LhdcReportRevision
 import com.myuverr.codecobo.core.SubmissionIntent
 import com.myuverr.codecobo.core.SubmissionIntent.ProfileUpdate.DISABLE_RESTORE
 import com.myuverr.codecobo.core.SubmissionIntent.ProfileUpdate.SAVE_TARGET
@@ -485,6 +492,53 @@ class HomeViewModelTest {
         viewModel.select(ParameterValues::lhdcLevel, 7)
         assertEquals(LhdcQuality(LhdcCodec.V34, 7), viewModel.state.request?.lhdcQuality)
         assertTrue(viewModel.state.canSubmit)
+    }
+
+    @Test
+    fun retained192KhzDraftIsNotAnUnprobedV34CandidateUntilTheDeviceSupportsIt() {
+        val v34 = CodecId.Extended(0x4C33053AFF)
+        val v5 = CodecId.Extended(0x4C35053AFF)
+        val live = CodecState(v5, SAMPLE_RATE_48000, 1, 2, CodecSpecific(one = 0x4006))
+        val oldV34 = CodecCapability(v34, SAMPLE_RATE_48000, 1, 2)
+        val v5Capability = oldV34.copy(id = v5, sampleRateMask = SAMPLE_RATE_48000 or SAMPLE_RATE_192000)
+        val rows = listOf(oldV34, v5Capability)
+        val report = LhdcProbeReport(LhdcReportRevision(first, 1), needsRetest = false,
+            entries = LhdcProbe.plan(rows).map {
+                val status = if (it.level == 6) LhdcProbeStatus.CONFIRMED else LhdcProbeStatus.NOT_ACHIEVED
+                LhdcProbeEntry(it, status, covered = true)
+            })
+        val screen = screen(snapshot = Snapshot(live, rows)).copy(probeReport = report)
+        val viewModel = HomeViewModel(SavedStateHandle())
+        viewModel.updateSources(screen, true, noProfiles)
+
+        viewModel.select(ParameterValues::sampleRate, SAMPLE_RATE_192000)
+        assertEquals(LhdcFilterStatus.FILTERED, viewModel.state.parameters.lhdcFilterStatus)
+        viewModel.selectCodec(v34)
+
+        val unavailable = viewModel.state.parameters
+        assertEquals(SAMPLE_RATE_192000, unavailable.sampleRate.target)
+        assertNull(unavailable.sampleRate.selected)
+        assertTrue(unavailable.sampleRate.unavailable)
+        assertEquals(LhdcFilterStatus.FILTERED, unavailable.lhdcFilterStatus)
+        assertEquals(LhdcCodec.V34.levels, unavailable.lhdcLevel.options)
+        assertNull(viewModel.submission())
+
+        viewModel.select(ParameterValues::sampleRate, SAMPLE_RATE_48000)
+        val corrected = viewModel.state.parameters
+        assertEquals(LhdcFilterStatus.FILTERED, corrected.lhdcFilterStatus)
+        assertEquals(listOf(6), corrected.lhdcLevel.options)
+        assertEquals(report.revision, (viewModel.submission() as HomeSubmission.Submit).probeSource)
+
+        val newV34 = oldV34.copy(sampleRateMask = SAMPLE_RATE_48000 or SAMPLE_RATE_192000)
+        viewModel.updateSources(screen.copy(snapshot = Snapshot(live, listOf(newV34, v5Capability))), true, noProfiles)
+        viewModel.select(ParameterValues::sampleRate, SAMPLE_RATE_192000)
+
+        assertEquals(report, viewModel.state.probeReport)
+        assertEquals(LhdcFilterStatus.UNFILTERED, viewModel.state.parameters.lhdcFilterStatus)
+        assertEquals(LhdcCodec.V34.levels, viewModel.state.parameters.lhdcLevel.options)
+        val submission = viewModel.submission() as HomeSubmission.Submit
+        assertEquals(SAMPLE_RATE_192000, submission.request.sampleRate)
+        assertNull(submission.probeSource)
     }
 
     @Test

@@ -14,6 +14,9 @@ internal data class LhdcProbeReport(
     private val groups = entries.groupBy { it.target.group to it.target.version }
         .mapValues { (_, groupEntries) -> groupEntries.associateBy { it.target.level } }
 
+    /** The group was in the probe plan, even if none of its levels could be covered. */
+    fun hasGroup(group: LhdcProbeGroup, version: LhdcCodec): Boolean = (group to version) in groups
+
     /** Null falls back to protocol options; an empty list means every level was conclusively rejected. */
     fun confirmedLevels(group: LhdcProbeGroup, version: LhdcCodec): List<Int>? {
         val byLevel = groups[group to version] ?: return null
