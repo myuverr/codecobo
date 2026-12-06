@@ -45,7 +45,7 @@ internal fun PendingTarget(state: HomeState, names: Map<CodecId, String>) {
             Text(stringResource(when {
                 state.changingDevice -> R.string.home_switching_device
                 state.savedDraftUnavailable -> R.string.home_saved_unavailable
-                else -> R.string.controller_edit_unavailable
+                else -> R.string.home_target_unavailable
             }),
                 fontSize = 11.adaptiveSp, lineHeight = 17.adaptiveSp, color = MaterialTheme.colorScheme.onSurfaceVariant)
         } else if (summary != null) {

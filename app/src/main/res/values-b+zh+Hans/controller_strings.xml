@@ -10,7 +10,7 @@
     <string name="controller_disconnected">没有已连接的 A2DP 音频设备</string>
     <string name="controller_select_device">请选择要修改的音频设备</string>
     <string name="controller_read_complete">已读取当前状态</string>
-    <string name="controller_edit_unavailable">当前无法应用：请检查设备、权限、模式及能力列表</string>
+    <string name="controller_submit_unavailable">当前无法应用配置。</string>
     <string name="controller_checking_association">正在检查保存所需的设备关联…</string>
     <string name="controller_save_timeout">等待关联或保存超时；已停止本次修改</string>
     <string name="controller_preflight_failed">保存前检查失败；未修改音频配置</string>

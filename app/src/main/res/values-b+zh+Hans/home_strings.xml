@@ -43,6 +43,7 @@
     <string name="home_nav_settings">设置</string>
     <string name="home_switching_device">正在读取所选耳机</string>
     <string name="home_saved_unavailable">保存的目标当前不可用，请重新选择。</string>
+    <string name="home_target_unavailable">当前参数组合不可用。</string>
     <string name="home_submitting">正在提交配置</string>
     <string name="home_completed_saved">已保存并核验配置</string>
     <string name="home_completed_applied">已应用并核验配置</string>

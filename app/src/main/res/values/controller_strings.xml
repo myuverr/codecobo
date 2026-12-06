@@ -10,7 +10,7 @@
     <string name="controller_disconnected">No Bluetooth audio device connected</string>
     <string name="controller_select_device">Select an audio device</string>
     <string name="controller_read_complete">Status updated</string>
-    <string name="controller_edit_unavailable">Cannot apply changes. Check the connection, permissions, access method and available options.</string>
+    <string name="controller_submit_unavailable">Cannot apply settings right now.</string>
     <string name="controller_checking_association">Checking device access…</string>
     <string name="controller_save_timeout">Device access or save timed out. This operation was stopped.</string>
     <string name="controller_preflight_failed">Device access check failed. Audio settings were not changed.</string>

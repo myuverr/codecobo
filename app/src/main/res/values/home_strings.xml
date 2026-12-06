@@ -43,6 +43,7 @@
     <string name="home_nav_settings">Settings</string>
     <string name="home_switching_device">Reading the selected device</string>
     <string name="home_saved_unavailable">The saved target is unavailable. Choose supported settings again.</string>
+    <string name="home_target_unavailable">This combination of settings is unavailable.</string>
     <string name="home_submitting">Submitting changes</string>
     <string name="home_completed_saved">Configuration saved and verified</string>
     <string name="home_completed_applied">Configuration applied and verified</string>
