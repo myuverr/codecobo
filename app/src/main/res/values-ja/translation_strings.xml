@@ -28,7 +28,7 @@
     <string name="controller_disconnected">Bluetooth オーディオデバイスが接続されていません</string>
     <string name="controller_select_device">オーディオデバイスを選択</string>
     <string name="controller_read_complete">状態を更新しました</string>
-    <string name="controller_edit_unavailable">変更を適用できません。接続、権限、アクセス方法、利用可能な項目を確認してください。</string>
+    <string name="controller_submit_unavailable">現在、設定を適用できません。</string>
     <string name="controller_checking_association">デバイスへのアクセスを確認中…</string>
     <string name="controller_save_timeout">デバイスへのアクセスまたは保存がタイムアウトしたため、操作を中止しました。</string>
     <string name="controller_preflight_failed">デバイスへのアクセスを確認できませんでした。オーディオ設定は変更していません。</string>
@@ -109,6 +109,7 @@
     <string name="home_nav_settings">設定</string>
     <string name="home_switching_device">選択したデバイスを読み取り中</string>
     <string name="home_saved_unavailable">保存済みの目標設定を利用できません。対応する設定を選び直してください。</string>
+    <string name="home_target_unavailable">現在の設定の組み合わせは利用できません。</string>
     <string name="home_submitting">変更を送信中</string>
     <string name="home_completed_saved">設定を保存し、確認しました</string>
     <string name="home_completed_applied">設定を適用し、確認しました</string>

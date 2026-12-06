@@ -28,7 +28,7 @@
     <string name="controller_disconnected">沒有已連線的 Bluetooth 音訊裝置</string>
     <string name="controller_select_device">選擇音訊裝置</string>
     <string name="controller_read_complete">狀態已更新</string>
-    <string name="controller_edit_unavailable">無法套用變更。請檢查連線、權限、存取方式及可用選項。</string>
+    <string name="controller_submit_unavailable">目前無法套用設定。</string>
     <string name="controller_checking_association">正在檢查裝置存取權…</string>
     <string name="controller_save_timeout">裝置存取或儲存逾時，已停止本次操作。</string>
     <string name="controller_preflight_failed">裝置存取檢查失敗，未變更音訊設定。</string>
@@ -109,6 +109,7 @@
     <string name="home_nav_settings">設定</string>
     <string name="home_switching_device">正在讀取所選裝置</string>
     <string name="home_saved_unavailable">已儲存的目標設定無法使用，請重新選擇支援的設定。</string>
+    <string name="home_target_unavailable">目前的參數組合無法使用。</string>
     <string name="home_submitting">正在送出變更</string>
     <string name="home_completed_saved">已儲存並驗證設定</string>
     <string name="home_completed_applied">已套用並驗證設定</string>

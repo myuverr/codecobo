@@ -337,7 +337,7 @@ internal class CodecController(
         probeSource: LhdcReportRevision?, pending: Consumer<IntentSender>, completed: Consumer<String>) {
         val current = state()
         if (!current.canEdit || !CodecRules.valid(request, current.snapshot?.capabilities.orEmpty())) {
-            messageId = R.string.controller_edit_unavailable
+            messageId = R.string.controller_submit_unavailable
             emit()
             completed.accept(app.getString(messageId))
             return

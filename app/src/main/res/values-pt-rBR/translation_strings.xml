@@ -28,7 +28,7 @@
     <string name="controller_disconnected">Nenhum dispositivo de áudio Bluetooth conectado</string>
     <string name="controller_select_device">Selecione um dispositivo de áudio</string>
     <string name="controller_read_complete">Status atualizado</string>
-    <string name="controller_edit_unavailable">Não foi possível aplicar as alterações. Verifique a conexão, as permissões, o método de acesso e as opções disponíveis.</string>
+    <string name="controller_submit_unavailable">Não é possível aplicar as configurações no momento.</string>
     <string name="controller_checking_association">Verificando o acesso ao dispositivo…</string>
     <string name="controller_save_timeout">O acesso ao dispositivo ou o salvamento excedeu o tempo limite. A operação foi interrompida.</string>
     <string name="controller_preflight_failed">Não foi possível verificar o acesso ao dispositivo. As configurações de áudio não foram alteradas.</string>
@@ -109,6 +109,7 @@
     <string name="home_nav_settings">Configurações</string>
     <string name="home_switching_device">Lendo o dispositivo selecionado</string>
     <string name="home_saved_unavailable">As configurações salvas não estão disponíveis. Escolha novamente opções compatíveis.</string>
+    <string name="home_target_unavailable">Essa combinação de configurações não está disponível.</string>
     <string name="home_submitting">Enviando alterações</string>
     <string name="home_completed_saved">Configuração salva e verificada</string>
     <string name="home_completed_applied">Configuração aplicada e verificada</string>
