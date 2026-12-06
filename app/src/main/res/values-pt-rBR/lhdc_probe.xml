@@ -21,14 +21,13 @@
     <string name="probe_needs_retest">Teste necessário</string>
     <string name="probe_saved_title">Filtro salvo</string>
     <string name="probe_saved_body">O resultado salvo não cobre a combinação atual.</string>
-    <string name="probe_filtered_title">Filtrado pelo resultado do teste</string>
     <string name="probe_retest_title">É preciso testar novamente</string>
-    <string name="probe_retest_body">Uma configuração não foi aplicada. O filtro anterior continua em uso.</string>
+    <string name="probe_retest_body">Uma configuração não foi aplicada. O resultado anterior foi mantido.</string>
     <string name="probe_sound_hint">O som pode parar ou mudar brevemente durante o teste.</string>
     <string name="probe_retest">Testar novamente</string>
     <string name="probe_clear">Limpar filtro</string>
     <string name="probe_clear_failed">Não foi possível limpar o filtro. Tente novamente.</string>
     <string name="probe_preparing">Preparando o teste…</string>
     <string name="probe_testing_target">Testando · %1$s</string>
-    <string name="probe_kept_result">O teste não terminou. O filtro anterior continua em uso.</string>
+    <string name="probe_kept_result">O teste não terminou. O resultado anterior foi mantido.</string>
 </resources>
