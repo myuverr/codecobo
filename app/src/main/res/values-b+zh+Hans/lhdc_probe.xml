@@ -11,8 +11,6 @@
     <string name="probe_stopping">正在停止探测…</string>
     <string name="probe_finishing">正在结束探测…</string>
     <string name="probe_restoring">正在恢复原音频配置…</string>
-    <string name="probe_no_options">当前组合没有可用码率，请调整音频参数。</string>
-    <string name="probe_reselect_bitrate">请选择当前组合可用的码率。</string>
     <string name="configuration_not_achieved">配置未生效，设备可能不支持当前参数组合。</string>
     <string name="probe_updated">码率筛选已更新。</string>
     <string name="probe_not_updated">未能更新筛选结果，可以重试。</string>
