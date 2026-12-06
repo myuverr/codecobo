@@ -11,8 +11,6 @@
     <string name="probe_stopping">Deteniendo la prueba…</string>
     <string name="probe_finishing">Finalizando la prueba…</string>
     <string name="probe_restoring">Restaurando los ajustes de audio originales…</string>
-    <string name="probe_no_options">No hay tasas de bits disponibles para esta combinación. Prueba a cambiar los parámetros de audio.</string>
-    <string name="probe_reselect_bitrate">Elige una tasa de bits disponible para esta combinación.</string>
     <string name="configuration_not_achieved">Los ajustes no se aplicaron. Es posible que el dispositivo no admita esta combinación.</string>
     <string name="probe_updated">Filtro de tasas de bits actualizado.</string>
     <string name="probe_not_updated">La prueba no actualizó el filtro. Inténtalo de nuevo.</string>

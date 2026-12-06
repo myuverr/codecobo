@@ -11,8 +11,6 @@
     <string name="probe_stopping">テストを停止中…</string>
     <string name="probe_finishing">テストを終了中…</string>
     <string name="probe_restoring">元のオーディオ設定に戻しています…</string>
-    <string name="probe_no_options">この組み合わせで利用できるビットレートはありません。オーディオ設定を変更してください。</string>
-    <string name="probe_reselect_bitrate">この組み合わせで利用できるビットレートを選んでください。</string>
     <string name="configuration_not_achieved">設定が反映されませんでした。この組み合わせはデバイスでサポートされていない可能性があります。</string>
     <string name="probe_updated">ビットレートの絞り込みを更新しました。</string>
     <string name="probe_not_updated">絞り込み結果を更新できませんでした。もう一度お試しください。</string>

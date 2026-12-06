@@ -30,14 +30,12 @@ import com.myuverr.codecobo.platform.CodecNames
 import com.myuverr.codecobo.presentation.AudioText
 import com.myuverr.codecobo.presentation.lhdcBitrateKbps
 import com.myuverr.codecobo.ui.LocalNavigationActionSize
-import com.myuverr.codecobo.ui.components.PageNote
 import com.myuverr.codecobo.ui.theme.adaptiveSp
 
 @Composable
 internal fun PendingTarget(state: HomeState, names: Map<CodecId, String>) {
     val summary = homePendingSummary(state, LocalResources.current, names)
-    val unavailable = state.submission == null && (state.savedDraftUnavailable ||
-        (state.targetUnavailable && !state.parameters.lhdcLevel.unavailable))
+    val unavailable = state.submission == null && (state.savedDraftUnavailable || state.targetUnavailable)
     Row(
         Modifier.fillMaxWidth().heightIn(min = 27.dp)
             .semantics { liveRegion = LiveRegionMode.Polite }.padding(horizontal = 2.dp, vertical = 2.dp),
@@ -74,14 +72,15 @@ internal fun TargetConfiguration(state: HomeState, actions: HomeActions, names: 
     val rateUnit = stringResource(R.string.audio_rate_unit)
     val bitsUnit = stringResource(R.string.audio_bits_unit)
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(17.dp)) {
-        if (codecs.isNotEmpty()) {
-            ParameterGroup(ParameterKind.CODEC, stringResource(R.string.home_codec), trailing = { ChoiceLegend() }) {
-                ParameterChoices(ParameterKind.CODEC, codecs, state.selectedCodecId?.key, state.observedCodecId,
-                    state.canEditDraft, actions.onCodecSelected)
-                state.selectedAddress?.takeIf { state.showProbeIntro && state.parameters.lhdcCodec == null }?.let { address ->
-                    LhdcProbeIntro(state.canOpenProbe, { actions.onOpenProbe(address) }) {
-                        actions.onDismissProbeIntro(address)
-                    }
+        ParameterGroup(
+            ParameterKind.CODEC, stringResource(R.string.home_codec), codecs.size,
+            trailing = if (codecs.isEmpty()) null else { { ChoiceLegend() } },
+        ) {
+            ParameterChoices(ParameterKind.CODEC, codecs, state.selectedCodecId?.key, state.observedCodecId,
+                state.canEditDraft, actions.onCodecSelected)
+            state.selectedAddress?.takeIf { state.showProbeIntro && state.parameters.lhdcCodec == null }?.let { address ->
+                LhdcProbeIntro(state.canOpenProbe, { actions.onOpenProbe(address) }) {
+                    actions.onDismissProbeIntro(address)
                 }
             }
         }
@@ -90,7 +89,6 @@ internal fun TargetConfiguration(state: HomeState, actions: HomeActions, names: 
         ) { ParameterOption(it, audio.rate(it), audio.rateValue(it), unit = rateUnit) }
         AudioParameterGroup(
             state, actions, ParameterKind.BITS, stringResource(R.string.home_bits), ParameterValues::bitsPerSample,
-            hideSingle = true,
         ) { ParameterOption(it, audio.bitsLabel(it), audio.bitsValue(it), unit = bitsUnit) }
         AudioParameterGroup(
             state, actions, ParameterKind.QUALITY, stringResource(R.string.home_quality), ParameterValues::ldacPolicy,
@@ -98,7 +96,6 @@ internal fun TargetConfiguration(state: HomeState, actions: HomeActions, names: 
         LhdcParameterGroup(state, actions, audio)
         AudioParameterGroup(
             state, actions, ParameterKind.CHANNEL, stringResource(R.string.home_channel), ParameterValues::channelMode,
-            hideSingle = true,
         ) { ParameterOption(it, audio.channelLabel(it)) }
     }
 }
@@ -110,14 +107,10 @@ private fun <T : Any> AudioParameterGroup(
     kind: ParameterKind,
     title: String,
     field: (ParameterValues) -> ParameterValue<T>,
-    hideSingle: Boolean = false,
     format: (T) -> ParameterOption<T>,
 ) {
     val parameter = field(state.parameters)
-    if (parameter.options.isEmpty()) return
-    // Keep a single available choice visible if it can correct an unavailable target.
-    if (hideSingle && parameter.options.size == 1 && !parameter.unavailable) return
-    ParameterGroup(kind, title) {
+    ParameterGroup(kind, title, parameter.options.size, targetUnavailable = parameter.unavailable) {
         ParameterChoices(kind, parameter.options.map(format), parameter.selected, parameter.observed, state.canEditDraft,
             { actions.onParameterSelected(parameterEdit(field, it)) })
     }
@@ -127,26 +120,27 @@ private fun <T : Any> AudioParameterGroup(
 private fun LhdcParameterGroup(state: HomeState, actions: HomeActions, audio: AudioText) {
     val codec = state.parameters.lhdcCodec ?: return
     val parameter = state.parameters.lhdcLevel
-    val (fixedLevels, adaptiveLevels) = parameter.options.partition { it != LHDC_ADAPTIVE_LEVEL }
-    val unit = stringResource(R.string.audio_bitrate_unit)
-    val fixedOptions = fixedLevels.sorted().map { level ->
-        val bitrate = checkNotNull(lhdcBitrateKbps(codec, level))
-        ParameterOption(level, audio.bitrateLabel(bitrate), primary = bitrate.toString(), unit = unit)
-    }
-    val adaptiveOption = adaptiveLevels.firstOrNull()?.let { ParameterOption(it, audio.adaptiveLabel()) }
     val title = stringResource(R.string.home_target_bitrate)
+    val filterAddress = state.selectedAddress?.takeIf { state.canDiscoverProbe }
     key(codec) {
-        ParameterGroup(ParameterKind.QUALITY, title, trailing = {
-            state.selectedAddress?.takeIf { state.canDiscoverProbe }?.let { address ->
-                LhdcFilterButton(state.parameters.lhdcFilterStatus, state.canOpenProbe) {
-                    actions.onOpenProbe(address)
+        ParameterGroup(
+            ParameterKind.QUALITY, title, parameter.options.size,
+            targetUnavailable = parameter.unavailable,
+            trailing = if (filterAddress != null) {
+                {
+                    LhdcFilterButton(state.parameters.lhdcFilterStatus, state.canOpenProbe) {
+                        actions.onOpenProbe(filterAddress)
+                    }
                 }
+            } else null,
+        ) {
+            val (fixedLevels, adaptiveLevels) = parameter.options.partition { it != LHDC_ADAPTIVE_LEVEL }
+            val unit = stringResource(R.string.audio_bitrate_unit)
+            val fixedOptions = fixedLevels.sorted().map { level ->
+                val bitrate = checkNotNull(lhdcBitrateKbps(codec, level))
+                ParameterOption(level, audio.bitrateLabel(bitrate), primary = bitrate.toString(), unit = unit)
             }
-        }) {
-            if (parameter.options.isEmpty()) {
-                PageNote(stringResource(R.string.probe_no_options))
-                return@ParameterGroup
-            }
+            val adaptiveOption = adaptiveLevels.firstOrNull()?.let { ParameterOption(it, audio.adaptiveLabel()) }
             ExpandableParameterChoices(
                 kind = ParameterKind.QUALITY,
                 label = title,
@@ -158,7 +152,6 @@ private fun LhdcParameterGroup(state: HomeState, actions: HomeActions, audio: Au
                 enabled = state.canEditDraft,
                 onSelected = { actions.onParameterSelected(parameterEdit(ParameterValues::lhdcLevel, it)) },
             )
-            if (parameter.unavailable) PageNote(stringResource(R.string.probe_reselect_bitrate))
         }
     }
 }
@@ -167,17 +160,21 @@ private fun LhdcParameterGroup(state: HomeState, actions: HomeActions, audio: Au
 private fun ParameterGroup(
     kind: ParameterKind,
     title: String,
-    trailing: @Composable () -> Unit = {},
+    optionCount: Int,
+    targetUnavailable: Boolean = false,
+    trailing: (@Composable () -> Unit)? = null,
     content: @Composable () -> Unit,
 ) {
+    val showOptions = kind.showsOptions(optionCount, targetUnavailable)
+    if (!showOptions && trailing == null) return
     Column(Modifier.testTag("${kind.tag}-group"), verticalArrangement = Arrangement.spacedBy(7.dp)) {
         ParameterHeading(title, trailing)
-        content()
+        if (showOptions) content()
     }
 }
 
 @Composable
-private fun ParameterHeading(title: String, trailing: @Composable () -> Unit = {}) {
+private fun ParameterHeading(title: String, trailing: (@Composable () -> Unit)?) {
     FlowRow(
         Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.SpaceBetween,
@@ -185,7 +182,7 @@ private fun ParameterHeading(title: String, trailing: @Composable () -> Unit = {
         itemVerticalAlignment = Alignment.CenterVertically,
     ) {
         Text(title, fontSize = 12.adaptiveSp, lineHeight = 17.adaptiveSp, fontWeight = FontWeight.SemiBold)
-        trailing()
+        trailing?.invoke()
     }
 }
 

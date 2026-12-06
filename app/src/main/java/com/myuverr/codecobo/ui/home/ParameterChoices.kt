@@ -45,8 +45,15 @@ import com.myuverr.codecobo.ui.components.ValueWithUnit
 import com.myuverr.codecobo.ui.components.measureValueWithUnit
 import com.myuverr.codecobo.ui.theme.LocalAppTypeScale
 
-internal enum class ParameterKind(val tag: String) {
-    CODEC("codec"), RATE("rate"), BITS("bits"), CHANNEL("channel"), QUALITY("quality")
+internal enum class ParameterKind(val tag: String, private val hideSingle: Boolean = true) {
+    CODEC("codec", hideSingle = false),
+    RATE("rate", hideSingle = false),
+    BITS("bits"),
+    CHANNEL("channel"),
+    QUALITY("quality");
+
+    fun showsOptions(optionCount: Int, targetUnavailable: Boolean = false): Boolean =
+        optionCount > 0 && (!hideSingle || optionCount > 1 || targetUnavailable)
 }
 
 /**

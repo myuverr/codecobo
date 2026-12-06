@@ -11,8 +11,6 @@
     <string name="probe_stopping">Interrompendo o teste…</string>
     <string name="probe_finishing">Finalizando o teste…</string>
     <string name="probe_restoring">Restaurando as configurações de áudio originais…</string>
-    <string name="probe_no_options">Não há taxas de bits disponíveis para esta combinação. Tente alterar os parâmetros de áudio.</string>
-    <string name="probe_reselect_bitrate">Escolha uma taxa de bits disponível para esta combinação.</string>
     <string name="configuration_not_achieved">As configurações não foram aplicadas. O dispositivo pode não aceitar esta combinação.</string>
     <string name="probe_updated">Filtro de taxas de bits atualizado.</string>
     <string name="probe_not_updated">O teste não atualizou o filtro. Tente novamente.</string>

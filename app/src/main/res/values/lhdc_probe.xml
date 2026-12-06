@@ -11,8 +11,6 @@
     <string name="probe_stopping">Stopping the test…</string>
     <string name="probe_finishing">Finishing the test…</string>
     <string name="probe_restoring">Restoring original audio settings…</string>
-    <string name="probe_no_options">No bitrate options for this combination. Try changing the audio parameters.</string>
-    <string name="probe_reselect_bitrate">Choose a bitrate available for this combination.</string>
     <string name="configuration_not_achieved">Settings didn’t take effect. The device may not support this combination.</string>
     <string name="probe_updated">Bitrate filter updated.</string>
     <string name="probe_not_updated">Testing didn’t update the filter. Try again.</string>
