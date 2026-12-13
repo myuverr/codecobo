@@ -269,4 +269,5 @@
     <string name="library_switch_off">オフ</string>
     <string name="library_vendor_modes">Hi-Res: %1$s · 低遅延: %2$s</string>
     <string name="library_vendor_coverage">測定済みレベル: 4通り中 %1$d</string>
+    <string name="library_boot_auto">起動時に自動開始</string>
 </resources>

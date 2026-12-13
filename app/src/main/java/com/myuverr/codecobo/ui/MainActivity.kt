@@ -203,6 +203,11 @@ internal class MainActivity : ComponentActivity(), LibraryPanel.Actions, Setting
 
     override fun paused(paused: Boolean) = controller.pauseRestore(paused)
 
+    override fun bootAutoStart(enabled: Boolean) {
+        VendorModeStore(this).setBootAutoStart(enabled)
+        management.refresh()
+    }
+
     override fun remove(address: String, revision: Long) = controller.removeProfile(address, revision)
 
     override fun batterySettings() {

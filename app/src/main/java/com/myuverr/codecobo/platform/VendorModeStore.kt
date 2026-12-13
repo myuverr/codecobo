@@ -45,6 +45,16 @@ class VendorModeStore(context: Context) {
     /** A synchronous read for background callers such as the metadata reader. */
     fun snapshot(): Facts = read()
 
+    /**
+     * Whether the app does its own work after a boot: listening for the Bluetooth connection and
+     * applying the saved preset the moment a known earbud connects. One switch for the whole app.
+     */
+    fun bootAutoStart(): Boolean = preferences().getBoolean(BOOT_KEY, true)
+
+    fun setBootAutoStart(enabled: Boolean) {
+        execute { preferences().edit { putBoolean(BOOT_KEY, enabled) } }
+    }
+
     fun hasModes(address: String?): Boolean = modes(address).isNotEmpty()
 
     /** A synchronous read for background callers; the UI consumes facts() instead. */
@@ -170,6 +180,7 @@ class VendorModeStore(context: Context) {
 
     private companion object {
         const val NAME = "vendor_modes"
+        const val BOOT_KEY = "boot.autostart"
         const val MAX_SNAPSHOT = 32_768
         val io = ThreadPoolExecutor(
             1, 1, 0, TimeUnit.MILLISECONDS, ArrayBlockingQueue(64),

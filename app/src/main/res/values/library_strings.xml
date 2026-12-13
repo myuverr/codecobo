@@ -34,4 +34,5 @@
     <string name="library_switch_off">Off</string>
     <string name="library_vendor_modes">Hi-Res: %1$s · Low latency: %2$s</string>
     <string name="library_vendor_coverage">Bitrate levels tested: %1$d of 4 combinations</string>
+    <string name="library_boot_auto">Start on boot</string>
 </resources>

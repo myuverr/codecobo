@@ -35,6 +35,7 @@ internal fun DeviceDetailsScreen(
     onRestore: (String, Boolean) -> Unit,
     onEdit: (String) -> Unit,
     onDelete: () -> Unit,
+    onBootAutoStart: (Boolean) -> Unit,
 ) {
     val audio = AudioText(LocalResources.current)
     val colors = MaterialTheme.colorScheme
@@ -100,6 +101,15 @@ internal fun DeviceDetailsScreen(
                     Text(stringResource(R.string.library_vendor_coverage,
                         state.data.vendorCovered[address].orEmpty().size),
                         style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
+                    // Boot start and the reconnect restore together are what makes the preset apply
+                    // without opening the app; the first is the app-level switch for that pair.
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        Text(stringResource(R.string.library_boot_auto), Modifier.weight(1f),
+                            style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
+                        PreferenceSwitch(state.data.bootAutoStart, !busy,
+                            stringResource(R.string.library_boot_auto), onBootAutoStart,
+                            Modifier.testTag("boot-autostart"))
+                    }
                 }
             }
         }

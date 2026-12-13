@@ -271,4 +271,5 @@
     <string name="library_switch_off">Desligado</string>
     <string name="library_vendor_modes">Hi-Res: %1$s · Baixa latência: %2$s</string>
     <string name="library_vendor_coverage">Níveis testados: %1$d de 4 combinações</string>
+    <string name="library_boot_auto">Iniciar ao ligar</string>
 </resources>

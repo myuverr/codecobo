@@ -271,4 +271,5 @@
     <string name="library_switch_off">No</string>
     <string name="library_vendor_modes">Hi-Res: %1$s · Baja latencia: %2$s</string>
     <string name="library_vendor_coverage">Niveles probados: %1$d de 4 combinaciones</string>
+    <string name="library_boot_auto">Inicio al arrancar</string>
 </resources>

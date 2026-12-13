@@ -86,6 +86,11 @@ class RestoreReceiver : BroadcastReceiver() {
             }
             Intent.ACTION_BOOT_COMPLETED -> {
                 RestoreTrace.event(context, id, "boot_broadcast", "system.event_received", "")
+                if (!VendorModeStore(context).bootAutoStart()) {
+                    RestoreTrace.event(context, id, "boot_broadcast", "restore.not_requested",
+                        "reason=auto_start_disabled")
+                    return false
+                }
                 store.resetConnections()
                 DevicePresence.sync(context, true)
                 if (!receipt.expired) RestoreService.requestCheck(context, null, "boot_broadcast", id, -1, queuedProbeVersion) { !receipt.expired }

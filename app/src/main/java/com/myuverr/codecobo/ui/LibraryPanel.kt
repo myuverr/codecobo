@@ -26,6 +26,7 @@ internal class LibraryPanel(private val context: Context, private val actions: A
         fun enabled(address: String, enabled: Boolean)
         fun paused(paused: Boolean)
         fun remove(address: String, revision: Long)
+        fun bootAutoStart(enabled: Boolean)
     }
 
     private var connection by mutableStateOf<ScreenState?>(null)
@@ -91,6 +92,7 @@ internal class LibraryPanel(private val context: Context, private val actions: A
                     onRestore = { address, enabled -> command { actions.enabled(address, enabled) } },
                     onEdit = onEdit,
                     onDelete = { deleting = detail.saved },
+                    onBootAutoStart = { enabled -> command { actions.bootAutoStart(enabled) } },
                 )
             }
         }

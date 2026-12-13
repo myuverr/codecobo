@@ -43,6 +43,7 @@ class ManagementReader(context: Context) {
             version = app.packageManager.getPackageInfo(app.packageName, 0).versionName ?: app.getString(R.string.notice_version_unknown),
             vendorModes = vendorFacts.modes,
             vendorCovered = profiles.associate { it.address to vendor.coveredModes(it.address) },
+            bootAutoStart = vendor.bootAutoStart(),
         )
     }
 

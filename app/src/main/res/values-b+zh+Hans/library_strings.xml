@@ -33,4 +33,5 @@
     <string name="library_switch_off">关</string>
     <string name="library_vendor_modes">Hi-Res 高音质：%1$s · 低延迟：%2$s</string>
     <string name="library_vendor_coverage">档位测试：%1$d/4 组合</string>
+    <string name="library_boot_auto">开机自启动</string>
 </resources>

@@ -269,4 +269,5 @@
     <string name="library_switch_off">關</string>
     <string name="library_vendor_modes">Hi-Res 高音質：%1$s · 低延遲：%2$s</string>
     <string name="library_vendor_coverage">檔位測試：%1$d/4 組合</string>
+    <string name="library_boot_auto">開機自啟動</string>
 </resources>

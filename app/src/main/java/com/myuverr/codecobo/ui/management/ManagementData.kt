@@ -18,6 +18,7 @@ data class ManagementData(
     /** Device-side switch states and the probed switch combinations, keyed by device address. */
     val vendorModes: Map<String, Map<VendorMode, Boolean>> = emptyMap(),
     val vendorCovered: Map<String, Set<Int>> = emptyMap(),
+    val bootAutoStart: Boolean = true,
     val loading: Boolean = false,
     val readError: String? = null,
 )
