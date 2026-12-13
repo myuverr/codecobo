@@ -10,6 +10,7 @@
 - 新增 `platform/VendorModeStore.kt`：按设备保存两个开关的状态
 - 新增 `platform/VendorModeControl.kt`：应用开关；低延迟会导出当前编解码配置（含 codecSpecific1–4）、可选能力列表和蓝牙相关的系统设置键
 - 重连时自动恢复：`RestoreReceiver` / `RestoreService` 在 A2DP 连接时重新应用保存的开关状态，即使没有保存过编解码配置也会执行
+- 修复 Hi-Res 无法开启：平台不会自动发起服务发现，连接成功后必须调 `discoverServices()` 才会收到 `onServicesDiscovered`。同时把连接改到主线程发起、LE 连接完全无响应时回退默认传输、并逐条记录每个 GATT 回调，便于区分「静默失败」和「慢」
 - 设置 → 后台记录 里的三个 Hi-Res 验证入口保留
 
 ### 验证状态
