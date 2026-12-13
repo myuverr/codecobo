@@ -100,9 +100,7 @@
     <string name="home_state_target">目標設定</string>
     <string name="home_state_actual">デバイスの出力</string>
     <string name="home_state_none">未選択</string>
-    <string name="home_connected">接続中</string>
     <string name="home_saved_caption">保存済み：%1$s · %2$s</string>
-    <string name="home_restore_description">このデバイスの接続時に保存済みの設定を復元</string>
     <string name="home_prepare_heading">先にオーディオ設定項目を読み込んでください</string>
     <string name="home_nav_control">ホーム</string>
     <string name="home_nav_headphones">ライブラリ</string>
@@ -238,8 +236,8 @@
     <string name="settings_tool">Bluetooth オーディオのコーデックを設定し、デバイスごとに設定を保存・自動復元</string>
     <string name="settings_version">バージョン %1$s</string>
     <string name="settings_licenses">オープンソースライセンス</string>
-    <string name="settings_mode_plain_hint">システムのダイアログでデバイスの関連付けを確認します</string>
-    <string name="settings_mode_shizuku_hint">Shizuku API 対応サービスでデバイスの関連付けを許可</string>
+    <string name="settings_mode_plain_hint">Shizuku なしでコーデックを設定できます。関連付けはシステムのダイアログで確認します。</string>
+    <string name="settings_mode_shizuku_hint">関連付けを補助し、選んだデバイスの絶対音量を無効にできます。</string>
     <string name="settings_no_associations">関連付け済みのデバイスはありません</string>
     <string name="language_name">日本語</string>
     <!-- strings.xml -->

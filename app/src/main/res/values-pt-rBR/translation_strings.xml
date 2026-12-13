@@ -100,9 +100,7 @@
     <string name="home_state_target">Configuração desejada</string>
     <string name="home_state_actual">Saída do dispositivo</string>
     <string name="home_state_none">Não selecionado</string>
-    <string name="home_connected">Conectado</string>
     <string name="home_saved_caption">Salvo: %1$s · %2$s</string>
-    <string name="home_restore_description">Restaurar a configuração salva quando este dispositivo se conectar</string>
     <string name="home_prepare_heading">Carregue primeiro as opções de áudio</string>
     <string name="home_nav_control">Início</string>
     <string name="home_nav_headphones">Biblioteca</string>
@@ -240,8 +238,8 @@
     <string name="settings_tool">Configure o codec de áudio Bluetooth e salve ajustes por dispositivo para restauração automática</string>
     <string name="settings_version">Versão %1$s</string>
     <string name="settings_licenses">Licenças de código aberto</string>
-    <string name="settings_mode_plain_hint">Confirme a associação do dispositivo na caixa de diálogo do sistema</string>
-    <string name="settings_mode_shizuku_hint">Autorizar a associação do dispositivo por um serviço compatível com Shizuku API</string>
+    <string name="settings_mode_plain_hint">Configure codecs sem o Shizuku. Confirme a associação no diálogo do sistema.</string>
+    <string name="settings_mode_shizuku_hint">Auxilia na associação e permite desativar o volume absoluto em dispositivos específicos.</string>
     <string name="settings_no_associations">Nenhum dispositivo associado</string>
     <string name="language_name">Português (Brasil)</string>
     <!-- strings.xml -->

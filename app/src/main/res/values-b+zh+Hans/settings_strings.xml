@@ -35,8 +35,8 @@
     <string name="settings_tool">调整蓝牙音频编解码器参数，按设备保存并自动恢复配置</string>
     <string name="settings_version">版本 %1$s</string>
     <string name="settings_licenses">开源许可</string>
-    <string name="settings_mode_plain_hint">通过系统对话框确认设备关联</string>
-    <string name="settings_mode_shizuku_hint">通过兼容 Shizuku API 的服务辅助关联授权</string>
+    <string name="settings_mode_plain_hint">无需 Shizuku 即可配置编码。通过系统对话框确认设备关联。</string>
+    <string name="settings_mode_shizuku_hint">可辅助关联设备，并支持为指定设备停用绝对音量。</string>
     <string name="settings_no_associations">暂无关联记录</string>
     <string name="language_name">简体中文</string>
 </resources>

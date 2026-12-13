@@ -102,6 +102,11 @@ internal fun AppNavigation(
     val showingTabs = currentRoute == MainTabs
     val showingHome = showingTabs && selectedTab == TopLevelPage.CONTROL
     val overlay = remember { FloatingOverlayState() }
+
+    fun openDeviceAccess(from: NavKey) {
+        if (backStack.last() == from) backStack.add(SettingsRoute.ACCESS_WITH_MODE)
+    }
+
     val homeActions = remember(home, backStack, onSelectDevice, onOpenBluetooth, onOpenProbe, onDismissProbeIntro) {
         HomeActions(
             onDeviceSelected = { address -> if (home.selectDevice(address)) onSelectDevice(address) },
@@ -112,6 +117,7 @@ internal fun AppNavigation(
                 selectedTab = TopLevelPage.SETTINGS
                 backStack.add(SettingsRoute.ACCESS)
             },
+            onOpenDeviceAccess = { openDeviceAccess(MainTabs) },
             onRestoreChanged = home::setRestore,
             onOpenProbe = onOpenProbe,
             onDismissProbeIntro = onDismissProbeIntro,
@@ -161,7 +167,7 @@ internal fun AppNavigation(
                         Box(Modifier.fillMaxSize()) {
                             TopLevelTrack(selectedTab.takeIf { showingTabs }, tabPosition) { page ->
                                 when (page) {
-                                    TopLevelPage.CONTROL -> HomeScreen(homeState, homeActions)
+                                    TopLevelPage.CONTROL -> HomeScreen(homeState, homeActions, active = showingHome)
                                     TopLevelPage.HEADPHONES -> library.Root(management.data) { backStack.add(it) }
                                     TopLevelPage.SETTINGS -> settingsPage(SettingsRoute.ROOT)
                                 }

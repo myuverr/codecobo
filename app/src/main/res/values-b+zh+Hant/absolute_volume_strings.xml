@@ -1,5 +1,17 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- SPDX-License-Identifier: MPL-2.0 -->
 <resources>
+    <string name="home_absolute_volume_hint">絕對音量偏好</string>
+    <string name="home_device_picker_hint">裝置選擇與絕對音量</string>
+    <string name="home_device_preferences_for">%1$s 的偏好</string>
+    <string name="volume_disable">停用絕對音量</string>
+    <string name="volume_access_required">需要 Shizuku</string>
+    <string name="volume_access_unavailable">Shizuku 無法使用，暫時無法套用。</string>
+    <string name="volume_check_access">檢查存取設定</string>
+    <string name="volume_turned_off">已關閉。若未恢復，可試著重新連接。</string>
+    <string name="volume_not_applied">已儲存，本次未能套用。</string>
+    <string name="volume_save_failed">無法儲存，請再試一次。</string>
     <string name="notification_volume_title">正在套用音量設定</string>
+    <string name="volume_reading">正在讀取…</string>
+    <string name="volume_read_failed">無法讀取偏好。</string>
 </resources>

@@ -35,8 +35,8 @@
     <string name="settings_tool">Adjust Bluetooth audio codec settings and save per-device configurations for automatic restore</string>
     <string name="settings_version">Version %1$s</string>
     <string name="settings_licenses">Open-source licenses</string>
-    <string name="settings_mode_plain_hint">Confirm the device association in the system dialog</string>
-    <string name="settings_mode_shizuku_hint">Allow device association through a Shizuku API-compatible service</string>
+    <string name="settings_mode_plain_hint">Manage codecs without Shizuku. Confirm device associations in the system dialog.</string>
+    <string name="settings_mode_shizuku_hint">Assist with device associations and disable absolute volume for selected devices.</string>
     <string name="settings_no_associations">No associated devices</string>
     <string name="language_name">English</string>
 </resources>

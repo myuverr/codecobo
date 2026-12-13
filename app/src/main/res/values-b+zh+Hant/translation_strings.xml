@@ -100,9 +100,7 @@
     <string name="home_state_target">編輯目標</string>
     <string name="home_state_actual">裝置輸出</string>
     <string name="home_state_none">未選取</string>
-    <string name="home_connected">已連線</string>
     <string name="home_saved_caption">已儲存：%1$s · %2$s</string>
-    <string name="home_restore_description">此裝置連線時，還原已儲存的設定</string>
     <string name="home_prepare_heading">請先載入音訊選項</string>
     <string name="home_nav_control">首頁</string>
     <string name="home_nav_headphones">設定庫</string>
@@ -238,8 +236,8 @@
     <string name="settings_tool">調整藍牙音訊轉碼器參數，依裝置儲存並自動還原設定</string>
     <string name="settings_version">版本 %1$s</string>
     <string name="settings_licenses">開放原始碼授權</string>
-    <string name="settings_mode_plain_hint">透過系統對話框確認裝置關聯</string>
-    <string name="settings_mode_shizuku_hint">透過相容 Shizuku API 的服務授權裝置關聯</string>
+    <string name="settings_mode_plain_hint">不需 Shizuku 即可設定編碼。透過系統對話框確認裝置關聯。</string>
+    <string name="settings_mode_shizuku_hint">可協助關聯裝置，也能為指定裝置停用絕對音量。</string>
     <string name="settings_no_associations">沒有已關聯的裝置</string>
     <string name="language_name">繁體中文</string>
     <!-- strings.xml -->

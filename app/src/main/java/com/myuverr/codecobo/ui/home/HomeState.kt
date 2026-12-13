@@ -29,13 +29,15 @@ internal data class HomeState(
     val parameters = editor.resolve(actual, capabilities, lastKnown = snapshot?.lastKnown == true, probeReport)
     val selectedCodecId get() = parameters.codecId
     val observedCodecId get() = actual?.id?.key.takeUnless { snapshot?.lastKnown == true }
-    val busy get() = connection?.busy == true
+    val busy get() = screen?.busy == true
     val canDiscoverProbe get() = !changingDevice && connection?.canDiscoverProbe(selectedAddress) == true
     val canOpenProbe get() = canDiscoverProbe && !busy
     val showProbeIntro get() = canDiscoverProbe && probeReport == null && connection?.probeIntroDismissed == false
-    val selectedAddress get() = connection?.selectedAddress
-    val selectedDevice get() = connection?.devices?.firstOrNull { it.address == selectedAddress }
-    val canShowEditor get() = connection?.let { it.bluetoothPermission && it.devices.isNotEmpty() } == true
+    val selectedAddress get() = screen?.selectedAddress
+    val devices get() = screen?.devices.orEmpty()
+    val selectedDevice get() = devices.firstOrNull { it.address == selectedAddress }
+    val hasConnectedDevices get() = screen?.bluetoothPermission == true && devices.isNotEmpty()
+    val canShowEditor get() = hasConnectedDevices && facts != null
     val changingDevice get() = editor.deviceAddress != null && editor.deviceAddress != selectedAddress
     val canEditDraft get() = !changingDevice && connection?.canEdit == true
     private val restoreDraft get() = draft.restore?.takeIf { it.address == selectedAddress }?.enabled

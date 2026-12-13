@@ -26,7 +26,7 @@ internal fun WideHomeEditor(
     val navigationClearance = LocalFloatingNavigationClearance.current
     Column(modifier.fillMaxWidth().testTag("wide-editor")) {
         Box(Modifier.padding(horizontal = gutter).padding(top = 7.dp, bottom = 11.dp)) {
-            DeviceSelector(state, onChooseDevice)
+            DeviceSelector(state, onClick = onChooseDevice)
         }
         Row(
             Modifier.weight(1f).fillMaxWidth().padding(horizontal = gutter),

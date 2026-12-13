@@ -35,7 +35,9 @@ import org.lsposed.hiddenapibypass.HiddenApiBypass
 
 @SuppressLint("MissingPermission")
 class BluetoothRepository(context: Context, private val changed: Runnable) : AutoCloseable {
-    data class DeviceInfo(val address: String, val name: String, val active: Boolean)
+    data class DeviceInfo(val address: String, val name: String, val active: Boolean, val hasName: Boolean = true) {
+        val knownName: String? get() = name.takeIf { hasName }
+    }
 
     class Snapshot internal constructor(
         val actual: CodecState,
@@ -175,9 +177,9 @@ class BluetoothRepository(context: Context, private val changed: Runnable) : Aut
         val proxy = requireProxy()
         val active = activeAddress(proxy)
         return proxy.connectedDevices.map { device ->
-            DeviceInfo(device.address,
-                device.name?.takeUnless(String::isBlank) ?: app.getString(R.string.notification_unnamed_device),
-                device.address == active)
+            val name = device.name?.takeUnless(String::isBlank)
+            DeviceInfo(device.address, name ?: app.getString(R.string.notification_unnamed_device),
+                device.address == active, hasName = name != null)
         }
     }
 

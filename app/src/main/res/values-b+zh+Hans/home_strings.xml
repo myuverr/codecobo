@@ -34,9 +34,7 @@
     <string name="home_state_target">编辑目标</string>
     <string name="home_state_actual">设备输出</string>
     <string name="home_state_none">未选中</string>
-    <string name="home_connected">已连接</string>
     <string name="home_saved_caption">已保存：%1$s · %2$s</string>
-    <string name="home_restore_description">连接时自动恢复此耳机已保存配置</string>
     <string name="home_prepare_heading">先读取修改选项</string>
     <string name="home_nav_control">主页</string>
     <string name="home_nav_headphones">配置库</string>

@@ -16,11 +16,11 @@ import androidx.compose.ui.semantics.semantics
 
 @Composable
 internal fun PreferenceSwitch(
-    checked: Boolean, enabled: Boolean, label: String, onChanged: (Boolean) -> Unit,
-    modifier: Modifier = Modifier,
+    checked: Boolean, enabled: Boolean, modifier: Modifier = Modifier,
+    label: String? = null, onChanged: ((Boolean) -> Unit)? = null,
 ) {
     Switch(checked = checked, onCheckedChange = onChanged, enabled = enabled,
-        modifier = modifier.semantics { contentDescription = label },
+        modifier = if (label == null) modifier else modifier.semantics { contentDescription = label },
         colors = SwitchDefaults.colors(checkedIconColor = MaterialTheme.colorScheme.primary),
         thumbContent = {
             Icon(painterResource(if (checked) R.drawable.ic_choice_check else R.drawable.ic_restore_off),

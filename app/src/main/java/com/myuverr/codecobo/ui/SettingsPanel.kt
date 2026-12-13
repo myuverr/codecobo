@@ -10,6 +10,7 @@ import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -64,7 +65,9 @@ internal class SettingsPanel(private val context: Context, private val actions: 
         onOpenLicense: (LicenseDocument) -> Unit,
     ) {
         val theme = LocalThemePreference.current
-        var sheet by remember { mutableStateOf<Sheet?>(null) }
+        var sheet by rememberSaveable(route) {
+            mutableStateOf(if (route == SettingsRoute.ACCESS_WITH_MODE) Sheet.MODE else null)
+        }
         when (route) {
             SettingsRoute.ROOT -> SettingsScreen(
                 state, data.version, theme, onNavigate, actions::notification,
@@ -76,7 +79,7 @@ internal class SettingsPanel(private val context: Context, private val actions: 
                     }
                 },
             )
-            SettingsRoute.ACCESS -> AccessScreen(
+            SettingsRoute.ACCESS, SettingsRoute.ACCESS_WITH_MODE -> AccessScreen(
                 state, data.batteryExempt, onBack = onBack, onNearby = actions::nearby,
                 onBattery = actions::batterySettings, onMode = { sheet = Sheet.MODE },
             )
