@@ -57,7 +57,6 @@ class BluetoothRepository(context: Context, private val changed: Runnable) : Aut
     private val reports = CodecWriteReports<BluetoothCodecStatus> { a, b ->
         A2dpCodecs.state(a.requireActual()).sameOutput(A2dpCodecs.state(b.requireActual()))
     }
-    private val setterLock = Any()
     private val v5Tags = ConcurrentHashMap<String, KnownTag>()
     private val connectionStates = ConcurrentHashMap<String, ConnectionHint>()
     private val connections = AtomicLong()
@@ -65,10 +64,13 @@ class BluetoothRepository(context: Context, private val changed: Runnable) : Aut
     val connectionGeneration: Long get() = connections.get()
     // Activity changes invalidate observations, not connection-bound save transactions.
     val activityGeneration: Long get() = activity.get()
+    private data class ProxyBinding(val service: BluetoothA2dp?, val generation: Long)
+    @Volatile private var proxyBinding = ProxyBinding(null, 0L)
+    internal val proxyGeneration get() = proxyBinding.generation
+    private val proxy get() = proxyBinding.service
 
     private var activityAddress: String? = null
     private var activityReported = false
-    @Volatile private var proxy: BluetoothA2dp? = null
     @Volatile private var closed = false
     private var binding = false
 
@@ -153,12 +155,12 @@ class BluetoothRepository(context: Context, private val changed: Runnable) : Aut
                     adapter.closeProfileProxy(profile, service)
                     return
                 }
-                proxy = service as BluetoothA2dp
+                proxyBinding = ProxyBinding(service as BluetoothA2dp, proxyGeneration + 1)
                 notifyChanged()
             }
 
             override fun onServiceDisconnected(profile: Int) {
-                proxy = null
+                proxyBinding = ProxyBinding(null, proxyGeneration + 1)
                 binding = false
                 invalidateConnection(null)
                 notifyChanged()
@@ -242,8 +244,8 @@ class BluetoothRepository(context: Context, private val changed: Runnable) : Aut
     private fun status(
         address: String, generation: Long, maxAge: CodecWriteReports.Age = CodecWriteReports.Age.CURRENT,
         onDisconnected: (() -> Unit)? = null,
+        proxy: BluetoothA2dp = requireProxy(),
     ): StatusRead {
-        val proxy = requireProxy()
         check(proxy.isConnected(address)) {
             onDisconnected?.invoke()
             "Device disconnected"
@@ -257,14 +259,13 @@ class BluetoothRepository(context: Context, private val changed: Runnable) : Aut
         }
     }
 
-    fun operation(address: String, current: BooleanSupplier): ApplyEngine.ReadableDevice =
-        operation(address, null, null, null, current)
-
+    // current must not perform blocking reads: setter admission rechecks it under the shared lock.
     internal fun operation(
         address: String,
-        authorized: (() -> Boolean)?,
-        admitSetter: ((Long) -> Boolean)?,
-        onDisconnected: (() -> Unit)?,
+        authorized: (() -> Boolean)? = null,
+        admitSetter: ((Long) -> Boolean)? = null,
+        onDisconnected: (() -> Unit)? = null,
+        setterReturned: (() -> Unit)? = null,
         current: BooleanSupplier,
     ): ApplyEngine.ReadableDevice {
         val generation = connectionGeneration
@@ -281,38 +282,52 @@ class BluetoothRepository(context: Context, private val changed: Runnable) : Aut
             override fun sessionLhdcTag(id: CodecId): Long? = v5Tags[address]
                 ?.takeIf { it.generation == generation && it.id == id.key && operationCurrent() }?.tag
 
-            override fun write(request: CodecRequest): ApplyEngine.PendingWrite? = synchronized(setterLock) {
+            override fun write(request: CodecRequest): ApplyEngine.PendingWrite? {
                 check(Looper.myLooper() != Looper.getMainLooper()) { "Apply must run off the receiver thread" }
-                if (!operationCurrent()) return@synchronized null
-                // A superseded report still supplies candidates, not an output to inherit private bits from.
-                val prepared = status(address, generation, CodecWriteReports.Age.SUPERSEDED, onDisconnected)
-                val before = prepared.currentOutput?.let { A2dpCodecs.state(it.requireActual()) }
-                if (before != null && operationCurrent()) rememberTag(address, generation, before)
-                val submitted = request.withLhdcTag(before)
-                val config = A2dpCodecs.preference(submitted, before, A2dpCodecs.candidates(prepared.status))
-                    ?: return@synchronized null
+                if (!operationCurrent()) return null
+                val sinceSetter = synchronized(setterLock) { setterGeneration }
+                if (!operationCurrent()) return null
                 val proxy = requireProxy()
+                // A superseded report still supplies candidates, not an output to inherit private bits from.
+                val prepared = status(address, generation, CodecWriteReports.Age.SUPERSEDED, onDisconnected, proxy)
+                if (!operationCurrent()) return null
+                val before = prepared.currentOutput?.let { A2dpCodecs.state(it.requireActual()) }
+                if (before != null) rememberTag(address, generation, before)
+                val submitted = request.withLhdcTag(before)
+                val config = A2dpCodecs.preference(submitted, before, A2dpCodecs.candidates(prepared.status)) ?: return null
                 val peer = device(address)
-                if (!operationCurrent() || authorized?.invoke() == false) return@synchronized null
-                val floor = System.nanoTime()
-                val window = reports.begin(address, generation, floor)
-                try {
-                    if (!operationCurrent() || !window.isCurrent() || admitSetter?.invoke(floor) == false) {
-                        window.close()
-                        return@synchronized null
+                if (authorized?.invoke() == false || !operationCurrent()) return null
+
+                val window = synchronized(setterLock) {
+                    // No platform reads under the process-wide gate. Don't use evidence spanning another setter.
+                    if (sinceSetter != setterGeneration || proxyBinding.service !== proxy || !operationCurrent())
+                        return null
+                    val floor = System.nanoTime()
+                    val observation = reports.begin(address, generation, floor)
+                    try {
+                        if (!operationCurrent() || !observation.isCurrent() || admitSetter?.invoke(floor) == false) {
+                            observation.close()
+                            return null
+                        }
+                        try {
+                            setterGeneration++
+                            observation.markDispatched()
+                            HiddenApiBypass.invoke(BluetoothA2dp::class.java, proxy, "setCodecConfigPreference", peer, config)
+                        } finally {
+                            setterReturned?.invoke()
+                        }
+                    } catch (failure: Throwable) {
+                        observation.close()
+                        throw failure
                     }
-                    window.markDispatched()
-                    HiddenApiBypass.invoke(BluetoothA2dp::class.java, proxy, "setCodecConfigPreference", peer, config)
-                } catch (failure: Throwable) {
-                    window.close()
-                    throw failure
+                    observation
                 }
-                object : ApplyEngine.PendingWrite {
+                return object : ApplyEngine.PendingWrite {
                     override val submitted = submitted.copy(
                         bitsPerSample = config.bitsPerSample, channelMode = config.channelMode,
                     )
                     override val before = before
-                    override val startedAtNanos = floor
+                    override val startedAtNanos = window.floor
                     override fun isCurrent() = window.isCurrent() && operationCurrent()
                     override fun awaitReport(timeoutNanos: Long) = window.awaitReport(timeoutNanos)
                     override fun drainReports() = window.drain().map {
@@ -360,18 +375,21 @@ class BluetoothRepository(context: Context, private val changed: Runnable) : Aut
 
     override fun close() {
         closed = true
+        val service = proxy
+        proxyBinding = ProxyBinding(null, proxyGeneration + 1)
         app.unregisterReceiver(receiver)
         reports.forget(null)
         reports.invalidate()
         v5Tags.clear()
         connectionStates.clear()
-        val service = proxy
-        proxy = null
         if (service != null) adapter?.closeProfileProxy(BluetoothProfile.A2DP, service)
     }
 
-    private companion object {
-        const val CodecChanged = "android.bluetooth.a2dp.profile.action.CODEC_CONFIG_CHANGED"
-        const val ActiveDeviceChanged = "android.bluetooth.a2dp.profile.action.ACTIVE_DEVICE_CHANGED"
+    companion object {
+        // A system setter can still be in flight after the last owner closes a repository.
+        private val setterLock = Any()
+        private var setterGeneration = 0L
+        private const val CodecChanged = "android.bluetooth.a2dp.profile.action.CODEC_CONFIG_CHANGED"
+        internal const val ActiveDeviceChanged = "android.bluetooth.a2dp.profile.action.ACTIVE_DEVICE_CHANGED"
     }
 }
