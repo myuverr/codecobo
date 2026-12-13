@@ -1,0 +1,6 @@
+**v0.6.1**
+- Removed Google Play dependency metadata from the APK for F-Droid compatibility.
+
+**v0.6.0**
+- Added per-device Bluetooth absolute volume control (requires Shizuku).
+- Improved LHDC bitrate filtering and configuration failure feedback.
