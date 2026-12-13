@@ -6,6 +6,9 @@ import android.content.Context
 import androidx.core.content.edit
 import androidx.lifecycle.LiveData
 import androidx.lifecycle.MutableLiveData
+import com.myuverr.codecobo.core.CodecId
+import com.myuverr.codecobo.core.CodecSpecific
+import com.myuverr.codecobo.core.CodecState
 import java.util.concurrent.ArrayBlockingQueue
 import java.util.concurrent.RejectedExecutionException
 import java.util.concurrent.ThreadPoolExecutor
@@ -80,6 +83,31 @@ class VendorModeStore(context: Context) {
         }
     }
 
+    /** The configuration a low-latency write replaced, so the switch can put it back. */
+    fun latencyRestore(address: String?): CodecState? {
+        val address = ProfileStore.address(address) ?: return null
+        return preferences().getString(restoreKey(address), null)?.let { stateOf(it) }
+    }
+
+    fun setLatencyRestore(address: String?, state: CodecState?) {
+        val address = ProfileStore.address(address) ?: return
+        val text = state?.let { valueOf(it) } ?: return
+        execute { preferences().edit { putString(restoreKey(address), text) } }
+    }
+
+    private fun valueOf(state: CodecState): String = listOf(
+        state.sampleRate.toLong(), state.bitsPerSample.toLong(), state.channelMode.toLong(),
+        state.specific.one, state.specific.two, state.specific.three, state.specific.four,
+    ).joinToString(",")
+
+    private fun stateOf(text: String): CodecState? {
+        val parts = text.split(',').mapNotNull { it.toLongOrNull() }
+        if (parts.size != 7) return null
+        // The codec identity is rebuilt from the capability when the configuration is written back.
+        return CodecState(CodecId.Legacy(0), parts[0].toInt(), parts[1].toInt(), parts[2].toInt(),
+            CodecSpecific(parts[3], parts[4], parts[5], parts[6]))
+    }
+
     fun set(address: String?, mode: VendorMode, enabled: Boolean) {
         val address = ProfileStore.address(address) ?: return
         execute {
@@ -105,6 +133,7 @@ class VendorModeStore(context: Context) {
     private fun key(address: String, mode: VendorMode) = "$address|${mode.name}"
     private fun currentKey(address: String) = "snapshot.current|$address"
     private fun previousKey(address: String) = "snapshot.previous|$address"
+    private fun restoreKey(address: String) = "snapshot.restore|$address"
 
     private fun execute(action: () -> Unit): Boolean = try {
         io.execute {

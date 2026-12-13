@@ -5,6 +5,7 @@ package com.myuverr.codecobo.platform
 import android.bluetooth.BluetoothDevice
 import android.bluetooth.BluetoothManager
 import android.content.Context
+import android.media.AudioManager
 import android.provider.Settings
 import com.myuverr.codecobo.core.CodecCapability
 import com.myuverr.codecobo.core.CodecState
@@ -24,16 +25,46 @@ class VendorModeControl(context: Context) {
     /** What the app already knows about the current output; only used for the exported snapshot. */
     data class Observation(val actual: CodecState?, val capabilities: List<CodecCapability>)
 
+    /** Writes the low-latency configuration; the platform layer owns the A2DP write. */
+    fun interface LowLatencyWriter {
+        @Throws(Exception::class)
+        fun write(enabled: Boolean, restore: CodecState?): CodecState?
+    }
+
     private val app = context.applicationContext
     private val adapter = app.getSystemService(BluetoothManager::class.java)?.adapter
 
-    fun apply(address: String, mode: VendorMode, enabled: Boolean, observation: Observation? = null): Outcome =
-        when (mode) {
-            VendorMode.HI_RES -> OppEarbudControl(app).setHiRes(address, enabled).let {
-                Outcome(it.ok, it.lines)
-            }
-            VendorMode.LOW_LATENCY -> Outcome(false, lowLatencyLines(address, enabled, observation))
+    fun apply(
+        address: String, mode: VendorMode, enabled: Boolean, observation: Observation? = null,
+        lowLatency: LowLatencyWriter? = null,
+    ): Outcome = when (mode) {
+        VendorMode.HI_RES -> OppEarbudControl(app).setHiRes(address, enabled).let {
+            Outcome(it.ok, it.lines)
         }
+        VendorMode.LOW_LATENCY -> lowLatencyOutcome(address, enabled, observation, lowLatency)
+    }
+
+    /**
+     * The system switch works by writing the LHDC low-latency codec configuration, so this writes the
+     * same configuration directly. The configuration it replaces is kept so the switch can undo it.
+     */
+    private fun lowLatencyOutcome(
+        address: String, enabled: Boolean, observation: Observation?, writer: LowLatencyWriter?,
+    ): Outcome {
+        val exported = lowLatencyLines(address, enabled, observation)
+        if (writer == null) return Outcome(false, listOf("low_latency failed: no_writer") + exported)
+        val store = VendorModeStore(app)
+        return try {
+            val restore = if (enabled) null else store.latencyRestore(address)
+            val previous = writer.write(enabled, restore)
+            if (enabled) store.setLatencyRestore(address, previous)
+            Outcome(true, listOf("low_latency enabled=$enabled had_restore=${restore != null} replaced=" +
+                (previous?.let { "rate=${it.sampleRate} bits=${it.bitsPerSample} specific=" + it.specific.one + "/" +
+                    it.specific.two + "/" + it.specific.three + "/" + it.specific.four } ?: "none")) + exported)
+        } catch (error: Exception) {
+            Outcome(false, listOf("low_latency failed: " + error) + exported)
+        }
+    }
 
     /** Cheap state lines without any binder calls, so a broadcast can capture them safely. */
     fun stateLines(actual: CodecState?, capabilities: List<CodecCapability>): List<String> {
@@ -55,8 +86,43 @@ class VendorModeControl(context: Context) {
         add("low_latency requested=$enabled mechanism=unconfirmed")
         add("The system switch is not reachable from an app yet; this records the choice and exports state.")
         addAll(observationLines(observation))
+        addAll(audioLines())
         addAll(metadataLines(address))
         addAll(settingsLines())
+    }
+
+    /**
+     * The audio path parameters a vendor stack tunes without touching the codec configuration. Each
+     * parameter gets its own line because the log truncates a single one.
+     */
+    private fun audioLines(): List<String> = buildList {
+        val audio = try {
+            app.getSystemService(AudioManager::class.java)
+        } catch (_: RuntimeException) {
+            null
+        }
+        if (audio == null) {
+            add("audio=unavailable")
+            return@buildList
+        }
+        try {
+            add("audio frames_per_buffer=" + audio.getProperty(AudioManager.PROPERTY_OUTPUT_FRAMES_PER_BUFFER))
+            add("audio sample_rate=" + audio.getProperty(AudioManager.PROPERTY_OUTPUT_SAMPLE_RATE))
+        } catch (error: RuntimeException) {
+            add("audio property_failed exception=" + error.javaClass.simpleName)
+        }
+        try {
+            val parameters = audio.getParameters("")
+            if (parameters.isNullOrBlank()) {
+                add("audio parameters=empty")
+            } else {
+                for (piece in parameters.split(';')) {
+                    if (piece.isNotBlank()) add("audio param=" + piece.take(MAX_VALUE))
+                }
+            }
+        } catch (error: RuntimeException) {
+            add("audio parameters_failed exception=" + error.javaClass.simpleName)
+        }
     }
 
     /** One line per state group keeps a before/after comparison readable. */

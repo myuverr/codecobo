@@ -283,14 +283,8 @@ public final class RestoreService extends Service {
                 var mode = entry.getKey();
                 boolean enabled = entry.getValue();
                 // Re-applying a mode that already holds makes the earbuds restart and reconnect, which
-                // lands here again. A mode without an effect would also overwrite the state snapshots a
-                // comparison needs, so only a mode that changes the device is restored for now.
-                if (mode == VendorMode.LOW_LATENCY) {
-                    trace.log(this, "vendor.mode_skipped",
-                        "device=" + address + " mode=" + mode + " reason=mechanism_unconfirmed");
-                    continue;
-                }
-                Boolean matches = hiresMatches(address, enabled);
+                // lands here again, so only a mode that disagrees with the reported state is restored.
+                Boolean matches = modeMatches(address, mode, enabled);
                 if (matches == null) {
                     trace.log(this, "vendor.mode_skipped",
                         "device=" + address + " mode=" + mode + " reason=state_unreadable");
@@ -303,7 +297,8 @@ public final class RestoreService extends Service {
                 }
                 trace.log(this, "vendor.mode_started",
                     "device=" + address + " mode=" + mode + " enabled=" + enabled);
-                var outcome = control.apply(address, mode, enabled, null);
+                var outcome = control.apply(address, mode, enabled, null,
+                    (changed, restore) -> bluetooth.applyLowLatency(address, changed, restore));
                 for (String line : outcome.getLines())
                     RestoreTrace.event(this, id, "vendor",
                         "vendor." + mode.name().toLowerCase(java.util.Locale.ROOT), line);
@@ -316,17 +311,24 @@ public final class RestoreService extends Service {
     }
 
     /**
-     * Whether the earbuds already report the sample-rate set the Hi-Res switch implies, or null when
-     * the output could not be read shortly after the connection.
+     * Whether the earbuds already report the state a switch implies, or null when the output could not
+     * be read shortly after the connection.
      */
-    private Boolean hiresMatches(String address, boolean enabled) {
+    private Boolean modeMatches(String address, VendorMode mode, boolean enabled) {
         for (int attempt = 0; attempt < READ_ATTEMPTS && !closed; attempt++) {
             try {
-                boolean observed = false;
-                for (var capability : bluetooth.read(address).getCapabilities())
-                    if ((capability.getSampleRateMask()
-                        & android.bluetooth.BluetoothCodecConfig.SAMPLE_RATE_96000) != 0)
-                        observed = true;
+                var snapshot = bluetooth.read(address);
+                boolean observed;
+                if (mode == VendorMode.HI_RES) {
+                    observed = false;
+                    for (var capability : snapshot.getCapabilities())
+                        if ((capability.getSampleRateMask()
+                            & android.bluetooth.BluetoothCodecConfig.SAMPLE_RATE_96000) != 0)
+                            observed = true;
+                } else {
+                    var actual = snapshot.getActual();
+                    observed = actual != null && (actual.getSpecific().getThree() & 1L) == 1L;
+                }
                 return observed == enabled;
             } catch (SecurityException e) {
                 return null;

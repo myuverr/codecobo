@@ -225,7 +225,9 @@ internal class MainActivity : ComponentActivity(), LibraryPanel.Actions, Setting
         Thread({
             val id = RestoreTrace.id()
             val outcome = try {
-                VendorModeControl(this).apply(address, mode, enabled, observation)
+                VendorModeControl(this).apply(address, mode, enabled, observation) { changed, restore ->
+                    controller.applyLowLatency(address, changed, restore)
+                }
             } catch (error: RuntimeException) {
                 RestoreTrace.failure(this, id, "vendor", "vendor.mode_failed", error)
                 VendorModeControl.Outcome(false, listOf("apply_failed exception=" + error.javaClass.name))
@@ -234,7 +236,10 @@ internal class MainActivity : ComponentActivity(), LibraryPanel.Actions, Setting
                 RestoreTrace.event(this, id, "vendor", "vendor." + mode.name.lowercase(), line)
             }
             // The switch only turns over once the earbuds report the state that was requested.
-            val effective = mode == VendorMode.LOW_LATENCY || (outcome.ok && hiresEffective(enabled, id))
+            val effective = when {
+                mode == VendorMode.LOW_LATENCY -> outcome.ok && latencyEffective(enabled, id)
+                else -> outcome.ok && hiresEffective(enabled, id)
+            }
             if (effective) vendorModes.set(address, mode, enabled)
             if (mode == VendorMode.LOW_LATENCY) {
                 // The exported state is kept so two system switch positions can be compared.
@@ -263,6 +268,27 @@ internal class MainActivity : ComponentActivity(), LibraryPanel.Actions, Setting
                 }
             }
         }, "vendor-mode").start()
+    }
+
+    /** Reads until the earbuds report the low-latency word the switch implies, or the window closes. */
+    private fun latencyEffective(enabled: Boolean, id: String): Boolean {
+        val deadline = SystemClock.elapsedRealtime() + HIRES_VERIFY_MS
+        while (SystemClock.elapsedRealtime() < deadline) {
+            try {
+                Thread.sleep(HIRES_VERIFY_STEP_MS)
+            } catch (_: InterruptedException) {
+                Thread.currentThread().interrupt()
+                return false
+            }
+            controller.refresh()
+            val observed = controller.state().snapshot?.actual?.specific?.three?.and(1L) == 1L
+            if (observed == enabled) {
+                RestoreTrace.event(this, id, "vendor", "vendor.low_latency_effective", "observed=$observed")
+                return true
+            }
+        }
+        RestoreTrace.event(this, id, "vendor", "vendor.low_latency_effective", "window_closed")
+        return false
     }
 
     /** Reads until the earbuds report the sample-rate set the switch implies, or the window closes. */

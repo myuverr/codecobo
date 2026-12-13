@@ -14,6 +14,7 @@ import com.myuverr.codecobo.controller.ScreenState.AccessMode
 import com.myuverr.codecobo.controller.ScreenState.OperationFailure
 import com.myuverr.codecobo.core.ApplyEngine
 import com.myuverr.codecobo.core.CodecRequest
+import com.myuverr.codecobo.core.CodecState
 import com.myuverr.codecobo.core.CodecRules
 import com.myuverr.codecobo.core.LhdcProbeReport
 import com.myuverr.codecobo.core.LhdcReportRevision
@@ -197,6 +198,11 @@ internal class CodecController(
         detail = reason.ifEmpty { shizuku.status() } + "\nFell back to system access"
         emit()
     }
+
+    /** Applies the low-latency configuration behind a device-side switch; not for the main thread. */
+    @Throws(Exception::class)
+    fun applyLowLatency(address: String, enabled: Boolean, restore: CodecState?): CodecState? =
+        bluetooth.applyLowLatency(address, enabled, restore)
 
     fun refresh() {
         if (closed) return

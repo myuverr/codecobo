@@ -16,6 +16,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.PackageManager
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
@@ -352,6 +353,44 @@ class BluetoothRepository(context: Context, private val changed: Runnable) : Aut
         }
     }
 
+    /**
+     * Applies the LHDC low-latency configuration the system's own switch uses — 48 kHz, 16 bit with
+     * `codecSpecific1 = 0x8000` and `codecSpecific3 = 1` — or writes [restore] back. The configuration
+     * in use before the write is returned so a caller can restore it later.
+     */
+    @Throws(Exception::class)
+    fun applyLowLatency(address: String, enabled: Boolean, restore: CodecState?): CodecState? {
+        val generation = connectionGeneration
+        val proxy = requireProxy()
+        val peer = device(address)
+        val prepared = status(address, generation)
+        val before = prepared.currentOutput?.let { A2dpCodecs.state(it.requireActual()) } ?: return null
+        val row = A2dpCodecs.candidates(prepared.status).firstOrNull { it.capability.id.key == before.id?.key }
+            ?: throw IllegalStateException("Device capabilities changed; select again after the state updates")
+        val target = restore?.takeUnless { enabled } ?: before
+        val specific = target.specific.let {
+            if (enabled) it.copy(one = LOW_LATENCY_QUALITY, three = LOW_LATENCY_FLAG, four = it.four and LOW_LATENCY_LOSSLESS.inv())
+            else it
+        }
+        val config = BluetoothCodecConfig.Builder().apply {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.VANILLA_ICE_CREAM) {
+                setExtendedCodecType(checkNotNull(row.config.extendedCodecType))
+            } else {
+                setCodecType(row.config.codecType)
+            }
+            setCodecPriority(BluetoothCodecConfig.CODEC_PRIORITY_HIGHEST)
+            setSampleRate(if (enabled) BluetoothCodecConfig.SAMPLE_RATE_48000 else target.sampleRate)
+            setBitsPerSample(if (enabled) BluetoothCodecConfig.BITS_PER_SAMPLE_16 else target.bitsPerSample)
+            setChannelMode(if (enabled) BluetoothCodecConfig.CHANNEL_MODE_STEREO else target.channelMode)
+            setCodecSpecific1(specific.one)
+            setCodecSpecific2(specific.two)
+            setCodecSpecific3(specific.three)
+            setCodecSpecific4(specific.four)
+        }.build()
+        HiddenApiBypass.invoke(BluetoothA2dp::class.java, proxy, "setCodecConfigPreference", peer, config)
+        return before
+    }
+
     internal fun discardReportsBefore(address: String, lastSetter: Long) = reports.discardBefore(address, lastSetter)
 
     private fun BluetoothCodecStatus.requireActual(): BluetoothCodecConfig =
@@ -381,5 +420,10 @@ class BluetoothRepository(context: Context, private val changed: Runnable) : Aut
     private companion object {
         const val CodecChanged = "android.bluetooth.a2dp.profile.action.CODEC_CONFIG_CHANGED"
         const val ActiveDeviceChanged = "android.bluetooth.a2dp.profile.action.ACTIVE_DEVICE_CHANGED"
+
+        /** The LHDC low-latency words the system switch writes; bit 7 of codecSpecific4 is lossless. */
+        const val LOW_LATENCY_QUALITY = 0x8000L
+        const val LOW_LATENCY_FLAG = 1L
+        const val LOW_LATENCY_LOSSLESS = 128L
     }
 }
