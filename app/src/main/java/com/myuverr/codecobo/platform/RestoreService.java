@@ -15,6 +15,9 @@ public final class RestoreService extends Service {
     public static final String CHANNEL = "codec_restore", PAUSE = "com.myuverr.codecobo.PAUSE_RESTORE";
     private static final int NOTIFICATION = 42;
     private static final String PROBE_VERSION = "probe.version";
+    private static final int READ_ATTEMPTS = 12, READ_PAUSE_MS = 500;
+    private static final long VENDOR_DEBOUNCE_MS = 60_000L;
+    private final java.util.Map<String, Long> vendorRestored = new java.util.concurrent.ConcurrentHashMap<>();
     private final Handler main = new Handler(Looper.getMainLooper());
     private final ExecutorService worker = Executors.newSingleThreadExecutor();
     private ProfileStore profiles;
@@ -260,10 +263,18 @@ public final class RestoreService extends Service {
     private void vendorModes(String address, Trace trace) {
         if (address == null || closed)
             return;
+        Long last = vendorRestored.get(address);
+        long now = android.os.SystemClock.elapsedRealtime();
+        if (last != null && now - last < VENDOR_DEBOUNCE_MS) {
+            trace.log(this, "vendor.mode_skipped",
+                "device=" + address + " reason=recently_restored");
+            return;
+        }
         try {
             var modes = new VendorModeStore(this).modes(address);
             if (modes.isEmpty())
                 return;
+            vendorRestored.put(address, now);
             var control = new VendorModeControl(this);
             String id = RestoreTrace.id();
             for (var entry : modes.entrySet()) {
@@ -271,6 +282,25 @@ public final class RestoreService extends Service {
                     return;
                 var mode = entry.getKey();
                 boolean enabled = entry.getValue();
+                // Re-applying a mode that already holds makes the earbuds restart and reconnect, which
+                // lands here again. A mode without an effect would also overwrite the state snapshots a
+                // comparison needs, so only a mode that changes the device is restored for now.
+                if (mode == VendorMode.LOW_LATENCY) {
+                    trace.log(this, "vendor.mode_skipped",
+                        "device=" + address + " mode=" + mode + " reason=mechanism_unconfirmed");
+                    continue;
+                }
+                Boolean matches = hiresMatches(address, enabled);
+                if (matches == null) {
+                    trace.log(this, "vendor.mode_skipped",
+                        "device=" + address + " mode=" + mode + " reason=state_unreadable");
+                    continue;
+                }
+                if (matches) {
+                    trace.log(this, "vendor.mode_skipped",
+                        "device=" + address + " mode=" + mode + " reason=state_already_matches");
+                    continue;
+                }
                 trace.log(this, "vendor.mode_started",
                     "device=" + address + " mode=" + mode + " enabled=" + enabled);
                 var outcome = control.apply(address, mode, enabled, null);
@@ -283,6 +313,35 @@ public final class RestoreService extends Service {
         } catch (RuntimeException | LinkageError e) {
             trace.failure(this, "vendor.mode_failed", e);
         }
+    }
+
+    /**
+     * Whether the earbuds already report the sample-rate set the Hi-Res switch implies, or null when
+     * the output could not be read shortly after the connection.
+     */
+    private Boolean hiresMatches(String address, boolean enabled) {
+        for (int attempt = 0; attempt < READ_ATTEMPTS && !closed; attempt++) {
+            try {
+                boolean observed = false;
+                for (var capability : bluetooth.read(address).getCapabilities())
+                    if ((capability.getSampleRateMask()
+                        & android.bluetooth.BluetoothCodecConfig.SAMPLE_RATE_96000) != 0)
+                        observed = true;
+                return observed == enabled;
+            } catch (SecurityException e) {
+                return null;
+            } catch (Exception | LinkageError e) {
+                if (attempt == READ_ATTEMPTS - 1)
+                    return null;
+                try {
+                    Thread.sleep(READ_PAUSE_MS);
+                } catch (InterruptedException interrupted) {
+                    Thread.currentThread().interrupt();
+                    return null;
+                }
+            }
+        }
+        return null;
     }
     private void restore(String address, long session, long queuedProbeVersion, Trace trace) {
         DeviceProfile profile = profiles.get(address);
