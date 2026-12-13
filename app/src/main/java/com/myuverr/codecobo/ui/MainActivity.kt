@@ -236,6 +236,12 @@ internal class MainActivity : ComponentActivity(), LibraryPanel.Actions, Setting
             // The switch only turns over once the earbuds report the state that was requested.
             val effective = mode == VendorMode.LOW_LATENCY || (outcome.ok && hiresEffective(enabled, id))
             if (effective) vendorModes.set(address, mode, enabled)
+            if (mode == VendorMode.LOW_LATENCY) {
+                // The exported state is kept so two system switch positions can be compared.
+                vendorModes.recordSnapshot(address, outcome.lines.filterNot {
+                    it.startsWith("low_latency requested=") || it.startsWith("The system switch")
+                })
+            }
             vendorProbeRunning.set(false)
             runOnUiThread {
                 if (!closed) {
@@ -291,12 +297,15 @@ internal class MainActivity : ComponentActivity(), LibraryPanel.Actions, Setting
         }
         Thread({
             val id = RestoreTrace.id()
-            val report = try {
+            val report = if (probe == VendorProbe.LOW_LATENCY_DIFF) {
+                OppEarbudControl.Report(true, vendorModes.diff(address))
+            } else try {
                 val control = OppEarbudControl(this)
                 when (probe) {
                     VendorProbe.HI_RES_ON -> control.setHiRes(address, true)
                     VendorProbe.HI_RES_OFF -> control.setHiRes(address, false)
                     VendorProbe.HI_RES_READ -> control.readHiRes(address)
+                    VendorProbe.LOW_LATENCY_DIFF -> error("handled above")
                 }
             } catch (error: RuntimeException) {
                 RestoreTrace.failure(this, id, "vendor", "oppo.probe_failed", error)

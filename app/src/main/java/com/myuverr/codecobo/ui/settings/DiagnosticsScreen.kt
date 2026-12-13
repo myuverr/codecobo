@@ -16,7 +16,7 @@ import com.myuverr.codecobo.ui.components.*
 import com.myuverr.codecobo.ui.management.ManagementData
 
 /** One-shot vendor channel checks; every observation is written to the activity log. */
-internal enum class VendorProbe { HI_RES_ON, HI_RES_OFF, HI_RES_READ }
+internal enum class VendorProbe { HI_RES_ON, HI_RES_OFF, HI_RES_READ, LOW_LATENCY_DIFF }
 
 @Composable
 internal fun DiagnosticsScreen(
@@ -70,6 +70,13 @@ internal fun DiagnosticsScreen(
                     enabled = probeEnabled && !data.loading,
                     onClick = { onProbe(VendorProbe.HI_RES_READ) },
                     key = VendorProbe.HI_RES_READ,
+                ),
+                SettingsItem(
+                    title = stringResource(R.string.vendor_probe_diff),
+                    icon = R.drawable.ic_settings_bluetooth_connected,
+                    enabled = !data.loading,
+                    onClick = { onProbe(VendorProbe.LOW_LATENCY_DIFF) },
+                    key = VendorProbe.LOW_LATENCY_DIFF,
                 ),
             ),
         )

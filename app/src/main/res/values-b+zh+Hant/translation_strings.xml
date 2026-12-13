@@ -262,4 +262,5 @@
     <string name="vendor_low_latency_title">低延遲模式</string>
     <string name="vendor_low_latency_caption">機制待確認：目前僅記錄選擇並匯出藍牙狀態</string>
     <string name="vendor_mode_recorded">已記錄選擇；系統低延遲開關暫無法由應用控制</string>
+    <string name="vendor_probe_diff">低延遲：對比最近兩次狀態快照</string>
 </resources>

@@ -18,4 +18,5 @@
     <string name="vendor_low_latency_title">低延迟模式</string>
     <string name="vendor_low_latency_caption">机制待确认：当前仅记录选择并导出蓝牙状态</string>
     <string name="vendor_mode_recorded">已记录选择；系统低延迟开关暂无法由应用控制</string>
+    <string name="vendor_probe_diff">低延迟：对比最近两次状态快照</string>
 </resources>

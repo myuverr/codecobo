@@ -20,4 +20,5 @@
     <string name="vendor_low_latency_title">Low latency mode</string>
     <string name="vendor_low_latency_caption">Not confirmed yet: this records the choice and exports the Bluetooth state</string>
     <string name="vendor_mode_recorded">Choice recorded; the system low-latency switch is not reachable from the app yet</string>
+    <string name="vendor_probe_diff">Low latency: compare the last two snapshots</string>
 </resources>

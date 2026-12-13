@@ -264,4 +264,5 @@
     <string name="vendor_low_latency_title">Modo de baixa latência</string>
     <string name="vendor_low_latency_caption">Ainda não confirmado: isto registra a escolha e exporta o estado do Bluetooth</string>
     <string name="vendor_mode_recorded">Escolha registrada; o interruptor de baixa latência do sistema ainda não pode ser controlado pelo app</string>
+    <string name="vendor_probe_diff">Baixa latência: comparar os dois últimos instantâneos</string>
 </resources>

@@ -47,6 +47,39 @@ class VendorModeStore(context: Context) {
         return read().modes[address].orEmpty()
     }
 
+    /**
+     * Keeps the last two state snapshots so a system switch can be compared without ADB: capture
+     * once with it off, capture again with it on, and read the difference.
+     */
+    fun recordSnapshot(address: String?, lines: List<String>) {
+        val address = ProfileStore.address(address) ?: return
+        val text = lines.joinToString("\n").take(MAX_SNAPSHOT)
+        execute {
+            val preferences = preferences()
+            val current = preferences.getString(currentKey(address), null)
+            preferences.edit {
+                if (current != null) putString(previousKey(address), current)
+                putString(currentKey(address), text)
+            }
+        }
+    }
+
+    fun diff(address: String?): List<String> {
+        val address = ProfileStore.address(address) ?: return listOf("diff=unavailable")
+        val preferences = preferences()
+        val previous = preferences.getString(previousKey(address), null)?.split('\n')
+        val current = preferences.getString(currentKey(address), null)?.split('\n')
+        if (previous == null || current == null) return listOf("diff=need_two_snapshots")
+        val before = previous.toSet()
+        val after = current.toSet()
+        return buildList {
+            add("diff previous_lines=${previous.size} current_lines=${current.size}")
+            for (line in previous) if (line !in after) add("- $line")
+            for (line in current) if (line !in before) add("+ $line")
+            if (size == 1) add("diff identical")
+        }
+    }
+
     fun set(address: String?, mode: VendorMode, enabled: Boolean) {
         val address = ProfileStore.address(address) ?: return
         execute {
@@ -70,6 +103,8 @@ class VendorModeStore(context: Context) {
     private fun preferences() = app.getSharedPreferences(NAME, Context.MODE_PRIVATE)
 
     private fun key(address: String, mode: VendorMode) = "$address|${mode.name}"
+    private fun currentKey(address: String) = "snapshot.current|$address"
+    private fun previousKey(address: String) = "snapshot.previous|$address"
 
     private fun execute(action: () -> Unit): Boolean = try {
         io.execute {
@@ -87,6 +122,7 @@ class VendorModeStore(context: Context) {
 
     private companion object {
         const val NAME = "vendor_modes"
+        const val MAX_SNAPSHOT = 32_768
         val io = ThreadPoolExecutor(
             1, 1, 0, TimeUnit.MILLISECONDS, ArrayBlockingQueue(64),
             { task -> Thread(task, "vendor-modes-io").apply { isDaemon = true } },

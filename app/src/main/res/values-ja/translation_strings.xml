@@ -262,4 +262,5 @@
     <string name="vendor_low_latency_title">低遅延モード</string>
     <string name="vendor_low_latency_caption">未確認: 選択を記録し、Bluetooth の状態を出力します</string>
     <string name="vendor_mode_recorded">選択を記録しました。システムの低遅延スイッチはアプリから操作できません</string>
+    <string name="vendor_probe_diff">低遅延: 直近2つの状態スナップショットを比較</string>
 </resources>
