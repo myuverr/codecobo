@@ -1,0 +1,15 @@
+O Codecobo é uma ferramenta de código aberto para configurar o áudio Bluetooth no Android. Personalize as configurações dos seus fones de ouvido e caixas de som Bluetooth e restaure automaticamente sua configuração ao reconectar.
+
+<ul>
+<li>Veja e alterne os codecs de áudio Bluetooth, incluindo SBC, AAC, aptX, LDAC e LHDC.</li>
+<li>Ajuste a taxa de amostragem, a profundidade de bits e o modo de canal.</li>
+<li>Ajuste a qualidade de reprodução do LDAC e do LHDC (V3/V4 e V5).</li>
+<li>Detecte e filtre automaticamente as taxas de bits LHDC disponíveis sem testar cada nível manualmente.</li>
+<li>Desative automaticamente o volume absoluto nos dispositivos de áudio Bluetooth que você escolher.</li>
+<li>Salve configurações de áudio por dispositivo e restaure-as automaticamente ao reconectar.</li>
+<li>Acompanhe a configuração de áudio Bluetooth atual em uma notificação permanente opcional.</li>
+</ul>
+
+Não é necessário root. O Shizuku só é necessário para desativar o volume absoluto e, opcionalmente, permite associar dispositivos sem a confirmação do sistema.
+
+O aplicativo não precisa de acesso à internet.
