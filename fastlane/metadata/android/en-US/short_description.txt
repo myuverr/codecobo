@@ -1,0 +1,1 @@
+Bluetooth codec switching, audio quality control and automatic profile restore
