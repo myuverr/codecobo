@@ -109,7 +109,8 @@ jobs:
             gh release upload "$TAG" "$APK" --clobber
             echo "::notice::Uploaded the APK to the existing release $TAG"
           else
-            gh release create "$TAG" "$APK" --prerelease \
-              --title "Codecobo $VERSION pre-release ($TAG)" \
+            # Not flagged as a pre-release: the repository front page only surfaces "Latest release".
+            gh release create "$TAG" "$APK" --latest \
+              --title "Codecobo $VERSION ($TAG)" \
               --notes-file .github/prerelease-notes.md
           fi
