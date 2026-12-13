@@ -59,8 +59,13 @@ jobs:
           CODECOBO_KEYSTORE_FILE: ${{ github.workspace }}/.github/signing/codecobo.p12
           CODECOBO_KEYSTORE_PASSWORD: codecobo
         run: |
+          set -o pipefail
           ./gradlew --no-daemon --no-configuration-cache --stacktrace \
-            --dependency-verification=strict lintRelease assembleRelease < /dev/null
+            --dependency-verification=strict lintRelease assembleRelease < /dev/null || {
+              echo "::warning::Build failed once; retrying in case a dependency fetch flaked"
+              ./gradlew --no-daemon --no-configuration-cache --stacktrace \
+                --dependency-verification=strict lintRelease assembleRelease < /dev/null
+            }
       - id: apk
         name: Verify and name the APK
         shell: python
