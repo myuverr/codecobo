@@ -2,27 +2,29 @@
 <resources xmlns:tools="http://schemas.android.com/tools" tools:locale="en">
     <string name="page_back">Back</string>
     <string name="page_refresh">Refresh records</string>
-    <string name="library_paused">All automatic restores paused</string>
+    <string name="library_codec_restore">Codec auto-restore</string>
+    <string name="library_paused">Paused for all devices</string>
     <plurals name="library_enabled_count">
-        <item quantity="one">Enabled for %1$d headphone</item>
-        <item quantity="other">Enabled for %1$d headphones</item>
+        <item quantity="one">Enabled for %1$d device</item>
+        <item quantity="other">Enabled for %1$d devices</item>
     </plurals>
     <string name="library_empty">No saved configurations yet</string>
-    <string name="library_empty_hint">Connect your headphones, choose audio settings on Home, then save.</string>
+    <string name="library_empty_hint">Connect headphones, then save a codec configuration or set a device preference on Home.</string>
     <string name="library_association_id">Association #%1$d</string>
     <string name="library_connected">Connected</string>
     <string name="library_offline">Disconnected</string>
-    <string name="library_saved_target">Saved configuration</string>
+    <string name="library_saved_target">Saved codec configuration</string>
+    <string name="library_device_preferences">Device preferences</string>
+    <string name="library_volume_read_failed">Could not read saved device preferences.</string>
     <string name="library_restore_label">Automatic restore · %1$s</string>
-    <string name="library_no_saved">No saved configuration</string>
     <string name="library_actual">Actual device output</string>
     <string name="library_actual_last">Last device output reading</string>
     <string name="library_actual_unknown">Not read yet</string>
     <string name="library_edit">Edit on Home</string>
     <string name="library_edit_offline">Connect to edit on Home</string>
-    <string name="library_gone">This record no longer exists</string>
+    <string name="library_association_missing">This Android companion association no longer exists</string>
     <string name="library_changed">The configuration changed. Close this page and check it again.</string>
-    <string name="library_delete_question">Delete the saved configuration?</string>
+    <string name="library_delete_question">Delete the saved codec configuration?</string>
     <string name="library_pause_all">Pause all</string>
     <string name="library_resume_all">Resume</string>
     <string name="library_restore_paused_title">Automatic restore paused</string>

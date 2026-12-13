@@ -4,48 +4,102 @@ package com.myuverr.codecobo.ui.library
 
 import androidx.navigation3.runtime.NavKey
 import com.myuverr.codecobo.controller.ScreenState
+import com.myuverr.codecobo.controller.SubmissionFeedback
+import com.myuverr.codecobo.core.AbsoluteVolumeWork
 import com.myuverr.codecobo.core.DeviceProfile
 import com.myuverr.codecobo.platform.BluetoothRepository.Snapshot
-import com.myuverr.codecobo.ui.management.*
-
+import com.myuverr.codecobo.platform.ProfileObservation
+import com.myuverr.codecobo.platform.ProfileStore
+import com.myuverr.codecobo.ui.management.ManagementData
 import kotlinx.serialization.Serializable
 
 @Serializable
-internal data class DeviceKey(val address: String?, val associationId: Int? = null) : NavKey
+internal data class DeviceKey(val address: String?, val associationId: Int? = null) : NavKey {
+    val fromLibrary get() = associationId == null
+}
+
+internal enum class AssociationStatus { READING, UNAVAILABLE, PRESENT, MISSING }
 
 internal data class DeviceDetail(
     val key: DeviceKey,
     val name: String?,
+    val preferenceName: String?,
     val saved: DeviceProfile?,
-    val connected: Boolean,
+    val volumeDisabled: Boolean,
+    val connected: Boolean?,
     val actual: Snapshot?,
 )
 
 internal data class LibraryState(
     val connection: ScreenState? = null,
     val data: ManagementData = ManagementData(loading = true),
+    val profiles: ProfileObservation = ProfileObservation(),
+    val volume: AbsoluteVolumeWork.Preferences = AbsoluteVolumeWork.Preferences(),
+    val devicesKnown: Boolean = false,
 ) {
-    /**
-     * Metadata reads can finish after the user changed the pause preference, so the newest
-     * preference from the audio state wins over the one carried by an older read.
-     */
-    fun withMetadata(metadata: ManagementData, latestPaused: Boolean?): LibraryState =
-        copy(data = metadata.copy(restorePaused = latestPaused ?: metadata.restorePaused))
+    val savedProfiles = profiles.facts?.profiles.orEmpty()
+    private val profilesByAddress = savedProfiles.mapNotNull { profile ->
+        ProfileStore.address(profile.address)?.let { it to profile }
+    }.toMap()
+    // Use committed membership, not effective runtime demand during a write.
+    private val volumeRecords = volume.records.orEmpty()
+    val libraryDevices get() = (profilesByAddress.keys + volumeRecords.keys)
+        .mapNotNull { detail(DeviceKey(it)) }
+        .sortedWith(compareByDescending<DeviceDetail> { it.connected == true }
+            .thenBy(String.CASE_INSENSITIVE_ORDER) { it.name ?: it.key.address.orEmpty() }
+            .thenBy { it.key.address })
+    val paused get() = profiles.facts?.paused == true
+    val profilesKnown get() = profiles.facts != null && !profiles.readFailed
+    val readingProfiles get() = profiles.facts == null && !profiles.readFailed
+    val savedContentKnown get() = profilesKnown && volume.records != null
+    val readingSavedContent get() = readingProfiles || (volume.records == null && !volume.readFailed)
+
+    fun shouldReturnToLibrary(key: DeviceKey): Boolean {
+        if (!key.fromLibrary || !savedContentKnown) return false
+        val address = ProfileStore.address(key.address)
+        if (address in volume.edits || hasSavedContentAt(address)) return false
+        val submission = connection?.submissionFeedback ?: return true
+        return !(submission.address == address && submission.intent.saves &&
+            submission.status == SubmissionFeedback.Status.RUNNING)
+    }
+
+    fun hasSavedContent(key: DeviceKey): Boolean = hasSavedContentAt(ProfileStore.address(key.address))
+
+    private fun hasSavedContentAt(address: String?): Boolean = address in profilesByAddress || address in volumeRecords
+
+    fun associationStatus(key: DeviceKey): AssociationStatus? {
+        val id = key.associationId ?: return null
+        return when {
+            data.loading -> AssociationStatus.READING
+            data.associationError != null -> AssociationStatus.UNAVAILABLE
+            data.associations.any { it.id == id } -> AssociationStatus.PRESENT
+            else -> AssociationStatus.MISSING
+        }
+    }
+
+    fun profile(address: String?): DeviceProfile? = profilesByAddress[ProfileStore.address(address)]
 
     fun detail(key: DeviceKey): DeviceDetail? {
-        val saved = data.profiles.find { sameAddress(it.address, key.address) }
+        val keyAddress = ProfileStore.address(key.address)
         val association = data.associations.find {
-            if (key.associationId != null) it.id == key.associationId else sameAddress(it.address, key.address)
+            if (key.fromLibrary) keyAddress != null && keyAddress == ProfileStore.address(it.address)
+            else it.id == key.associationId
         }
-        val device = connection?.devices?.find { sameAddress(it.address, key.address) }
-        if (saved == null && association == null && device == null) return null
+        val address = keyAddress ?: ProfileStore.address(association?.address)
+        val saved = profilesByAddress[address]
+        val volumeDisabled = address in volumeRecords
+        val device = address?.let { target -> connection?.devices?.find { target == ProfileStore.address(it.address) } }
+        if (saved == null && !volumeDisabled && (key.fromLibrary || (association == null && device == null))) return null
+
+        val name = sequenceOf(saved?.name, device?.knownName, association?.name, volumeRecords[address])
+            .filterNotNull().firstOrNull { it.isNotBlank() && !it.equals(address, ignoreCase = true) }
+        val preferenceName = device?.knownName?.takeUnless { it.equals(address, ignoreCase = true) } ?: name
+        val connected = (device != null).takeIf {
+            address != null && devicesKnown && connection?.bluetoothPermission == true
+        }
         return DeviceDetail(
-            key, saved?.name ?: device?.name ?: association?.name?.takeIf { it.isNotBlank() },
-            saved, device != null,
-            connection?.snapshot?.takeIf { device != null && sameAddress(connection.selectedAddress, key.address) },
+            key.copy(address = address), name, preferenceName, saved, volumeDisabled, connected,
+            connection?.snapshot?.takeIf { connected == true && address == ProfileStore.address(connection.selectedAddress) },
         )
     }
 }
-
-internal fun sameAddress(a: String?, b: String?): Boolean =
-    a != null && b != null && a.equals(b, ignoreCase = true)

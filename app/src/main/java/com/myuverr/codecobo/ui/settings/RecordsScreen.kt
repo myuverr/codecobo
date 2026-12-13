@@ -10,6 +10,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import com.myuverr.codecobo.R
+import com.myuverr.codecobo.platform.ProfileObservation
 import com.myuverr.codecobo.ui.components.*
 import com.myuverr.codecobo.ui.management.ManagementData
 import com.myuverr.codecobo.ui.management.OwnAssociation
@@ -17,20 +18,27 @@ import com.myuverr.codecobo.ui.management.OwnAssociation
 @Composable
 internal fun RecordsScreen(
     data: ManagementData,
+    profiles: ProfileObservation,
     onBack: () -> Unit,
     onRefresh: () -> Unit,
     onOpen: (OwnAssociation) -> Unit,
 ) {
-    val rows = remember(data.associations, data.profiles) { associationRows(data.associations, data.profiles) }
+    val saved = profiles.facts?.profiles
+    val rows = remember(data.associations, saved) { associationRows(data.associations, saved.orEmpty()) }
     PageLayout(stringResource(R.string.settings_records), onBack, onRefresh) {
-        when {
-            data.loading -> LinearProgressIndicator(Modifier.fillMaxWidth())
-            data.associationError != null -> PageNote(stringResource(R.string.notice_association_read_failed))
-            data.readError != null -> PageNote(stringResource(R.string.notice_read_failed))
-            rows.isEmpty() -> PageNote(stringResource(R.string.settings_no_associations))
+        if (data.loading || (rows.isNotEmpty() && saved == null && !profiles.readFailed)) {
+            LinearProgressIndicator(Modifier.fillMaxWidth())
         }
-        AssociationGroup(rows.filterNot { it.saved }, R.string.settings_records_unsaved, onOpen)
-        AssociationGroup(rows.filter { it.saved }, R.string.settings_records_saved, onOpen)
+        if (data.associationError != null) PageNote(stringResource(R.string.notice_association_read_failed))
+        else if (!data.loading && rows.isEmpty()) PageNote(stringResource(R.string.settings_no_associations))
+
+        if (saved == null) {
+            if (rows.isNotEmpty() && profiles.readFailed) PageNote(stringResource(R.string.notice_profile_read_failed))
+            AssociationGroup(rows, null, onOpen)
+        } else {
+            AssociationGroup(rows.filterNot { it.saved }, R.string.settings_records_unsaved, onOpen)
+            AssociationGroup(rows.filter { it.saved }, R.string.settings_records_saved, onOpen)
+        }
     }
 }
 
@@ -38,11 +46,11 @@ internal fun RecordsScreen(
 @Composable
 private fun AssociationGroup(
     rows: List<AssociationRow>,
-    @StringRes heading: Int,
+    @StringRes heading: Int?,
     onOpen: (OwnAssociation) -> Unit,
 ) {
     if (rows.isEmpty()) return
-    SectionLabel(stringResource(heading))
+    if (heading != null) SectionLabel(stringResource(heading))
     SettingsGroup(
         rows.map { row ->
             SettingsItem(

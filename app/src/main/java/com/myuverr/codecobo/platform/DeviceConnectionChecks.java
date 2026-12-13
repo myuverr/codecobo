@@ -7,9 +7,10 @@ import android.os.*;
 import com.myuverr.codecobo.core.WriteArbiter;
 import java.util.*;
 import java.util.concurrent.*;
+import java.util.function.BooleanSupplier;
 
 /** Resolves connected devices from system events with bounded waits. */
-public final class DeviceConnectionChecks {
+final class DeviceConnectionChecks {
     private DeviceConnectionChecks() {}
     private static final Handler main = new Handler(Looper.getMainLooper());
     private static final ExecutorService worker = Executors.newSingleThreadExecutor();
@@ -17,21 +18,33 @@ public final class DeviceConnectionChecks {
 
     /** Receipt deadline includes time queued behind Binder calls. */
     static final class Completion implements Runnable {
-        final Context context;
-        final Runnable callback;
-        volatile boolean expired;
-        boolean completed;
-        final Runnable deadline = () -> {
-            expired = true;
-            run();
-        };
+        private final Context context;
+        private final Runnable callback;
+        private static final long RECEIPT_BUDGET_MILLIS = 10_000;
+        final long deadline = SystemClock.elapsedRealtime() + RECEIPT_BUDGET_MILLIS;
+        final long probeVersion;
+        final String id = RestoreTrace.id();
+        private boolean completed;
         Completion(Context context, Runnable callback) {
+            this(context, callback, WriteArbiter.SHARED.probeVersion());
+        }
+        Completion(Context context, Runnable callback, long probeVersion) {
             this.context = context;
             this.callback = callback;
-            main.postDelayed(deadline, 10_000);
+            this.probeVersion = probeVersion;
+            if (callback != null)
+                main.postDelayed(this, Math.max(0, deadline - SystemClock.elapsedRealtime()));
+        }
+        boolean isExpired() {
+            return SystemClock.elapsedRealtime() >= deadline;
+        }
+        boolean canRestore() {
+            return !isExpired() && WriteArbiter.SHARED.automaticEligible(probeVersion);
         }
         @Override
         public void run() {
+            if (callback == null)
+                return;
             if (Looper.myLooper() != main.getLooper()) {
                 main.post(this);
                 return;
@@ -39,32 +52,39 @@ public final class DeviceConnectionChecks {
             if (completed)
                 return;
             completed = true;
-            main.removeCallbacks(deadline);
+            main.removeCallbacks(this);
             try {
-                if (callback != null)
-                    callback.run();
+                callback.run();
             } catch (RuntimeException e) {
                 RestoreTrace.failure(context, "", "connection_check", "connection.receipt_failed", e);
             }
         }
     }
     private record Request(String address, boolean appearing, boolean restore, String source, Completion done,
-        long epoch, int associationId, boolean companion, String id, long queuedProbeVersion) {
-        String key() {
-            return (companion ? "association=" + associationId + "|" : "") + String.valueOf(address) + "|"
-                + restore;
+        long epoch, int associationId, long session, BooleanSupplier eligible) {
+        boolean current() {
+            return !done.isExpired() && eligible.getAsBoolean();
+        }
+        boolean companion() {
+            return associationId >= 0;
+        }
+        RequestKey key() {
+            // A later appearance cannot replace a queued, targeted disappearance check.
+            return new RequestKey(address, restore, associationId, companion() && appearing, session);
         }
     }
+    private record RequestKey(String address, boolean restore, int associationId, boolean appearing, long session) {}
     private static final class State {
         final Context context;
-        final LinkedHashMap<String, Request> pending = new LinkedHashMap<>();
+        final LinkedHashMap<RequestKey, Request> pending = new LinkedHashMap<>();
         Job active;
         State(Context context) {
             this.context = context;
         }
         void enqueue(Request request) {
-            if (pending.containsKey(request.key())) {
-                Request old = pending.put(request.key(), request);
+            var key = request.key();
+            if (pending.containsKey(key)) {
+                Request old = pending.put(key, request);
                 old.done().run();
                 return;
             }
@@ -73,7 +93,7 @@ public final class DeviceConnectionChecks {
                 request.done().run();
                 return;
             }
-            pending.put(request.key(), request);
+            pending.put(key, request);
             next();
         }
         void next() {
@@ -81,8 +101,9 @@ public final class DeviceConnectionChecks {
                 var first = pending.entrySet().iterator();
                 Request request = first.next().getValue();
                 first.remove();
-                if (request.done().expired) {
-                    log(request, "connection.request_expired", "reason=receipt_expired");
+                if (!request.current()) {
+                    log(request, "connection.request_expired", "reason=expired_or_no_longer_eligible");
+                    request.done().run();
                     continue;
                 }
                 active = new Job(this, request);
@@ -92,7 +113,7 @@ public final class DeviceConnectionChecks {
                 states.remove(context);
         }
         void log(Request r, String stage, String detail) {
-            RestoreTrace.event(context, r.id(), r.source(), stage, detail);
+            RestoreTrace.event(context, r.done().id, r.source(), stage, detail);
         }
     }
     private static final class Job {
@@ -100,12 +121,10 @@ public final class DeviceConnectionChecks {
         final Request request;
         BluetoothRuntime.Lease lease;
         volatile boolean valid = true;
-        volatile String targetAddress;
         final Runnable timeout = this::timeout;
         Job(State state, Request request) {
             this.state = state;
             this.request = request;
-            targetAddress = request.address();
         }
         void timeout() {
             if (!valid)
@@ -132,28 +151,26 @@ public final class DeviceConnectionChecks {
             }
         }
         void read() {
-            List<BluetoothRepository.DeviceInfo> found = List.of();
+            List<BluetoothRepository.DeviceInfo> found = null;
             Throwable error = null;
             long generation = 0;
             boolean eligible = true;
             var repository = lease.repository();
+            String address = request.address();
             try {
                 if (request.companion()) {
-                    targetAddress =
-                        DevicePresence.resolve(state.context, request.associationId(), request.address());
-                    eligible = targetAddress != null && DevicePresence.wanted(state.context, targetAddress);
+                    eligible = address != null && address.equals(DevicePresence.resolve(state.context, request.associationId()))
+                        && DevicePresence.codecWanted(state.context, address);
                 }
-                for (int i = 0; eligible && i < 20 && valid && !request.done().expired; i++) {
+                for (int i = 0; eligible && i < 20 && valid && request.current(); i++) {
                     if (!repository.enabled())
                         break;
                     generation = repository.getConnectionGeneration();
                     try {
-                        found = repository.devices()
-                                    .stream()
-                                    .filter(d -> !repository.disconnectedHint(d.getAddress()))
-                                    .collect(java.util.stream.Collectors.toList());
-                        boolean ready = targetAddress == null || !request.appearing()
-                            || found.stream().anyMatch(d -> d.getAddress().equals(targetAddress));
+                        found = repository.devices();
+                        boolean ready = address == null || !request.appearing()
+                            || found.stream().anyMatch(d -> d.getAddress().equals(address)
+                                && !repository.disconnectedHint(d.getAddress()));
                         if (ready || i == 19)
                             break;
                     } catch (SecurityException e) {
@@ -168,13 +185,13 @@ public final class DeviceConnectionChecks {
                 error = e;
             }
             try {
-                if (valid && !request.done().expired) {
+                if (valid && request.current()) {
                     if (!eligible)
                         state.log(request, "connection.presence_skipped",
                             "reason=association_invalid_or_no_enabled_features");
                     else if (error != null)
                         failed(error);
-                    else if (generation == repository.getConnectionGeneration())
+                    else if (found != null && generation == repository.getConnectionGeneration())
                         dispatch(found, generation);
                     else
                         state.log(request, "connection.check_stale", "reason=connection_generation_changed");
@@ -185,16 +202,24 @@ public final class DeviceConnectionChecks {
                 main.post(this::finish);
             }
         }
-        void dispatch(List<BluetoothRepository.DeviceInfo> devices, long observedGeneration) {
+        void dispatch(List<BluetoothRepository.DeviceInfo> observed, long observedGeneration) {
             Context c = state.context;
-            if (!StatusNotifications.nearby(c))
+            String address = request.address();
+            if (!StatusNotifications.nearby(c)
+                || request.companion() && !DevicePresence.codecWanted(c, address))
                 return;
+            if (!canDispatch(observedGeneration))
+                return;
+            var devices = observed.stream()
+                .filter(d -> !lease.repository().disconnectedHint(d.getAddress()))
+                .collect(java.util.stream.Collectors.toList());
             var store = new ProfileStore(c);
-            if (targetAddress != null && !request.appearing()
-                && devices.stream().noneMatch(d -> d.getAddress().equals(targetAddress)))
-                store.connection(targetAddress, false);
-            if (!valid || request.done().expired
-                || observedGeneration != lease.repository().getConnectionGeneration())
+            // A CDM transport fall asks whether A2DP is actually absent, not whether a hint hid it.
+            var disconnectEvidence = request.companion() ? observed : devices;
+            if (address != null && !request.appearing()
+                && disconnectEvidence.stream().noneMatch(d -> d.getAddress().equals(address)))
+                store.connection(address, false, () -> canDispatch(observedGeneration));
+            if (!canDispatch(observedGeneration))
                 return;
             if (StatusNotifications.enabled(c)
                 && (request.restore() || request.epoch() == StatusNotifications.generation(c))) {
@@ -206,28 +231,30 @@ public final class DeviceConnectionChecks {
                 state.log(request, "connection.no_devices", "restore_not_requested=true");
                 return;
             }
-            if (request.restore() && store.active()) {
+            if (request.restore() && request.done().canRestore() && store.active()) {
                 for (var device : devices) {
                     // Presence can retry a recorded A2DP connection, but observing an online device isn't a new connection.
-                    long session = store.pendingRestoreSession(device.getAddress());
-                    if (session == 0)
+                    if (request.session() != 0 && !device.getAddress().equals(address))
                         continue;
-                    if (valid && !request.done().expired
-                        && observedGeneration == lease.repository().getConnectionGeneration())
+                    long session = store.pendingRestoreSession(device.getAddress());
+                    if (session == 0 || request.session() != 0 && request.session() != session)
+                        continue;
+                    if (canDispatch(observedGeneration))
                         // Keep the receipt through dispatch, not merely through I/O queue admission.
                         RestoreService
-                            .requestCheck(c, device.getAddress(), request.source(), request.id(), session,
-                                request.queuedProbeVersion(),
-                                ()
-                                    -> valid && !request.done().expired
-                                    && observedGeneration == lease.repository().getConnectionGeneration())
+                            .requestCheck(c, device.getAddress(), request.source(), request.done().id, session,
+                                request.done().probeVersion, request.done().deadline,
+                                () -> canDispatch(observedGeneration))
                             .join();
                 }
             }
             state.log(request, "connection.check_ready", "actualCount=" + devices.size());
         }
+        boolean canDispatch(long observedGeneration) {
+            return valid && request.current() && observedGeneration == lease.repository().getConnectionGeneration();
+        }
         void failed(Throwable e) {
-            RestoreTrace.failure(state.context, request.id(), request.source(), "connection.check_failed", e);
+            RestoreTrace.failure(state.context, request.done().id, request.source(), "connection.check_failed", e);
             try {
                 if (StatusNotifications.enabled(state.context))
                     StatusNotifications.note(
@@ -242,7 +269,7 @@ public final class DeviceConnectionChecks {
                 lease.close();
             } catch (RuntimeException e) {
                 RestoreTrace.failure(
-                    state.context, request.id(), request.source(), "bluetooth.release_failed", e);
+                    state.context, request.done().id, request.source(), "bluetooth.release_failed", e);
             }
         }
         void finish() {
@@ -256,24 +283,20 @@ public final class DeviceConnectionChecks {
             state.next();
         }
     }
-    public static void request(
-        Context context, String address, boolean appearing, boolean restore, String source, Runnable done) {
-        requestWithReceipt(context, address, appearing, restore, source,
-            new Completion(context.getApplicationContext(), done));
-    }
     static void requestWithReceipt(Context context, String address, boolean appearing, boolean restore,
-        String source, Completion completion) {
-        Context app = context.getApplicationContext();
-        Request request = new Request(ProfileStore.address(address), appearing, restore, source, completion,
-            StatusNotifications.generation(app), -1, false, RestoreTrace.id(),
-            WriteArbiter.SHARED.probeVersion());
-        main.post(() -> states.computeIfAbsent(app, State::new).enqueue(request));
+        String source, Completion receipt, BooleanSupplier eligible) {
+        enqueue(context, address, appearing, restore, source, receipt, -1, 0, eligible);
     }
-    static void associated(Context context, int associationId, String address, boolean appearing) {
+    static void associated(Context context, int associationId, String address, boolean appearing, Completion receipt,
+        long session, BooleanSupplier stillPresent) {
+        enqueue(context, address, appearing, true,
+            session == 0 ? "companion_presence" : "companion_committed_connection", receipt, associationId, session, stillPresent);
+    }
+    private static void enqueue(Context context, String address, boolean appearing, boolean restore,
+        String source, Completion receipt, int associationId, long session, BooleanSupplier stillPresent) {
         Context app = context.getApplicationContext();
-        Request request = new Request(ProfileStore.address(address), appearing, true, "companion_presence",
-            new Completion(app, null), StatusNotifications.generation(app), associationId, true,
-            RestoreTrace.id(), WriteArbiter.SHARED.probeVersion());
+        Request request = new Request(ProfileStore.address(address), appearing, restore, source, receipt,
+            StatusNotifications.generation(app), associationId, session, stillPresent);
         main.post(() -> states.computeIfAbsent(app, State::new).enqueue(request));
     }
 }

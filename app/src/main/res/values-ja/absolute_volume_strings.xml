@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-License-Identifier: MPL-2.0 -->
+<resources>
+    <string name="home_absolute_volume_hint">絶対音量の設定</string>
+    <string name="home_device_picker_hint">デバイスの選択と絶対音量</string>
+    <string name="home_device_preferences_for">%1$s の設定</string>
+    <string name="volume_disable">絶対音量を無効にする</string>
+    <string name="volume_access_required">Shizuku が必要です</string>
+    <string name="volume_access_unavailable">Shizuku を利用できないため、現在は適用できません。</string>
+    <string name="volume_check_access">アクセス設定を確認</string>
+    <string name="volume_turned_off">オフにしました。音量調整が元に戻らない場合は、接続し直してみてください。</string>
+    <string name="volume_not_applied">保存しましたが、今回は適用できませんでした。</string>
+    <string name="volume_save_failed">保存できませんでした。もう一度お試しください。</string>
+    <string name="notification_volume_title">音量設定を適用中</string>
+    <string name="volume_reading">読み込み中…</string>
+    <string name="volume_read_failed">設定を読み込めませんでした。</string>
+</resources>

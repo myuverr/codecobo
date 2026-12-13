@@ -93,9 +93,9 @@ internal class LhdcProbeViewModel(private val app: Application) : AndroidViewMod
         val associations = CompanionAssociations(app)
         val task = LhdcProbeRun(
             ownsConnection = {
-                lease.current() && bluetooth.hasPermission() && bluetooth.connectionGeneration == connection
+                lease.current() && bluetooth.connectionGeneration == connection
             },
-            associated = { associations.associated(address) },
+            associated = { bluetooth.hasPermission() && associations.associated(address) },
         )
         run = task
         running = Running(LhdcProbePhase.Preparing)

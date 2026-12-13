@@ -61,10 +61,6 @@
     <string name="controller_restore_enabled">Restauração ativada para este dispositivo</string>
     <string name="controller_restore_disabled">Restauração desativada para este dispositivo</string>
     <string name="controller_restore_change_failed">Não foi possível alterar as configurações de restauração</string>
-    <string name="controller_profile_change_failed">Não foi possível atualizar as configurações</string>
-    <string name="controller_profile_deleted">Configuração excluída</string>
-    <string name="controller_restore_paused">Todas as restaurações automáticas estão pausadas</string>
-    <string name="controller_restore_resumed">Restauração automática retomada</string>
     <!-- home_strings.xml -->
     <string name="home_loading_title">Lendo o status do Bluetooth</string>
     <string name="home_permission_title">É necessária a permissão de dispositivos por perto</string>
@@ -100,9 +96,7 @@
     <string name="home_state_target">Configuração desejada</string>
     <string name="home_state_actual">Saída do dispositivo</string>
     <string name="home_state_none">Não selecionado</string>
-    <string name="home_connected">Conectado</string>
     <string name="home_saved_caption">Salvo: %1$s · %2$s</string>
-    <string name="home_restore_description">Restaurar a configuração salva quando este dispositivo se conectar</string>
     <string name="home_prepare_heading">Carregue primeiro as opções de áudio</string>
     <string name="home_nav_control">Início</string>
     <string name="home_nav_headphones">Biblioteca</string>
@@ -125,28 +119,30 @@
     <!-- library_strings.xml -->
     <string name="page_back">Voltar</string>
     <string name="page_refresh">Atualizar registros</string>
-    <string name="library_paused">Todas as restaurações automáticas estão pausadas</string>
+    <string name="library_codec_restore">Restauração automática do codec</string>
+    <string name="library_paused">Pausada em todos os dispositivos</string>
     <plurals name="library_enabled_count">
         <item quantity="one">Dispositivos com restauração ativa: %1$d</item>
         <item quantity="many">Dispositivos com restauração ativa: %1$d</item>
         <item quantity="other">Dispositivos com restauração ativa: %1$d</item>
     </plurals>
     <string name="library_empty">Nenhuma configuração salva ainda</string>
-    <string name="library_empty_hint">Conecte os fones, escolha as configurações de áudio no Início e salve.</string>
+    <string name="library_empty_hint">Conecte os fones e salve uma configuração do codec ou ajuste uma preferência do dispositivo no Início.</string>
     <string name="library_association_id">Associação nº %1$d</string>
     <string name="library_connected">Conectado</string>
     <string name="library_offline">Desconectado</string>
-    <string name="library_saved_target">Configuração salva</string>
+    <string name="library_saved_target">Configuração salva do codec</string>
+    <string name="library_device_preferences">Preferências do dispositivo</string>
+    <string name="library_volume_read_failed">Não foi possível ler as preferências salvas do dispositivo.</string>
     <string name="library_restore_label">Restauração automática · %1$s</string>
-    <string name="library_no_saved">Nenhuma configuração salva</string>
     <string name="library_actual">Saída real do dispositivo</string>
     <string name="library_actual_last">Última leitura da saída do dispositivo</string>
     <string name="library_actual_unknown">Ainda não lido</string>
     <string name="library_edit">Editar no Início</string>
     <string name="library_edit_offline">Conecte para editar no Início</string>
-    <string name="library_gone">Este registro não existe mais</string>
+    <string name="library_association_missing">Esta associação de dispositivo do Android não existe mais</string>
     <string name="library_changed">A configuração mudou. Feche esta página e abra novamente.</string>
-    <string name="library_delete_question">Excluir a configuração salva?</string>
+    <string name="library_delete_question">Excluir a configuração salva do codec?</string>
     <string name="library_pause_all">Pausar tudo</string>
     <string name="library_resume_all">Retomar</string>
     <string name="library_restore_paused_title">Restauração automática pausada</string>
@@ -227,8 +223,8 @@
     <string name="settings_not_allowed">Não permitido</string>
     <string name="settings_mode">Acesso Bluetooth</string>
     <string name="settings_records">Dispositivos associados</string>
-    <string name="settings_records_unsaved">Não salvas</string>
-    <string name="settings_records_saved">Salvas</string>
+    <string name="settings_records_unsaved">Sem configuração de codec salva</string>
+    <string name="settings_records_saved">Com configuração de codec salva</string>
     <string name="settings_battery">Otimização da bateria</string>
     <string name="settings_battery_hint">Pedir ao Android para ignorar a otimização da bateria</string>
     <string name="settings_battery_on">Isento</string>
@@ -240,15 +236,14 @@
     <string name="settings_tool">Configure o codec de áudio Bluetooth e salve ajustes por dispositivo para restauração automática</string>
     <string name="settings_version">Versão %1$s</string>
     <string name="settings_licenses">Licenças de código aberto</string>
-    <string name="settings_mode_plain_hint">Confirme a associação do dispositivo na caixa de diálogo do sistema</string>
-    <string name="settings_mode_shizuku_hint">Autorizar a associação do dispositivo por um serviço compatível com Shizuku API</string>
+    <string name="settings_mode_plain_hint">Configure codecs sem o Shizuku. Confirme a associação no diálogo do sistema.</string>
+    <string name="settings_mode_shizuku_hint">Auxilia na associação e permite desativar o volume absoluto em dispositivos específicos.</string>
     <string name="settings_no_associations">Nenhum dispositivo associado</string>
     <string name="language_name">Português (Brasil)</string>
     <!-- strings.xml -->
     <string name="access_mode_system">Acesso pelo sistema</string>
     <string name="saved_profiles_section">Configurações salvas</string>
-    <string name="profile_delete">Excluir configuração</string>
-    <string name="profile_delete_explanation">Exclui as configurações salvas e desativa a restauração automática deste dispositivo. Não pode ser desfeito!</string>
+    <string name="profile_delete">Excluir configuração do codec</string>
     <string name="restore_diagnostics_copy">Copiar registro</string>
     <string name="restore_diagnostics_clear">Limpar registro</string>
     <string name="notice_status_nearby_required">Permita o acesso a dispositivos por perto antes de ativar a notificação de status.</string>

@@ -34,9 +34,7 @@
     <string name="home_state_target">Target setting</string>
     <string name="home_state_actual">Device output</string>
     <string name="home_state_none">Not selected</string>
-    <string name="home_connected">Connected</string>
     <string name="home_saved_caption">Saved: %1$s · %2$s</string>
-    <string name="home_restore_description">Restore the saved configuration when this device connects</string>
     <string name="home_prepare_heading">Load audio options first</string>
     <string name="home_nav_control">Home</string>
     <string name="home_nav_headphones">Library</string>

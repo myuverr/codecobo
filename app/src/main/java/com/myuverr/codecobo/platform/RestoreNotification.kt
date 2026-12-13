@@ -12,26 +12,27 @@ import com.myuverr.codecobo.R
 import com.myuverr.codecobo.ui.MainActivity
 
 internal object RestoreNotification {
-    @JvmStatic
-    fun build(context: Context): Notification {
+    fun build(context: Context, volumeOnly: Boolean, pauseAvailable: Boolean): Notification {
         context.getSystemService(NotificationManager::class.java).createNotificationChannel(
             NotificationChannel(RestoreService.CHANNEL, context.getString(R.string.notification_restore_channel),
                 NotificationManager.IMPORTANCE_LOW))
         val open = PendingIntent.getActivity(context, 0, Intent(context, MainActivity::class.java),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
-        val pause = PendingIntent.getService(context, 1,
-            Intent(context, RestoreService::class.java).setAction(RestoreService.PAUSE),
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
-        return Notification.Builder(context, RestoreService.CHANNEL)
+        val builder = Notification.Builder(context, RestoreService.CHANNEL)
             .setSmallIcon(R.drawable.ic_headphones)
-            .setContentTitle(context.getString(R.string.notification_restore_title))
-            .setContentText(context.getString(R.string.notification_restore_body))
+            .setContentTitle(context.getString(if (volumeOnly) R.string.notification_volume_title else R.string.notification_restore_title))
             .setContentIntent(open)
             .setOngoing(true)
             .setOnlyAlertOnce(true)
             .setCategory(Notification.CATEGORY_SERVICE)
-            .addAction(Notification.Action.Builder(null,
-                context.getString(R.string.notification_restore_pause), pause).build())
-            .build()
+        if (!volumeOnly) builder.setContentText(context.getString(R.string.notification_restore_body))
+        if (pauseAvailable) {
+            val pause = PendingIntent.getService(context, 1,
+                Intent(context, RestoreService::class.java).setAction(RestoreService.PAUSE),
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+            builder.addAction(Notification.Action.Builder(null,
+                    context.getString(R.string.notification_restore_pause), pause).build())
+        }
+        return builder.build()
     }
 }

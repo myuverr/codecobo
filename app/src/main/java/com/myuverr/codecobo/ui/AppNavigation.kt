@@ -33,7 +33,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.navigation3.runtime.NavKey
 import androidx.navigation3.runtime.entryProvider
@@ -101,7 +100,13 @@ internal fun AppNavigation(
     val currentRoute = backStack.last()
     val showingTabs = currentRoute == MainTabs
     val showingHome = showingTabs && selectedTab == TopLevelPage.CONTROL
+    val showingLibrary = showingTabs && selectedTab == TopLevelPage.HEADPHONES
     val overlay = remember { FloatingOverlayState() }
+
+    fun openDeviceAccess(from: NavKey) {
+        if (backStack.last() == from) backStack.add(SettingsRoute.ACCESS_WITH_MODE)
+    }
+
     val homeActions = remember(home, backStack, onSelectDevice, onOpenBluetooth, onOpenProbe, onDismissProbeIntro) {
         HomeActions(
             onDeviceSelected = { address -> if (home.selectDevice(address)) onSelectDevice(address) },
@@ -112,6 +117,7 @@ internal fun AppNavigation(
                 selectedTab = TopLevelPage.SETTINGS
                 backStack.add(SettingsRoute.ACCESS)
             },
+            onOpenDeviceAccess = { openDeviceAccess(MainTabs) },
             onRestoreChanged = home::setRestore,
             onOpenProbe = onOpenProbe,
             onDismissProbeIntro = onDismissProbeIntro,
@@ -123,6 +129,12 @@ internal fun AppNavigation(
         if (backStack.size == 1) return
         if (backStack.last() is DeviceKey) library.clearFeedback()
         backStack.removeAt(backStack.lastIndex)
+    }
+
+    fun popDevice(device: DeviceKey): Boolean {
+        if (backStack.last() != device) return false
+        goBack()
+        return true
     }
 
     val activeSection = if (currentRoute is DeviceKey) TopLevelPage.HEADPHONES else selectedTab
@@ -161,8 +173,10 @@ internal fun AppNavigation(
                         Box(Modifier.fillMaxSize()) {
                             TopLevelTrack(selectedTab.takeIf { showingTabs }, tabPosition) { page ->
                                 when (page) {
-                                    TopLevelPage.CONTROL -> HomeScreen(homeState, homeActions)
-                                    TopLevelPage.HEADPHONES -> library.Root(management.data) { backStack.add(it) }
+                                    TopLevelPage.CONTROL -> HomeScreen(homeState, homeActions, active = showingHome)
+                                    TopLevelPage.HEADPHONES -> library.Root(
+                                        management.data, active = showingLibrary,
+                                    ) { backStack.add(it) }
                                     TopLevelPage.SETTINGS -> settingsPage(SettingsRoute.ROOT)
                                 }
                             }
@@ -180,21 +194,35 @@ internal fun AppNavigation(
                                     modifier = Modifier.align(Alignment.BottomCenter)
                                         .padding(start = 20.dp, end = 20.dp, bottom = 12.dp)
                                         .onSizeChanged { overlay.navigationMeasured(it.height) },
-                                    onSelected = { if (probe.sheet == null) selectedTab = it },
+                                    onSelected = {
+                                        if (probe.sheet == null) {
+                                            if (selectedTab == TopLevelPage.HEADPHONES && it != selectedTab)
+                                                library.clearFeedback()
+                                            selectedTab = it
+                                        }
+                                    },
                                 )
                             }
                         }
                     }
                     entry<DeviceKey> { device ->
-                        val connectionChanged = stringResource(R.string.library_connection_changed)
-                        library.Details(device, management.data, onBack = ::goBack) { address ->
+                        library.Details(
+                            device, management.data, active = currentRoute == device,
+                            onBack = { popDevice(device) },
+                            returnToLibrary = {
+                                popDevice(device) && backStack.last() == MainTabs && selectedTab == TopLevelPage.HEADPHONES
+                            },
+                            onOpenAccess = { openDeviceAccess(device) },
+                        ) edit@{ address ->
+                            if (backStack.last() != device) return@edit
                             when (val result = home.editSaved(address)) {
                                 is EditSavedResult.OpenHome -> {
+                                    library.clearFeedback()
                                     result.deviceToSelect?.let(onSelectDevice)
                                     selectedTab = TopLevelPage.CONTROL
                                     backStack.subList(1, backStack.size).clear()
                                 }
-                                EditSavedResult.Disconnected -> library.showError(connectionChanged)
+                                EditSavedResult.Disconnected -> library.showConnectionChanged()
                                 EditSavedResult.Ignored -> Unit
                             }
                         }

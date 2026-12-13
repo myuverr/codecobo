@@ -61,10 +61,6 @@
     <string name="controller_restore_enabled">已啟用此裝置的還原功能</string>
     <string name="controller_restore_disabled">已關閉此裝置的還原功能</string>
     <string name="controller_restore_change_failed">無法變更還原設定</string>
-    <string name="controller_profile_change_failed">無法更新設定</string>
-    <string name="controller_profile_deleted">設定已刪除</string>
-    <string name="controller_restore_paused">已暫停所有自動還原</string>
-    <string name="controller_restore_resumed">已繼續自動還原</string>
     <!-- home_strings.xml -->
     <string name="home_loading_title">正在讀取 Bluetooth 狀態</string>
     <string name="home_permission_title">需要附近裝置權限</string>
@@ -100,9 +96,7 @@
     <string name="home_state_target">編輯目標</string>
     <string name="home_state_actual">裝置輸出</string>
     <string name="home_state_none">未選取</string>
-    <string name="home_connected">已連線</string>
     <string name="home_saved_caption">已儲存：%1$s · %2$s</string>
-    <string name="home_restore_description">此裝置連線時，還原已儲存的設定</string>
     <string name="home_prepare_heading">請先載入音訊選項</string>
     <string name="home_nav_control">首頁</string>
     <string name="home_nav_headphones">設定庫</string>
@@ -125,26 +119,28 @@
     <!-- library_strings.xml -->
     <string name="page_back">返回</string>
     <string name="page_refresh">重新整理記錄</string>
-    <string name="library_paused">已暫停所有自動還原</string>
+    <string name="library_codec_restore">編碼自動還原</string>
+    <string name="library_paused">已暫停所有裝置</string>
     <plurals name="library_enabled_count">
         <item quantity="other">已為 %1$d 副耳機啟用</item>
     </plurals>
     <string name="library_empty">尚無已儲存的設定</string>
-    <string name="library_empty_hint">連接耳機，在首頁選擇音訊設定後儲存。</string>
+    <string name="library_empty_hint">連接耳機後，可在首頁儲存編碼設定或設定裝置偏好。</string>
     <string name="library_association_id">關聯 #%1$d</string>
     <string name="library_connected">已連線</string>
     <string name="library_offline">未連線</string>
-    <string name="library_saved_target">已儲存的設定</string>
+    <string name="library_saved_target">已儲存的編碼設定</string>
+    <string name="library_device_preferences">裝置偏好</string>
+    <string name="library_volume_read_failed">無法讀取已儲存的裝置偏好。</string>
     <string name="library_restore_label">自動還原 · %1$s</string>
-    <string name="library_no_saved">尚未儲存設定</string>
     <string name="library_actual">裝置的實際輸出</string>
     <string name="library_actual_last">上次讀取的裝置輸出</string>
     <string name="library_actual_unknown">尚未讀取</string>
     <string name="library_edit">在首頁編輯</string>
     <string name="library_edit_offline">連線後可在首頁編輯</string>
-    <string name="library_gone">這筆記錄已不存在</string>
+    <string name="library_association_missing">此 Android 裝置關聯已不存在</string>
     <string name="library_changed">設定已變更，請關閉此頁面後重新查看。</string>
-    <string name="library_delete_question">要刪除已儲存的設定嗎？</string>
+    <string name="library_delete_question">要刪除已儲存的編碼設定嗎？</string>
     <string name="library_pause_all">全部暫停</string>
     <string name="library_resume_all">繼續</string>
     <string name="library_restore_paused_title">自動還原已暫停</string>
@@ -225,8 +221,8 @@
     <string name="settings_not_allowed">未允許</string>
     <string name="settings_mode">藍牙存取方式</string>
     <string name="settings_records">已關聯的裝置</string>
-    <string name="settings_records_unsaved">未儲存</string>
-    <string name="settings_records_saved">已儲存</string>
+    <string name="settings_records_unsaved">未儲存編碼設定</string>
+    <string name="settings_records_saved">已儲存編碼設定</string>
     <string name="settings_battery">電池最佳化</string>
     <string name="settings_battery_hint">請求 Android 忽略電池最佳化</string>
     <string name="settings_battery_on">已排除最佳化</string>
@@ -238,15 +234,14 @@
     <string name="settings_tool">調整藍牙音訊轉碼器參數，依裝置儲存並自動還原設定</string>
     <string name="settings_version">版本 %1$s</string>
     <string name="settings_licenses">開放原始碼授權</string>
-    <string name="settings_mode_plain_hint">透過系統對話框確認裝置關聯</string>
-    <string name="settings_mode_shizuku_hint">透過相容 Shizuku API 的服務授權裝置關聯</string>
+    <string name="settings_mode_plain_hint">不需 Shizuku 即可設定編碼。透過系統對話框確認裝置關聯。</string>
+    <string name="settings_mode_shizuku_hint">可協助關聯裝置，也能為指定裝置停用絕對音量。</string>
     <string name="settings_no_associations">沒有已關聯的裝置</string>
     <string name="language_name">繁體中文</string>
     <!-- strings.xml -->
     <string name="access_mode_system">系統存取</string>
     <string name="saved_profiles_section">已儲存的設定</string>
-    <string name="profile_delete">刪除設定</string>
-    <string name="profile_delete_explanation">刪除這台裝置的已儲存設定並關閉自動還原。此操作無法復原！</string>
+    <string name="profile_delete">刪除編碼設定</string>
     <string name="restore_diagnostics_copy">複製記錄</string>
     <string name="restore_diagnostics_clear">清除記錄</string>
     <string name="notice_status_nearby_required">請先允許存取附近裝置，再開啟狀態通知。</string>
