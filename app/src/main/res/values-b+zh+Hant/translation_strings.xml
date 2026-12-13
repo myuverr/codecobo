@@ -263,4 +263,7 @@
     <string name="vendor_low_latency_caption">機制待確認：目前僅記錄選擇並匯出藍牙狀態</string>
     <string name="vendor_mode_recorded">已記錄選擇；系統低延遲開關暫無法由應用控制</string>
     <string name="vendor_probe_diff">低延遲：對比最近兩次狀態快照</string>
+    <string name="home_bitrate_untested">檔位需實測後才能調整</string>
+    <string name="vendor_combinations_complete">4 種開關組合都已測試</string>
+    <string name="vendor_combo_unsupported">硬體不支援同時開啟高音質與低延遲</string>
 </resources>

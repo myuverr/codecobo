@@ -31,6 +31,7 @@ import com.myuverr.codecobo.platform.VendorMode
 import com.myuverr.codecobo.presentation.AudioText
 import com.myuverr.codecobo.presentation.lhdcBitrateKbps
 import com.myuverr.codecobo.ui.LocalNavigationActionSize
+import com.myuverr.codecobo.ui.components.PageNote
 import com.myuverr.codecobo.ui.theme.adaptiveSp
 
 @Composable
@@ -149,6 +150,10 @@ private fun LhdcParameterGroup(state: HomeState, actions: HomeActions, audio: Au
                 }
             } else null,
         ) {
+            val tested = state.parameters.lhdcFilterStatus == LhdcFilterStatus.FILTERED
+            // The protocol and the capability mask describe what the hardware could do, not what it
+            // does on this device; a level is only adjustable once it has been probed here.
+            if (!tested) PageNote(stringResource(R.string.home_bitrate_untested))
             val (fixedLevels, adaptiveLevels) = parameter.options.partition { it != LHDC_ADAPTIVE_LEVEL }
             val unit = stringResource(R.string.audio_bitrate_unit)
             val fixedOptions = fixedLevels.sorted().map { level ->
@@ -164,7 +169,7 @@ private fun LhdcParameterGroup(state: HomeState, actions: HomeActions, audio: Au
                 emptyLabel = stringResource(R.string.home_fixed_bitrate),
                 selected = parameter.selected,
                 actual = parameter.observed,
-                enabled = state.canEditDraft,
+                enabled = state.canEditDraft && tested,
                 onSelected = { actions.onParameterSelected(parameterEdit(ParameterValues::lhdcLevel, it)) },
             )
         }
@@ -178,13 +183,14 @@ private fun ParameterGroup(
     optionCount: Int,
     targetUnavailable: Boolean = false,
     trailing: (@Composable () -> Unit)? = null,
+    hint: (@Composable () -> Unit)? = null,
     content: @Composable () -> Unit,
 ) {
     val showOptions = kind.showsOptions(optionCount, targetUnavailable)
-    if (!showOptions && trailing == null) return
+    if (!showOptions && trailing == null && hint == null) return
     Column(Modifier.testTag("${kind.tag}-group"), verticalArrangement = Arrangement.spacedBy(7.dp)) {
         ParameterHeading(title, trailing)
-        if (showOptions) content()
+        if (showOptions) content() else hint?.invoke()
     }
 }
 

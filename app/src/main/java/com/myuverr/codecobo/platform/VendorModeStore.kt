@@ -83,6 +83,21 @@ class VendorModeStore(context: Context) {
         }
     }
 
+    /** The configurations of the two switches that have been probed on this device, as combinations. */
+    fun coveredModes(address: String?): Set<Int> {
+        val address = ProfileStore.address(address) ?: return emptySet()
+        return preferences().getString(coveredKey(address), null)?.split(',')
+            ?.mapNotNull { it.toIntOrNull() }?.toSet() ?: emptySet()
+    }
+
+    /** Records a probed combination and returns how many of the four are now covered. */
+    fun markCovered(address: String?, combination: Int): Int {
+        val address = ProfileStore.address(address) ?: return 0
+        val next = coveredModes(address) + combination
+        execute { preferences().edit { putString(coveredKey(address), next.sorted().joinToString(",")) } }
+        return next.size
+    }
+
     /** The configuration a low-latency write replaced, so the switch can put it back. */
     fun latencyRestore(address: String?): CodecState? {
         val address = ProfileStore.address(address) ?: return null
@@ -134,6 +149,7 @@ class VendorModeStore(context: Context) {
     private fun currentKey(address: String) = "snapshot.current|$address"
     private fun previousKey(address: String) = "snapshot.previous|$address"
     private fun restoreKey(address: String) = "snapshot.restore|$address"
+    private fun coveredKey(address: String) = "snapshot.covered|$address"
 
     private fun execute(action: () -> Unit): Boolean = try {
         io.execute {

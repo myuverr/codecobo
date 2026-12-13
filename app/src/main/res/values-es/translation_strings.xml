@@ -265,4 +265,7 @@
     <string name="vendor_low_latency_caption">Sin confirmar aún: esto registra la elección y exporta el estado de Bluetooth</string>
     <string name="vendor_mode_recorded">Elección registrada; el interruptor de baja latencia del sistema aún no es accesible desde la app</string>
     <string name="vendor_probe_diff">Baja latencia: comparar las dos últimas instantáneas</string>
+    <string name="home_bitrate_untested">Los niveles solo se pueden ajustar después de probarlos en este dispositivo</string>
+    <string name="vendor_combinations_complete">Se han probado las cuatro combinaciones de interruptores</string>
+    <string name="vendor_combo_unsupported">El hardware no puede usar Hi-Res y baja latencia a la vez</string>
 </resources>

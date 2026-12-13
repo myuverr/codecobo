@@ -175,7 +175,13 @@ internal class MainActivity : ComponentActivity(), LibraryPanel.Actions, Setting
         controller.beginProbe(sheet.address, ::openAssociation, { text ->
             if (probe.sheet === sheet) sheet.error = text
         }) {
-            if (probe.start(sheet)) controller.refresh()
+            if (probe.start(sheet)) {
+                controller.refresh()
+                val covered = vendorModes.markCovered(sheet.address, vendorCombination(sheet.address) ?: 0)
+                if (covered >= VENDOR_COMBINATIONS) {
+                    Toast.makeText(this, R.string.vendor_combinations_complete, Toast.LENGTH_LONG).show()
+                }
+            }
             else if (probe.sheet === sheet) sheet.error = getString(R.string.probe_start_unavailable)
         }
     }
@@ -258,6 +264,18 @@ internal class MainActivity : ComponentActivity(), LibraryPanel.Actions, Setting
                     }, Toast.LENGTH_LONG).show()
                     management.refresh()
                     controller.refresh()
+                    // Each switch position changes the hardware's reachable levels, so probe the
+                    // combination that is now active until all four are recorded for this device.
+                    val combination = vendorCombination(address)
+                    val covered = vendorModes.coveredModes(address)
+                    if (combination != null && combination !in covered) {
+                        if (controller.state().canDiscoverProbe(address)) {
+                            openProbe(address)
+                            probe.sheet?.let { startProbe(it) }
+                        } else if (combination == VENDOR_COMBINATION_BOTH) {
+                            Toast.makeText(this, R.string.vendor_combo_unsupported, Toast.LENGTH_LONG).show()
+                        }
+                    }
                     // A vendor change makes the earbuds renegotiate; read again while they settle.
                     for (delay in REFRESH_DELAYS) mainHandler.postDelayed({
                         if (!closed) {
@@ -268,6 +286,15 @@ internal class MainActivity : ComponentActivity(), LibraryPanel.Actions, Setting
                 }
             }
         }, "vendor-mode").start()
+    }
+
+    /** The four switch positions of a device: bit 0 is Hi-Res, bit 1 is low latency. */
+    private fun vendorCombination(address: String?): Int? {
+        val address = address ?: return null
+        val facts = vendorModeFacts.value ?: return null
+        val hires = facts.enabled(address, VendorMode.HI_RES)
+        val latency = facts.enabled(address, VendorMode.LOW_LATENCY)
+        return (if (hires) 1 else 0) or (if (latency) 2 else 0)
     }
 
     /** Reads until the earbuds report the low-latency word the switch implies, or the window closes. */
@@ -482,5 +509,7 @@ internal class MainActivity : ComponentActivity(), LibraryPanel.Actions, Setting
         val REFRESH_DELAYS = listOf(2_000L, 6_000L, 15_000L)
         const val HIRES_VERIFY_MS = 15_000L
         const val HIRES_VERIFY_STEP_MS = 700L
+        const val VENDOR_COMBINATIONS = 4
+        const val VENDOR_COMBINATION_BOTH = 3
     }
 }
