@@ -290,8 +290,9 @@ internal class MainActivity : ComponentActivity(), LibraryPanel.Actions, Setting
                     val covered = vendorModes.coveredModes(address)
                     if (combination != null && combination !in covered) {
                         if (controller.state().canDiscoverProbe(address)) {
+                            // Open the filter so the new combination can be tested, but do not start it:
+                            // an automatic test rewrites the codec while the user is still switching.
                             openProbe(address)
-                            probe.sheet?.let { startProbe(it) }
                         } else if (combination == VENDOR_COMBINATION_BOTH) {
                             Toast.makeText(this, R.string.vendor_combo_unsupported, Toast.LENGTH_LONG).show()
                         }

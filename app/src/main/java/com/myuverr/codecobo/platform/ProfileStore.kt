@@ -5,7 +5,9 @@ package com.myuverr.codecobo.platform
 import android.content.Context
 import com.myuverr.codecobo.core.CodecRequest
 import com.myuverr.codecobo.core.CodecRules
+import android.bluetooth.BluetoothCodecConfig
 import com.myuverr.codecobo.core.CodecState
+import com.myuverr.codecobo.core.LhdcCodec
 import com.myuverr.codecobo.core.DeviceProfile
 import com.myuverr.codecobo.core.v5Tag
 import com.myuverr.codecobo.core.withLhdcTag
@@ -16,7 +18,7 @@ import java.util.function.BooleanSupplier
 import java.util.concurrent.CancellationException
 
 /** Synchronous operations belong on workers; UI consumes facts() and never waits for database I/O. */
-class ProfileStore(context: Context) {
+class ProfileStore(private val context: Context) {
     private val persistence = ProfilePersistence.get(context)
     internal fun facts() = persistence.facts()
     fun presenceFacts(): ProfileFacts? = facts().value.facts
@@ -45,7 +47,7 @@ class ProfileStore(context: Context) {
             if (!eligible.asBoolean) return@access false
             val stored = dao.profile(address)
             val previous = stored?.profile()
-            val next = StoredProfile.from(address, name, codecName, target, enabled = true, revision = 0)
+            val next = StoredProfile.from(address, name, codecName, savedTarget(address, target), enabled = true, revision = 0)
                 ?: return@access false
             val revision = if (previous?.enabled == true && CodecRules.sameSavedTarget(previous.request, target)) {
                 if (next.quality != stored.quality) dao.put(stored.copy(quality = next.quality))
@@ -61,6 +63,24 @@ class ProfileStore(context: Context) {
             if (!eligible.asBoolean) throw CancellationException("Profile request expired")
             true
         }
+    }
+
+    /**
+     * A low-latency write makes the output look like 48 kHz, 16 bit at 0x8000. That overlay is what
+     * the switch replaces and restores around, so it must never become the saved target itself.
+     */
+    private fun savedTarget(address: String, target: CodecRequest): CodecRequest {
+        val word = target.lhdcQuality?.encodedWord() ?: return target
+        if (target.sampleRate != BluetoothCodecConfig.SAMPLE_RATE_48000 ||
+            target.bitsPerSample != BluetoothCodecConfig.BITS_PER_SAMPLE_16 || word != LOW_LATENCY_WORD
+        ) return target
+        val restore = VendorModeStore(context).latencyRestore(address) ?: return target
+        return target.copy(
+            sampleRate = restore.sampleRate,
+            bitsPerSample = restore.bitsPerSample,
+            channelMode = restore.channelMode,
+            lhdcQuality = restore.specific.one.takeIf { it != 0L }?.let(LhdcCodec.V5::decode) ?: target.lhdcQuality,
+        )
     }
 
     internal fun setEnabled(value: String, enabled: Boolean, eligible: BooleanSupplier): Boolean {
@@ -239,3 +259,6 @@ class ProfileStore(context: Context) {
         private fun bounded(value: String?) = value.orEmpty().take(2048)
     }
 }
+
+/** The codecSpecific1 word the low-latency overlay writes: tag 0x8000 at level 0. */
+private const val LOW_LATENCY_WORD = 0x8000L
