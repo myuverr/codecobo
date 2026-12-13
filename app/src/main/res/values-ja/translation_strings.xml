@@ -61,10 +61,6 @@
     <string name="controller_restore_enabled">このデバイスの復元をオンにしました</string>
     <string name="controller_restore_disabled">このデバイスの復元をオフにしました</string>
     <string name="controller_restore_change_failed">復元設定を変更できませんでした</string>
-    <string name="controller_profile_change_failed">設定を更新できませんでした</string>
-    <string name="controller_profile_deleted">設定を削除しました</string>
-    <string name="controller_restore_paused">すべての自動復元を一時停止しました</string>
-    <string name="controller_restore_resumed">自動復元を再開しました</string>
     <!-- home_strings.xml -->
     <string name="home_loading_title">Bluetooth の状態を読み取り中</string>
     <string name="home_permission_title">付近のデバイスの権限が必要です</string>
@@ -123,26 +119,28 @@
     <!-- library_strings.xml -->
     <string name="page_back">戻る</string>
     <string name="page_refresh">記録を更新</string>
-    <string name="library_paused">すべての自動復元を一時停止中</string>
+    <string name="library_codec_restore">コーデックの自動復元</string>
+    <string name="library_paused">すべてのデバイスで一時停止中</string>
     <plurals name="library_enabled_count">
         <item quantity="other">%1$d 台で自動復元が有効</item>
     </plurals>
     <string name="library_empty">保存済みの設定はありません</string>
-    <string name="library_empty_hint">ヘッドホンを接続し、ホームでオーディオ設定を選んで保存してください。</string>
+    <string name="library_empty_hint">ヘッドホンを接続し、ホームでコーデック設定を保存するか、デバイスの設定を変更できます。</string>
     <string name="library_association_id">関連付け #%1$d</string>
     <string name="library_connected">接続中</string>
     <string name="library_offline">未接続</string>
-    <string name="library_saved_target">保存済みの設定</string>
+    <string name="library_saved_target">保存済みのコーデック設定</string>
+    <string name="library_device_preferences">デバイスの設定</string>
+    <string name="library_volume_read_failed">保存済みのデバイス設定を読み込めませんでした。</string>
     <string name="library_restore_label">自動復元 · %1$s</string>
-    <string name="library_no_saved">設定は保存されていません</string>
     <string name="library_actual">デバイスの実際の出力</string>
     <string name="library_actual_last">前回読み取ったデバイスの出力</string>
     <string name="library_actual_unknown">未読み取り</string>
     <string name="library_edit">ホームで編集</string>
     <string name="library_edit_offline">接続してホームで編集</string>
-    <string name="library_gone">この記録は存在しません</string>
+    <string name="library_association_missing">この Android デバイスの関連付けはすでに解除されています</string>
     <string name="library_changed">設定が変わりました。この画面を閉じて、もう一度確認してください。</string>
-    <string name="library_delete_question">保存済みの設定を削除しますか？</string>
+    <string name="library_delete_question">保存済みのコーデック設定を削除しますか？</string>
     <string name="library_pause_all">すべて一時停止</string>
     <string name="library_resume_all">再開</string>
     <string name="library_restore_paused_title">自動復元を一時停止中</string>
@@ -223,8 +221,8 @@
     <string name="settings_not_allowed">未許可</string>
     <string name="settings_mode">Bluetooth アクセス</string>
     <string name="settings_records">関連付け済みのデバイス</string>
-    <string name="settings_records_unsaved">未保存</string>
-    <string name="settings_records_saved">保存済み</string>
+    <string name="settings_records_unsaved">コーデック設定なし</string>
+    <string name="settings_records_saved">コーデック設定あり</string>
     <string name="settings_battery">バッテリー最適化</string>
     <string name="settings_battery_hint">バッテリー最適化の対象外にするよう Android にリクエスト</string>
     <string name="settings_battery_on">最適化の対象外</string>
@@ -243,8 +241,7 @@
     <!-- strings.xml -->
     <string name="access_mode_system">システム経由</string>
     <string name="saved_profiles_section">保存済みの設定</string>
-    <string name="profile_delete">設定を削除</string>
-    <string name="profile_delete_explanation">このデバイスの保存済み設定を削除し、自動復元をオフにします。この操作は元に戻せません！</string>
+    <string name="profile_delete">コーデック設定を削除</string>
     <string name="restore_diagnostics_copy">ログをコピー</string>
     <string name="restore_diagnostics_clear">ログを消去</string>
     <string name="notice_status_nearby_required">付近のデバイスへのアクセスを許可してから、状態通知をオンにしてください。</string>

@@ -27,9 +27,6 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import com.myuverr.codecobo.R
-import com.myuverr.codecobo.core.DeviceProfile
-import com.myuverr.codecobo.platform.CodecNames
-import com.myuverr.codecobo.presentation.AudioText
 import com.myuverr.codecobo.ui.components.*
 import com.myuverr.codecobo.ui.theme.LocalWorkbenchColors
 
@@ -42,14 +39,14 @@ internal fun LibraryScreen(
 ) {
     val resources = LocalResources.current
     val colors = MaterialTheme.colorScheme
-    val data = state.data
     val busy = state.connection?.busy == true
-    val paused = data.restorePaused
+    val paused = state.paused
     val summaryColor = if (paused) LocalWorkbenchColors.current.tint else colors.surfaceContainerLow
-    val enabledCount = data.profiles.count { it.enabled }
+    val enabledCount = state.savedProfiles.count { it.enabled }
+    val devices = state.libraryDevices
     PageLayout(stringResource(R.string.home_nav_headphones)) {
-        if (data.loading) LinearProgressIndicator(Modifier.fillMaxWidth())
-        else if (data.readError == null) {
+        LibraryReadStatus(state)
+        if (paused || state.savedProfiles.isNotEmpty()) {
             Card(
                 shape = LibraryCardShape,
                 colors = CardDefaults.cardColors(containerColor = summaryColor),
@@ -64,12 +61,16 @@ internal fun LibraryScreen(
                         horizontalArrangement = Arrangement.spacedBy(LibraryBlockGap)) {
                         if (paused) Icon(painterResource(R.drawable.ic_restore_pause), null,
                             Modifier.size(24.dp), tint = colors.primary)
-                        Text(
-                            if (paused) stringResource(R.string.library_paused)
-                            else resources.getQuantityString(R.plurals.library_enabled_count, enabledCount, enabledCount),
-                            style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold,
-                            textAlign = TextAlign.Start, color = if (paused) colors.primary else colors.onSurface,
-                        )
+                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text(stringResource(R.string.library_codec_restore),
+                                style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold,
+                                color = if (paused) colors.primary else colors.onSurface)
+                            Text(
+                                if (paused) stringResource(R.string.library_paused)
+                                else resources.getQuantityString(R.plurals.library_enabled_count, enabledCount, enabledCount),
+                                style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant,
+                            )
+                        }
                     }
                     TextButton(
                         { onPaused(!paused) }, enabled = !busy,
@@ -84,11 +85,8 @@ internal fun LibraryScreen(
                 }
             }
         }
-        data.readError?.let {
-            PageNote(stringResource(R.string.notice_profile_read_failed), Modifier.padding(top = LibraryBlockGap))
-        }
         SectionLabel(stringResource(R.string.saved_profiles_section))
-        if (data.profiles.isEmpty() && !data.loading && data.readError == null) {
+        if (devices.isEmpty() && state.savedContentKnown) {
             Card(shape = LibraryCardShape,
                 colors = CardDefaults.cardColors(containerColor = colors.surfaceContainerLow)) {
                 SettingRow(
@@ -98,45 +96,47 @@ internal fun LibraryScreen(
             }
         }
         Column(verticalArrangement = Arrangement.spacedBy(LibraryBlockGap)) {
-            for (profile in data.profiles) key(profile.address) {
-                SavedProfileCard(
-                    profile = profile,
-                    connected = state.connection?.devices?.any { sameAddress(it.address, profile.address) } == true,
-                    busy = busy, paused = paused,
-                    onOpen = { onOpen(DeviceKey(profile.address)) },
-                    onRestore = { onRestore(profile.address, it) },
-                )
+            for (detail in devices) {
+                val address = detail.key.address ?: continue
+                key(address) {
+                    SavedDeviceCard(
+                        address, detail,
+                        busy = busy || !state.profilesKnown, paused = paused,
+                        onOpen = { onOpen(detail.key) },
+                        onRestore = { onRestore(address, it) },
+                    )
+                }
             }
         }
     }
 }
 
 @Composable
-private fun SavedProfileCard(
-    profile: DeviceProfile,
-    connected: Boolean,
+private fun SavedDeviceCard(
+    address: String,
+    detail: DeviceDetail,
     busy: Boolean,
     paused: Boolean,
     onOpen: () -> Unit,
     onRestore: (Boolean) -> Unit,
 ) {
-    val audio = AudioText(LocalResources.current)
+    val profile = detail.saved
     val colors = MaterialTheme.colorScheme
-    val upperColor = if (connected) LocalWorkbenchColors.current.tint else colors.surfaceContainerLow
-    val cardColor = if (paused) colors.surfaceContainerHighest else colors.surfaceContainer
+    val upperColor = if (detail.connected == true) LocalWorkbenchColors.current.tint else colors.surfaceContainerLow
+    val cardColor = if (profile != null && paused) colors.surfaceContainerHighest else colors.surfaceContainer
     Card(
-        Modifier.fillMaxWidth().testTag("profile-card-" + profile.address), shape = LibraryCardShape,
+        Modifier.fillMaxWidth().testTag("profile-card-" + address), shape = LibraryCardShape,
         colors = CardDefaults.cardColors(containerColor = cardColor),
     ) {
         // The restore switch is not a descendant of the navigation target.
         ListItem(
             onClick = onOpen,
-            modifier = Modifier.fillMaxWidth().testTag("profile-" + profile.address).semantics { role = Role.Button },
-            shapes = libraryConfigurationShapes(),
+            modifier = Modifier.fillMaxWidth().testTag("profile-" + address).semantics { role = Role.Button },
+            shapes = libraryConfigurationShapes(hasRestore = profile != null),
             colors = ListItemDefaults.colors(containerColor = upperColor),
             contentPadding = PaddingValues(LibraryInset),
         ) {
-            Column {
+            Column(verticalArrangement = Arrangement.spacedBy(LibraryBlockGap)) {
                 Row(horizontalArrangement = Arrangement.spacedBy(LibraryBlockGap),
                     verticalAlignment = Alignment.CenterVertically) {
                     Surface(
@@ -148,43 +148,37 @@ private fun SavedProfileCard(
                         }
                     }
                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        Text(profile.name, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-                        FlowRow(horizontalArrangement = Arrangement.spacedBy(LibraryTightGap),
-                            verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                            Row(verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                                if (connected) Surface(Modifier.size(4.dp), shape = CircleShape, color = colors.primary) {}
-                                Text(
-                                    stringResource(if (connected) R.string.library_connected else R.string.library_offline),
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = if (connected) colors.primary else colors.onSurfaceVariant,
-                                )
+                        Text(detail.name ?: address, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                        if (detail.name != null || detail.connected != null) {
+                            FlowRow(horizontalArrangement = Arrangement.spacedBy(LibraryTightGap),
+                                verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                if (detail.connected != null) Row(verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    if (detail.connected) Surface(Modifier.size(4.dp), shape = CircleShape, color = colors.primary) {}
+                                    ConnectionLabel(detail.connected, MaterialTheme.typography.bodySmall)
+                                }
+                                if (detail.name != null) Text(address,
+                                    style = MaterialTheme.typography.bodySmall.copy(textDirection = TextDirection.Ltr),
+                                    color = colors.onSurfaceVariant)
                             }
-                            Text(profile.address,
-                                style = MaterialTheme.typography.bodySmall.copy(textDirection = TextDirection.Ltr),
-                                color = colors.onSurfaceVariant)
                         }
                     }
                     Icon(painterResource(R.drawable.ic_home_expand), null,
                         Modifier.size(16.dp).rotate(if (LocalLayoutDirection.current == LayoutDirection.Rtl) 90f else -90f),
                         tint = colors.onSurfaceVariant)
                 }
-                Spacer(Modifier.height(LibraryBlockGap))
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(LibraryTightGap),
-                    verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text(CodecNames.saved(LocalResources.current, profile), Modifier.alignByBaseline(), style = MaterialTheme.typography.headlineMedium,
-                        fontWeight = FontWeight.SemiBold, color = colors.primary)
-                    Text(audio.rate(profile.request.sampleRate), Modifier.alignByBaseline(),
-                        style = MaterialTheme.typography.bodyMedium.copy(textDirection = TextDirection.Ltr), color = colors.onSurfaceVariant)
-                }
-                val details = audio.details(profile.request)
-                if (details.isNotEmpty()) {
-                    Spacer(Modifier.height(4.dp))
-                    Text(details, style = MaterialTheme.typography.bodySmall.copy(textDirection = TextDirection.Ltr), color = colors.onSurfaceVariant)
+                Column(verticalArrangement = Arrangement.spacedBy(LibraryTightGap)) {
+                    if (profile != null) SavedCodecSummary(profile, prominent = true)
+                    if (detail.volumeDisabled) Text(
+                        stringResource(R.string.volume_disable), style = MaterialTheme.typography.bodyMedium,
+                        color = colors.onSurfaceVariant,
+                    )
                 }
             }
         }
-        LibraryRestoreControl(profile, paused, busy, onRestore,
-            Modifier.testTag("library-restore-" + profile.address), explainPause = false)
+        if (profile != null) {
+            LibraryRestoreControl(profile, paused, busy, onRestore,
+                Modifier.testTag("library-restore-" + address), explainPause = false)
+        }
     }
 }

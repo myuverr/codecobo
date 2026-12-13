@@ -61,10 +61,6 @@
     <string name="controller_restore_enabled">Restauración activada para este dispositivo</string>
     <string name="controller_restore_disabled">Restauración desactivada para este dispositivo</string>
     <string name="controller_restore_change_failed">No se han podido cambiar los ajustes de restauración</string>
-    <string name="controller_profile_change_failed">No se han podido actualizar los ajustes</string>
-    <string name="controller_profile_deleted">Configuración eliminada</string>
-    <string name="controller_restore_paused">Restauración automática pausada en todos los dispositivos</string>
-    <string name="controller_restore_resumed">Restauración automática reanudada</string>
     <!-- home_strings.xml -->
     <string name="home_loading_title">Leyendo el estado de Bluetooth</string>
     <string name="home_permission_title">Se necesita permiso de dispositivos cercanos</string>
@@ -123,28 +119,30 @@
     <!-- library_strings.xml -->
     <string name="page_back">Atrás</string>
     <string name="page_refresh">Actualizar registros</string>
-    <string name="library_paused">Restauración automática pausada en todos los dispositivos</string>
+    <string name="library_codec_restore">Restauración automática del códec</string>
+    <string name="library_paused">Pausada en todos los dispositivos</string>
     <plurals name="library_enabled_count">
         <item quantity="one">Activada en %1$d dispositivo</item>
         <item quantity="many">Activada en %1$d dispositivos</item>
         <item quantity="other">Activada en %1$d dispositivos</item>
     </plurals>
     <string name="library_empty">Aún no hay configuraciones guardadas</string>
-    <string name="library_empty_hint">Conecta los auriculares, elige los ajustes de audio en Inicio y guárdalos.</string>
+    <string name="library_empty_hint">Conecta los auriculares y guarda una configuración del códec o ajusta una preferencia del dispositivo en Inicio.</string>
     <string name="library_association_id">Asociación n.º %1$d</string>
     <string name="library_connected">Conectado</string>
     <string name="library_offline">Desconectado</string>
-    <string name="library_saved_target">Configuración guardada</string>
+    <string name="library_saved_target">Configuración del códec guardada</string>
+    <string name="library_device_preferences">Preferencias del dispositivo</string>
+    <string name="library_volume_read_failed">No se pudieron leer las preferencias guardadas del dispositivo.</string>
     <string name="library_restore_label">Restauración automática · %1$s</string>
-    <string name="library_no_saved">Sin configuración guardada</string>
     <string name="library_actual">Salida real del dispositivo</string>
     <string name="library_actual_last">Última lectura de la salida del dispositivo</string>
     <string name="library_actual_unknown">Aún sin leer</string>
     <string name="library_edit">Editar en Inicio</string>
     <string name="library_edit_offline">Conectar para editar en Inicio</string>
-    <string name="library_gone">Este registro ya no existe</string>
+    <string name="library_association_missing">Esta asociación de dispositivo de Android ya no existe</string>
     <string name="library_changed">La configuración ha cambiado. Cierra esta página y vuelve a consultarla.</string>
-    <string name="library_delete_question">¿Eliminar la configuración guardada?</string>
+    <string name="library_delete_question">¿Eliminar la configuración guardada del códec?</string>
     <string name="library_pause_all">Pausar todo</string>
     <string name="library_resume_all">Reanudar</string>
     <string name="library_restore_paused_title">Restauración automática en pausa</string>
@@ -225,8 +223,8 @@
     <string name="settings_not_allowed">No permitido</string>
     <string name="settings_mode">Acceso Bluetooth</string>
     <string name="settings_records">Dispositivos asociados</string>
-    <string name="settings_records_unsaved">Sin guardar</string>
-    <string name="settings_records_saved">Guardadas</string>
+    <string name="settings_records_unsaved">Sin configuración de códec guardada</string>
+    <string name="settings_records_saved">Con configuración de códec guardada</string>
     <string name="settings_battery">Optimización de batería</string>
     <string name="settings_battery_hint">Solicitar a Android que no optimice el uso de batería</string>
     <string name="settings_battery_on">Exenta de optimización</string>
@@ -245,8 +243,7 @@
     <!-- strings.xml -->
     <string name="access_mode_system">Acceso del sistema</string>
     <string name="saved_profiles_section">Configuraciones guardadas</string>
-    <string name="profile_delete">Eliminar configuración</string>
-    <string name="profile_delete_explanation">Elimina los ajustes guardados y desactiva la restauración automática de este dispositivo. ¡No se puede deshacer!</string>
+    <string name="profile_delete">Eliminar configuración del códec</string>
     <string name="restore_diagnostics_copy">Copiar registro</string>
     <string name="restore_diagnostics_clear">Borrar registro</string>
     <string name="notice_status_nearby_required">Permite el acceso a dispositivos cercanos antes de activar la notificación de estado.</string>

@@ -21,15 +21,18 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.lifecycle.ViewModelProvider
 import androidx.core.content.edit
 import androidx.core.net.toUri
-import androidx.lifecycle.LiveData
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.repeatOnLifecycle
 import com.myuverr.codecobo.R
 import com.myuverr.codecobo.controller.CodecController
 import com.myuverr.codecobo.controller.LhdcProbeViewModel
 import com.myuverr.codecobo.controller.ScreenState
+import com.myuverr.codecobo.controller.ScreenState.OperationFailure
 import com.myuverr.codecobo.platform.AbsoluteVolumeControl
 import com.myuverr.codecobo.platform.BatterySettings
 import com.myuverr.codecobo.platform.DevicePresence
-import com.myuverr.codecobo.platform.ProfileFacts
+import com.myuverr.codecobo.platform.ProfileObservation
 import com.myuverr.codecobo.platform.ProfileStore
 import com.myuverr.codecobo.platform.RestoreService
 import com.myuverr.codecobo.platform.RestoreTrace
@@ -40,6 +43,8 @@ import com.myuverr.codecobo.ui.management.ManagementLoader
 import com.myuverr.codecobo.ui.management.ManagementReader
 import com.myuverr.codecobo.ui.theme.prepareWindowTheme
 import java.util.concurrent.atomic.AtomicInteger
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.launch
 
 internal class MainActivity : ComponentActivity(), LibraryPanel.Actions, SettingsPanel.Actions {
     private val uiTraceId = RestoreTrace.id()
@@ -65,7 +70,7 @@ internal class MainActivity : ComponentActivity(), LibraryPanel.Actions, Setting
         notificationControl.permissionResult()
         controller.refresh()
     }
-    private lateinit var profileFacts: LiveData<ProfileFacts>
+    private lateinit var profileFacts: StateFlow<ProfileObservation>
     private var associationCode = 0
     private var closed = false
     private var lastAccessMode: ScreenState.AccessMode? = null
@@ -74,10 +79,10 @@ internal class MainActivity : ComponentActivity(), LibraryPanel.Actions, Setting
         super.onCreate(savedInstanceState)
         prepareWindowTheme(this)
         RestoreTrace.event(this, uiTraceId, "activity", "activity.created", "")
-        library = LibraryPanel(this, this)
-        settings = SettingsPanel(this, this)
-        home.attachController()
         profileFacts = ProfileStore(this).facts()
+        library = LibraryPanel(this, this, profileFacts)
+        settings = SettingsPanel(this, this, profileFacts)
+        home.attachController()
         controller = CodecController(this, savedInstanceState?.getString("selectedDevice"), ::render)
         reportClearListener = LhdcProbeViewModel.observeClears(controller::probeReportCleared)
         management = ManagementLoader(ManagementReader(this)) { data ->
@@ -93,10 +98,12 @@ internal class MainActivity : ComponentActivity(), LibraryPanel.Actions, Setting
             settings.renderNotification(state)
             management.refresh()
         }
-        profileFacts.observe(this) {
-            if (!closed) {
-                render(controller.state())
-                management.refresh()
+        lifecycleScope.launch {
+            repeatOnLifecycle(Lifecycle.State.STARTED) {
+                profileFacts.collect {
+                    render(controller.state())
+                    management.refresh()
+                }
             }
         }
         setContent {
@@ -120,10 +127,9 @@ internal class MainActivity : ComponentActivity(), LibraryPanel.Actions, Setting
 
     private fun render(state: ScreenState) {
         if (closed) return
-        val facts = profileFacts.value
         probe.reconcileSelection(state, controller.deviceListKnown)
-        home.updateSources(state, devicesKnown = controller.deviceListKnown, facts = facts)
-        if (facts != null) library.render(state, facts.paused)
+        home.updateSources(state, devicesKnown = controller.deviceListKnown, facts = profileFacts.value.facts)
+        library.render(state, controller.deviceListKnown)
         settings.render(state)
         if (::notificationControl.isInitialized) settings.renderNotification(notificationControl.state())
         val accessMode = state.accessMode
@@ -173,16 +179,21 @@ internal class MainActivity : ComponentActivity(), LibraryPanel.Actions, Setting
         }
     }
 
-    override fun refreshManagement() = management.refresh()
+    override fun refreshManagement() {
+        if (profileFacts.value.readFailed) ProfileStore(this).facts()
+        management.refresh()
+    }
     override fun mode(enabled: Boolean) = controller.setShizukuMode(enabled)
     override fun notification(enabled: Boolean) = notificationControl.setEnabled(enabled)
 
     override fun enabled(address: String, enabled: Boolean) =
         controller.setAutoRestore(address, enabled, ::openAssociation, ::submissionCompleted)
 
-    override fun paused(paused: Boolean) = controller.pauseRestore(paused)
+    override fun paused(paused: Boolean, complete: (OperationFailure) -> Unit) =
+        controller.pauseRestore(paused, complete)
 
-    override fun remove(address: String, revision: Long) = controller.removeProfile(address, revision)
+    override fun remove(address: String, revision: Long, complete: (OperationFailure) -> Unit) =
+        controller.removeProfile(address, revision, complete)
 
     override fun batterySettings() {
         val error = BatterySettings.open(this)

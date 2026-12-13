@@ -34,7 +34,8 @@ class ManagementLoader(private val reader: ManagementReader, private val updated
                         "\nSnapshot below remains the previous successful observation; current facts are unavailable.\n"
                     // A failed publication must not become the next refresh's successful baseline.
                     lastSuccessful.copy(
-                        loading = false, readError = "Records unavailable: " + error.javaClass.simpleName,
+                        loading = false, readError = "Metadata unavailable: " + error.javaClass.simpleName,
+                        associationError = "Associations unavailable: " + error.javaClass.simpleName,
                         diagnostics = failure + lastSuccessful.diagnostics,
                     )
                 }

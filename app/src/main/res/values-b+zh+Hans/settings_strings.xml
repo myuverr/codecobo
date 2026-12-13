@@ -22,8 +22,8 @@
     <string name="settings_not_allowed">未允许</string>
     <string name="settings_mode">蓝牙访问方式</string>
     <string name="settings_records">关联过的设备</string>
-    <string name="settings_records_unsaved">未保存</string>
-    <string name="settings_records_saved">已保存</string>
+    <string name="settings_records_unsaved">未保存编码配置</string>
+    <string name="settings_records_saved">已保存编码配置</string>
     <string name="settings_battery">电池优化白名单</string>
     <string name="settings_battery_hint">由系统确认是否忽略电池优化</string>
     <string name="settings_battery_on">已加入白名单</string>

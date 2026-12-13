@@ -17,6 +17,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.myuverr.codecobo.R
 import com.myuverr.codecobo.controller.ScreenState
+import com.myuverr.codecobo.platform.ProfileObservation
 import com.myuverr.codecobo.ui.components.*
 import com.myuverr.codecobo.ui.management.ManagementData
 import com.myuverr.codecobo.ui.settings.*
@@ -25,9 +26,14 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
 
-internal class SettingsPanel(private val context: Context, private val actions: Actions) : AutoCloseable {
+internal class SettingsPanel(
+    private val context: Context,
+    private val actions: Actions,
+    private val profileFacts: StateFlow<ProfileObservation>,
+) : AutoCloseable {
     interface Actions {
         fun nearby()
         fun mode(enabled: Boolean)
@@ -83,8 +89,9 @@ internal class SettingsPanel(private val context: Context, private val actions: 
                 state, data.batteryExempt, onBack = onBack, onNearby = actions::nearby,
                 onBattery = actions::batterySettings, onMode = { sheet = Sheet.MODE },
             )
-            SettingsRoute.RECORDS -> RecordsScreen(data, onBack, actions::refreshManagement) {
-                onOpenRecord(it.address, it.id)
+            SettingsRoute.RECORDS -> {
+                val profiles by profileFacts.collectAsState()
+                RecordsScreen(data, profiles, onBack, actions::refreshManagement) { onOpenRecord(it.address, it.id) }
             }
             SettingsRoute.DIAGNOSTICS -> DiagnosticsScreen(
                 data, onBack, actions::refreshManagement,

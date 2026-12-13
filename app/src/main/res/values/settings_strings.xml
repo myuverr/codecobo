@@ -22,8 +22,8 @@
     <string name="settings_not_allowed">Not allowed</string>
     <string name="settings_mode">Bluetooth access</string>
     <string name="settings_records">Associated devices</string>
-    <string name="settings_records_unsaved">Not saved</string>
-    <string name="settings_records_saved">Saved</string>
+    <string name="settings_records_unsaved">No saved codec configuration</string>
+    <string name="settings_records_saved">Saved codec configuration</string>
     <string name="settings_battery">Battery optimization</string>
     <string name="settings_battery_hint">Ask Android to ignore battery optimization</string>
     <string name="settings_battery_on">Exempt</string>
