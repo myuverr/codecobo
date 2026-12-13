@@ -11,3 +11,8 @@ SPDX-License-Identifier = "MPL-2.0"
 path = ["gradle/wrapper/gradle-wrapper.jar"]
 SPDX-FileCopyrightText = "2015 the original authors"
 SPDX-License-Identifier = "Apache-2.0"
+
+[[annotations]]
+path = [".github/signing/codecobo.p12"]
+SPDX-FileCopyrightText = "2026 Roiyaru"
+SPDX-License-Identifier = "CC0-1.0"

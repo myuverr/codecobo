@@ -18,7 +18,8 @@ android {
     buildToolsVersion = libs.versions.android.buildTools.get()
 
     defaultConfig {
-        applicationId = "com.myuverr.codecobo"
+        // Fork build identity: keep it apart from upstream so both can stay installed.
+        applicationId = "com.roiyaru.codecobo"
         minSdk = libs.versions.android.minSdk.get().toInt()
         targetSdk = libs.versions.android.targetSdk.get().toInt()
         versionCode = 6
