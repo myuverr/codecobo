@@ -20,6 +20,7 @@ Codecobo es una herramienta de código abierto para configurar el audio Bluetoot
 - Ajusta la calidad de reproducción de LDAC y LHDC (V3/V4 y V5).
 - Detecta y filtra automáticamente las tasas de bits LHDC disponibles sin tener que probarlas una por una.
 - Guarda los ajustes de audio de cada dispositivo y restáuralos automáticamente al volver a conectarlo.
+- Desactiva automáticamente el volumen absoluto en los dispositivos de audio Bluetooth que elijas.
 - Consulta la configuración de audio actual en una notificación permanente.
 
 ## Descarga
@@ -28,7 +29,7 @@ Codecobo es una herramienta de código abierto para configurar el audio Bluetoot
 
 ## Uso
 
-Requiere Android 13 o posterior. No necesita acceso root. Puedes usar Shizuku para asociar el dispositivo sin confirmar el aviso del sistema.
+Requiere Android 13 o posterior. No necesita acceso root. Shizuku solo es necesario para desactivar el volumen absoluto. También permite asociar dispositivos sin pasar por la confirmación del sistema.
 
 1. Conecta los auriculares o el altavoz Bluetooth, abre Codecobo y concede el permiso cuando se te solicite.
 2. Selecciona el dispositivo, ajusta los parámetros de audio y pulsa **Enviar cambios**.
