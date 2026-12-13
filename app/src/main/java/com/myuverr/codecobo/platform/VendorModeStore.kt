@@ -42,6 +42,9 @@ class VendorModeStore(context: Context) {
         return committed
     }
 
+    /** A synchronous read for background callers such as the metadata reader. */
+    fun snapshot(): Facts = read()
+
     fun hasModes(address: String?): Boolean = modes(address).isNotEmpty()
 
     /** A synchronous read for background callers; the UI consumes facts() instead. */

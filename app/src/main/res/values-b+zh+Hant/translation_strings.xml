@@ -261,9 +261,12 @@
     <string name="vendor_hires_caption">透過耳機控制通道切換，開啟後耳機會斷線重連</string>
     <string name="vendor_low_latency_title">低延遲模式</string>
     <string name="vendor_low_latency_caption">機制待確認：目前僅記錄選擇並匯出藍牙狀態</string>
-    <string name="vendor_mode_recorded">已記錄選擇；系統低延遲開關暫無法由應用控制</string>
     <string name="vendor_probe_diff">低延遲：對比最近兩次狀態快照</string>
     <string name="home_bitrate_untested">檔位需實測後才能調整</string>
     <string name="vendor_combinations_complete">4 種開關組合都已測試</string>
     <string name="vendor_combo_unsupported">硬體不支援同時開啟高音質與低延遲</string>
+    <string name="library_switch_on">開</string>
+    <string name="library_switch_off">關</string>
+    <string name="library_vendor_modes">Hi-Res 高音質：%1$s · 低延遲：%2$s</string>
+    <string name="library_vendor_coverage">檔位測試：%1$d/4 組合</string>
 </resources>

@@ -261,9 +261,12 @@
     <string name="vendor_hires_caption">イヤホンの制御チャネルで切り替えます。イヤホンは再接続します</string>
     <string name="vendor_low_latency_title">低遅延モード</string>
     <string name="vendor_low_latency_caption">未確認: 選択を記録し、Bluetooth の状態を出力します</string>
-    <string name="vendor_mode_recorded">選択を記録しました。システムの低遅延スイッチはアプリから操作できません</string>
     <string name="vendor_probe_diff">低遅延: 直近2つの状態スナップショットを比較</string>
     <string name="home_bitrate_untested">レベルはこの端末で測定してから調整できます</string>
     <string name="vendor_combinations_complete">4つのスイッチ組み合わせをすべて測定しました</string>
     <string name="vendor_combo_unsupported">ハードウェアはHi-Resと低遅延の同時使用に対応していません</string>
+    <string name="library_switch_on">オン</string>
+    <string name="library_switch_off">オフ</string>
+    <string name="library_vendor_modes">Hi-Res: %1$s · 低遅延: %2$s</string>
+    <string name="library_vendor_coverage">測定済みレベル: 4通り中 %1$d</string>
 </resources>

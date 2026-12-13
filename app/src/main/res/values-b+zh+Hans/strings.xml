@@ -17,7 +17,6 @@
     <string name="vendor_hires_caption">通过耳机控制通道切换，开启后耳机会断连重连</string>
     <string name="vendor_low_latency_title">低延迟模式</string>
     <string name="vendor_low_latency_caption">机制待确认：当前仅记录选择并导出蓝牙状态</string>
-    <string name="vendor_mode_recorded">已记录选择；系统低延迟开关暂无法由应用控制</string>
     <string name="vendor_probe_diff">低延迟：对比最近两次状态快照</string>
     <string name="home_bitrate_untested">档位需实测后才能调整</string>
     <string name="vendor_combinations_complete">4 种开关组合都已测试</string>

@@ -19,7 +19,6 @@
     <string name="vendor_hires_caption">Switched over the earbud control channel; the earbuds reconnect</string>
     <string name="vendor_low_latency_title">Low latency mode</string>
     <string name="vendor_low_latency_caption">Not confirmed yet: this records the choice and exports the Bluetooth state</string>
-    <string name="vendor_mode_recorded">Choice recorded; the system low-latency switch is not reachable from the app yet</string>
     <string name="vendor_probe_diff">Low latency: compare the last two snapshots</string>
     <string name="home_bitrate_untested">Bitrate levels can only be adjusted after they are tested on this device</string>
     <string name="vendor_combinations_complete">All four switch combinations have been tested</string>

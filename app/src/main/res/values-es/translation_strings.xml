@@ -263,9 +263,12 @@
     <string name="vendor_hires_caption">Se cambia por el canal de control de los auriculares; los auriculares se reconectan</string>
     <string name="vendor_low_latency_title">Modo de baja latencia</string>
     <string name="vendor_low_latency_caption">Sin confirmar aún: esto registra la elección y exporta el estado de Bluetooth</string>
-    <string name="vendor_mode_recorded">Elección registrada; el interruptor de baja latencia del sistema aún no es accesible desde la app</string>
     <string name="vendor_probe_diff">Baja latencia: comparar las dos últimas instantáneas</string>
     <string name="home_bitrate_untested">Los niveles solo se pueden ajustar después de probarlos en este dispositivo</string>
     <string name="vendor_combinations_complete">Se han probado las cuatro combinaciones de interruptores</string>
     <string name="vendor_combo_unsupported">El hardware no puede usar Hi-Res y baja latencia a la vez</string>
+    <string name="library_switch_on">Sí</string>
+    <string name="library_switch_off">No</string>
+    <string name="library_vendor_modes">Hi-Res: %1$s · Baja latencia: %2$s</string>
+    <string name="library_vendor_coverage">Niveles probados: %1$d de 4 combinaciones</string>
 </resources>

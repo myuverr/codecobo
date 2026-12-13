@@ -17,6 +17,7 @@ import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.unit.dp
 import com.myuverr.codecobo.R
 import com.myuverr.codecobo.platform.CodecNames
+import com.myuverr.codecobo.platform.VendorMode
 import com.myuverr.codecobo.presentation.AudioText
 import com.myuverr.codecobo.ui.components.*
 import com.myuverr.codecobo.ui.home.HeadphoneIllustration
@@ -83,6 +84,23 @@ internal fun DeviceDetailsScreen(
                 val savedDetails = profile?.request?.let { audio.details(it) }.orEmpty()
                 if (savedDetails.isNotEmpty()) Text(savedDetails, style = MaterialTheme.typography.bodySmall,
                     color = colors.onSurfaceVariant)
+                // The two device-side switches belong to the preset: they are restored with it.
+                val address = detail.key.address
+                if (address != null) {
+                    val modes = state.data.vendorModes[address].orEmpty()
+                    val on = stringResource(R.string.library_switch_on)
+                    val off = stringResource(R.string.library_switch_off)
+                    val hires = modes[VendorMode.HI_RES]
+                    val latency = modes[VendorMode.LOW_LATENCY]
+                    if (hires != null || latency != null) {
+                        Text(stringResource(R.string.library_vendor_modes,
+                            if (hires == true) on else off, if (latency == true) on else off),
+                            style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
+                    }
+                    Text(stringResource(R.string.library_vendor_coverage,
+                        state.data.vendorCovered[address].orEmpty().size),
+                        style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
+                }
             }
         }
         if (detail.connected) {

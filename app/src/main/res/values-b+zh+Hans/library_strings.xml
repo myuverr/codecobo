@@ -29,4 +29,8 @@
     <string name="library_restore_paused_off_hint">原偏好：关闭 · 恢复运行后生效</string>
     <string name="library_restore_paused_description">全局自动恢复已暂停，%1$s</string>
     <string name="library_connection_changed">设备连接已变化，请等待状态更新后重试。</string>
+    <string name="library_switch_on">开</string>
+    <string name="library_switch_off">关</string>
+    <string name="library_vendor_modes">Hi-Res 高音质：%1$s · 低延迟：%2$s</string>
+    <string name="library_vendor_coverage">档位测试：%1$d/4 组合</string>
 </resources>

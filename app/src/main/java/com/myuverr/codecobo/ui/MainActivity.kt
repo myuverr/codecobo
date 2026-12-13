@@ -257,11 +257,10 @@ internal class MainActivity : ComponentActivity(), LibraryPanel.Actions, Setting
             runOnUiThread {
                 if (!closed) {
                     home.vendorBusy(mode, false)
-                    Toast.makeText(this, when {
-                        mode == VendorMode.LOW_LATENCY -> R.string.vendor_mode_recorded
-                        effective -> R.string.vendor_probe_done
-                        else -> R.string.vendor_probe_failed
-                    }, Toast.LENGTH_LONG).show()
+                    // Only a failure needs attention; a switch that applied should stay quiet.
+                    if (!effective) {
+                        Toast.makeText(this, R.string.vendor_probe_failed, Toast.LENGTH_LONG).show()
+                    }
                     management.refresh()
                     controller.refresh()
                     // Each switch position changes the hardware's reachable levels, so probe the

@@ -30,4 +30,8 @@
     <string name="library_restore_paused_off_hint">Saved preference: off · takes effect after resuming</string>
     <string name="library_restore_paused_description">Automatic restore is paused for all devices. %1$s</string>
     <string name="library_connection_changed">The connection changed. Wait for the status to update, then try again.</string>
+    <string name="library_switch_on">On</string>
+    <string name="library_switch_off">Off</string>
+    <string name="library_vendor_modes">Hi-Res: %1$s · Low latency: %2$s</string>
+    <string name="library_vendor_coverage">Bitrate levels tested: %1$d of 4 combinations</string>
 </resources>

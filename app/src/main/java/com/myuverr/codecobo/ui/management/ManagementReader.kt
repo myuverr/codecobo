@@ -31,6 +31,8 @@ class ManagementReader(context: Context) {
             associationObservation = "association_read=failed exception=" + error.javaClass.name
             emptyList()
         }
+        val vendor = VendorModeStore(app)
+        val vendorFacts = vendor.snapshot()
         return ManagementData(
             profiles = profiles,
             associations = associations,
@@ -39,6 +41,8 @@ class ManagementReader(context: Context) {
             batteryExempt = BatterySettings.alreadyExempt(app),
             diagnostics = diagnostics(store, profiles, associationObservation, associations.size),
             version = app.packageManager.getPackageInfo(app.packageName, 0).versionName ?: app.getString(R.string.notice_version_unknown),
+            vendorModes = vendorFacts.modes,
+            vendorCovered = profiles.associate { it.address to vendor.coveredModes(it.address) },
         )
     }
 
