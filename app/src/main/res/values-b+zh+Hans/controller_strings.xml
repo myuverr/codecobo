@@ -43,8 +43,4 @@
     <string name="controller_restore_enabled">此耳机已开启自动恢复</string>
     <string name="controller_restore_disabled">此耳机已关闭自动恢复</string>
     <string name="controller_restore_change_failed">未能更改自动恢复</string>
-    <string name="controller_profile_change_failed">设置未完成</string>
-    <string name="controller_profile_deleted">已删除此耳机配置</string>
-    <string name="controller_restore_paused">自动恢复已全部暂停</string>
-    <string name="controller_restore_resumed">自动恢复已恢复</string>
 </resources>

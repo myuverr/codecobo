@@ -45,6 +45,7 @@ internal fun showsWideHome(tier: WindowTier, paneWidth: Dp, paneHeight: Dp): Boo
 internal fun HomeScreen(
     state: HomeState,
     actions: HomeActions,
+    active: Boolean,
     modifier: Modifier = Modifier,
 ) {
     val showEditor = state.canShowEditor
@@ -87,16 +88,28 @@ internal fun HomeScreen(
                                 }
                             }
                         }
-                        else -> OfflineHome(state, Modifier.weight(1f), actions.onOpenBluetooth, actions.onOpenSettings)
+                        else -> {
+                            if (state.hasConnectedDevices) {
+                                DeviceSelector(
+                                    state, Modifier.padding(start = type.gutter, end = type.gutter, top = 7.dp),
+                                ) { choosingDevice = true }
+                            }
+                            OfflineHome(state, Modifier.weight(1f), actions.onOpenBluetooth, actions.onOpenSettings)
+                        }
                     }
                 }
             }
         }
     }
-    if (choosingDevice) DevicePickerDialog(state, onDismiss = { choosingDevice = false }) { address ->
-        choosingDevice = false
-        actions.onDeviceSelected(address)
-    }
+    if (choosingDevice && active) DevicePickerDialog(
+        state,
+        onDismiss = { choosingDevice = false },
+        onSelected = { address ->
+            choosingDevice = false
+            actions.onDeviceSelected(address)
+        },
+        onOpenAccess = actions.onOpenDeviceAccess,
+    )
 }
 
 /**

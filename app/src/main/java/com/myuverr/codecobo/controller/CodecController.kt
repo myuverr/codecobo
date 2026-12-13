@@ -32,6 +32,7 @@ import com.myuverr.codecobo.platform.DevicePresence
 import com.myuverr.codecobo.platform.LhdcProbeReportStore
 import com.myuverr.codecobo.platform.ProfileStore
 import com.myuverr.codecobo.platform.RestoreService
+import com.myuverr.codecobo.platform.RestoreTrace
 import com.myuverr.codecobo.platform.ShizukuBridge
 import java.util.concurrent.Executors
 import java.util.function.Consumer
@@ -46,7 +47,6 @@ internal class CodecController(
     private val worker = Executors.newSingleThreadExecutor()
     private val operations = OperationGate()
     private val reads = OperationGate()
-    private val profileJobs = OperationGate()
     private val app = context.applicationContext
     private val preferences = context.getSharedPreferences("mode", Context.MODE_PRIVATE)
     private val profiles = ProfileStore(context)
@@ -152,7 +152,6 @@ internal class CodecController(
             (accessMode == AccessMode.AUTHORIZING || shizuku.ready())) return
         invalidateSave()
         reads.invalidate()
-        cancelProfileWork()
         WriteArbiter.SHARED.cancelAutomatic()
         shizuku.cancelPermissionRequest()
         preferences.edit { putBoolean(ShizukuModeKey, false) }
@@ -187,7 +186,6 @@ internal class CodecController(
     private fun failAuthorization(reason: String) {
         invalidateSave()
         reads.invalidate()
-        cancelProfileWork()
         accessMode = AccessMode.AUTHORIZATION_FAILED
         operationFailure = OperationFailure.NONE
         shizuku.cancelPermissionRequest()
@@ -717,11 +715,6 @@ internal class CodecController(
         return true
     }
 
-    private fun cancelProfileWork() {
-        profileJobs.invalidate()
-        profileChanging = false
-    }
-
     private fun updateRestorePreference(transaction: SaveTransaction, enabled: Boolean) {
         clearWait(transaction)
         messageId = R.string.controller_checking_restore
@@ -755,51 +748,50 @@ internal class CodecController(
         }
     }
 
-    private fun changeProfiles(success: Int, retryPendingRestores: Boolean = false, change: () -> Boolean) {
+    private fun changeProfiles(
+        complete: (OperationFailure) -> Unit,
+        retryPendingRestores: Boolean = false,
+        cancelRestores: Boolean = false,
+        change: () -> Boolean,
+    ) {
         if (closed || saving != null || accessMode == AccessMode.AUTHORIZING || profileChanging || probeBusy) return
-        val token = profileJobs.issue()
+        val pause = if (cancelRestores) RestoreService.beginCodecPause() ?: run {
+            complete(OperationFailure.PROFILE)
+            return
+        } else null
         profileChanging = true
-        operationFailure = OperationFailure.NONE
         emit()
-        worker.execute {
-            var completed = false
-            val failure = try {
-                if (!closed && profileJobs.isCurrent(token)) completed = change()
-                null
+
+        fun finish(result: OperationFailure) {
+            pause?.close()
+            if (result == OperationFailure.NONE && retryPendingRestores) RestoreService.requestCheck(app)
+            if (closed) return
+            profileChanging = false
+            complete(result)
+            emit()
+            refresh() // An access change may have deferred its Bluetooth read while storage was busy.
+        }
+
+        // Once accepted, local persistence belongs to the store, not the Bluetooth worker or its access mode.
+        val queued = profiles.execute {
+            var result = OperationFailure.PROFILE
+            try {
+                result = if (change()) OperationFailure.NONE else OperationFailure.PROFILE_CHANGED
+                if (result == OperationFailure.NONE) DevicePresence.sync(app)
             } catch (error: RuntimeException) {
-                describe(error)
-            }
-            main.post {
-                if (closed || !profileJobs.isCurrent(token)) return@post
-                profileChanging = false
-                retainOutcome = true
-                operationFailure = when {
-                    failure != null -> OperationFailure.PROFILE
-                    completed -> OperationFailure.NONE
-                    else -> OperationFailure.PROFILE_CHANGED
-                }
-                messageId = when {
-                    failure != null -> R.string.controller_profile_change_failed
-                    completed -> success
-                    else -> R.string.library_changed
-                }
-                detail = failure.orEmpty()
-                emit()
-                if (failure == null && completed) {
-                    DevicePresence.sync(app)
-                    if (retryPendingRestores) RestoreService.requestCheck(app)
-                }
+                RestoreTrace.failure(app, "", "profile_storage", "storage.operation_failed", error)
+            } finally {
+                main.post { finish(result) }
             }
         }
+        if (!queued) finish(OperationFailure.PROFILE)
     }
 
-    fun removeProfile(address: String, revision: Long) =
-        changeProfiles(R.string.controller_profile_deleted) { profiles.remove(address, revision) }
+    fun removeProfile(address: String, revision: Long, complete: (OperationFailure) -> Unit) =
+        changeProfiles(complete) { profiles.remove(address, revision) }
 
-    fun pauseRestore(paused: Boolean) {
-        if (paused) WriteArbiter.SHARED.cancelAutomatic()
-        changeProfiles(if (paused) R.string.controller_restore_paused else R.string.controller_restore_resumed,
-            retryPendingRestores = !paused) {
+    fun pauseRestore(paused: Boolean, complete: (OperationFailure) -> Unit) {
+        changeProfiles(complete, retryPendingRestores = !paused, cancelRestores = paused) {
             profiles.setPaused(paused)
             true
         }
@@ -810,7 +802,6 @@ internal class CodecController(
         operations.invalidate()
         reads.invalidate()
         releaseSave()
-        cancelProfileWork()
         worker.shutdownNow()
         bluetoothLease.close()
         shizuku.close()

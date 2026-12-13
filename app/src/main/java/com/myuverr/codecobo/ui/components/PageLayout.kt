@@ -15,6 +15,7 @@ import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.*
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.*
@@ -66,9 +67,13 @@ internal fun PageTitle(title: String) {
 }
 
 @Composable
-internal fun SectionLabel(text: String) {
-    Text(text, Modifier.padding(top = 16.dp, bottom = 8.dp).semantics { heading() },
-        style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+internal fun SectionLabel(
+    text: String,
+    modifier: Modifier = Modifier,
+    style: TextStyle = MaterialTheme.typography.labelSmall,
+) {
+    Text(text, modifier.padding(top = 16.dp, bottom = 8.dp).semantics { heading() },
+        style = style, color = MaterialTheme.colorScheme.onSurfaceVariant)
 }
 
 @Composable
@@ -97,6 +102,7 @@ internal fun SettingRow(
     enabled: Boolean = true,
     onClick: (() -> Unit)? = null,
     group: SegmentedRow? = null,
+    colors: ListItemColors = settingRowColors(),
     trailing: (@Composable () -> Unit)? = null,
 ) {
     val titleStyle = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.SemiBold)
@@ -119,8 +125,6 @@ internal fun SettingRow(
         }
     } else null
     val shapes = group?.let { ListItemDefaults.segmentedShapes(it.index, it.count) } ?: ListItemDefaults.shapes()
-    // The segmented defaults paint the page colour, so every row keeps its own surface tint.
-    val colors = settingRowColors()
     val rowModifier = if (onClick == null) modifier.fillMaxWidth()
         else modifier.fillMaxWidth().semantics { role = Role.Button }
     val label: @Composable () -> Unit = { Text(title, style = titleStyle) }

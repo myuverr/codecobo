@@ -7,10 +7,13 @@ Third-party libraries and artwork retain their respective licenses.
 
 - Shizuku API and provider 13.1.5 — Copyright (c) 2021 RikkaW — MIT.
   https://github.com/RikkaApps/Shizuku-API
-- Android Hidden API Bypass 6.1 — LSPosed contributors — Apache 2.0.
+- Android Hidden API Bypass 6.2 — LSPosed contributors — Apache 2.0.
   https://github.com/LSPosed/AndroidHiddenApiBypass
-- AndroidX Compose, Material 3, Activity, Room, SQLite and their dependencies —
+- AndroidX Compose, Material 3, Activity, Room, SQLite and DataStore —
   Android Open Source Project contributors — Apache 2.0.
+- Protocol Buffers runtime bundled by AndroidX DataStore — BSD 3-Clause.
+  The runtime's license is included at
+  `META-INF/androidx/datastore/datastore-preferences-external-protobuf/LICENSE.txt`.
 - Kotlin, kotlinx.coroutines, kotlinx.atomicfu and JetBrains annotations —
   JetBrains and respective contributors — Apache 2.0.
 

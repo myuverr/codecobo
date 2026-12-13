@@ -59,8 +59,9 @@ internal class HomeViewModel(private val savedState: SavedStateHandle) : ViewMod
     }
 
     fun selectDevice(address: String): Boolean {
-        val screen = state.connection ?: return false
-        if (screen.busy || address == screen.selectedAddress || screen.devices.none { it.address == address }) {
+        val home = state
+        if (!home.hasConnectedDevices || home.busy || address == home.selectedAddress ||
+            home.devices.none { it.address == address }) {
             return false
         }
         changeDraft(HomeDraft(editor = HomeEditor(deviceAddress = address)))

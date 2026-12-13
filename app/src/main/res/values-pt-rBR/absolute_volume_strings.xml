@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-License-Identifier: MPL-2.0 -->
+<resources>
+    <string name="home_absolute_volume_hint">Preferências de volume absoluto</string>
+    <string name="home_device_picker_hint">Seleção de dispositivos e volume absoluto</string>
+    <string name="home_device_preferences_for">Preferências de %1$s</string>
+    <string name="volume_disable">Desativar o volume absoluto</string>
+    <string name="volume_access_required">Requer o Shizuku</string>
+    <string name="volume_access_unavailable">O Shizuku está indisponível. Não é possível aplicar agora.</string>
+    <string name="volume_check_access">Verificar as configurações de acesso</string>
+    <string name="volume_turned_off">Desativado. Se o controle de volume não voltar ao normal, tente reconectar o dispositivo.</string>
+    <string name="volume_not_applied">Preferência salva, mas não aplicada desta vez.</string>
+    <string name="volume_save_failed">Não foi possível salvar. Tente novamente.</string>
+    <string name="notification_volume_title">Aplicando as configurações de volume</string>
+    <string name="volume_reading">Lendo…</string>
+    <string name="volume_read_failed">Não foi possível ler a preferência.</string>
+</resources>

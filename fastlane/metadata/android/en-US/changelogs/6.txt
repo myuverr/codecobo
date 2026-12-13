@@ -1,0 +1,1 @@
+Test and filter the LHDC bitrates your device supports from the target bitrate selector, instead of trying each level by hand. Audio may briefly cut out during the test.

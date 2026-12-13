@@ -8,7 +8,6 @@ import com.myuverr.codecobo.presentation.AudioText
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -29,21 +28,18 @@ import com.myuverr.codecobo.R
 import com.myuverr.codecobo.ui.theme.LocalWorkbenchColors
 
 @Composable
-internal fun DeviceSelector(state: HomeState, onClick: () -> Unit) {
+internal fun DeviceSelector(state: HomeState, modifier: Modifier = Modifier, onClick: () -> Unit) {
     val colors = MaterialTheme.colorScheme
     val selected = state.selectedDevice
 
     val supporting: (@Composable () -> Unit)? = selected?.let {
-        {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                Box(Modifier.size(4.dp).background(colors.primary, CircleShape))
-                Text(stringResource(R.string.home_connected))
-            }
-        }
+        val hint = if (state.devices.size == 1) R.string.home_absolute_volume_hint
+            else R.string.home_device_picker_hint
+        { Text(stringResource(hint), style = MaterialTheme.typography.bodySmall) }
     }
     ListItem(
         onClick = onClick, enabled = !state.busy,
-        modifier = Modifier.fillMaxWidth().testTag("device").semantics { role = Role.Button },
+        modifier = modifier.fillMaxWidth().testTag("device").semantics { role = Role.Button },
         shapes = DeviceSelectorShapes,
         colors = deviceSelectorColors(),
         leadingContent = {
@@ -51,7 +47,9 @@ internal fun DeviceSelector(state: HomeState, onClick: () -> Unit) {
         },
         supportingContent = supporting,
         trailingContent = {
-            Icon(painterResource(R.drawable.ic_home_expand), stringResource(R.string.home_select_connected), Modifier.size(16.dp), tint = colors.onSurfaceVariant)
+            Icon(painterResource(R.drawable.ic_home_expand),
+                if (selected == null) stringResource(R.string.home_select_connected) else null,
+                Modifier.size(16.dp), tint = colors.onSurfaceVariant)
         },
         content = {
             Text(selected?.name ?: stringResource(R.string.home_select_device))

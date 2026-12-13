@@ -1,0 +1,2 @@
+- Added per-device Bluetooth absolute volume control (requires Shizuku).
+- Improved LHDC bitrate filtering and configuration failure feedback.

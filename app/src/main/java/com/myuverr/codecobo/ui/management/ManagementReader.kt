@@ -14,7 +14,6 @@ class ManagementReader(context: Context) {
 
     fun read(): ManagementData {
         val store = ProfileStore(app)
-        val profiles = store.list()
         var associationError: String? = null
         var associationObservation = "association_read=ok"
         val associations = try {
@@ -33,16 +32,22 @@ class ManagementReader(context: Context) {
         }
         val vendor = VendorModeStore(app)
         val vendorFacts = vendor.snapshot()
+        var diagnosticsError: String? = null
+        val diagnosticText = try {
+            diagnostics(store, store.list(), associationObservation, associations.size)
+        } catch (error: RuntimeException) {
+            diagnosticsError = "Diagnostics unavailable: " + error.javaClass.simpleName
+            RestoreTrace.dump(app) + "\n[Associations]\n" + associationObservation + " count=" + associations.size
+        }
         return ManagementData(
-            profiles = profiles,
             associations = associations,
             associationError = associationError,
-            restorePaused = store.paused(),
             batteryExempt = BatterySettings.alreadyExempt(app),
-            diagnostics = diagnostics(store, profiles, associationObservation, associations.size),
+            diagnostics = diagnosticText,
+            readError = diagnosticsError,
             version = app.packageManager.getPackageInfo(app.packageName, 0).versionName ?: app.getString(R.string.notice_version_unknown),
             vendorModes = vendorFacts.modes,
-            vendorCovered = profiles.associate { it.address to vendor.coveredModes(it.address) },
+            vendorCovered = store.list().associate { it.address to vendor.coveredModes(it.address) },
             bootAutoStart = vendor.bootAutoStart(),
         )
     }

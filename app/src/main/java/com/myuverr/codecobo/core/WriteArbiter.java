@@ -7,6 +7,8 @@ public final class WriteArbiter {
     public static final WriteArbiter SHARED = new WriteArbiter();
     private enum Kind { MANUAL, AUTOMATIC, PROBE }
     private Lease owner;
+    // An admitted system call survives revocation of its business lease.
+    private Lease automaticSetter;
     private long probeVersion;
 
     public final class Lease implements AutoCloseable {
@@ -19,6 +21,20 @@ public final class WriteArbiter {
         public boolean current() {
             synchronized (WriteArbiter.this) {
                 return owner == this;
+            }
+        }
+
+        boolean beginAutomaticSetter() {
+            synchronized (WriteArbiter.this) {
+                if (kind != Kind.AUTOMATIC || owner != this || automaticSetter != null) return false;
+                automaticSetter = this;
+                return true;
+            }
+        }
+
+        public void finishAutomaticSetter() {
+            synchronized (WriteArbiter.this) {
+                if (automaticSetter == this) automaticSetter = null;
             }
         }
 
@@ -38,7 +54,7 @@ public final class WriteArbiter {
     }
 
     public synchronized Lease probe() {
-        if (owner != null) return null;
+        if (owner != null || automaticSetter != null) return null;
         probeVersion++;
         return owner = new Lease(Kind.PROBE);
     }
@@ -52,8 +68,13 @@ public final class WriteArbiter {
         return probeVersion;
     }
 
+    public synchronized boolean automaticEligible(long queuedProbeVersion) {
+        return queuedProbeVersion == probeVersion && !probing();
+    }
+
     public synchronized Lease automatic(long queuedProbeVersion) {
-        return queuedProbeVersion == probeVersion && owner == null ? (owner = new Lease(Kind.AUTOMATIC)) : null;
+        return automaticEligible(queuedProbeVersion) && owner == null && automaticSetter == null
+            ? (owner = new Lease(Kind.AUTOMATIC)) : null;
     }
 
     public synchronized void cancelAutomatic() {

@@ -88,6 +88,9 @@ public final class ShizukuBridge implements AutoCloseable {
         });
     }
     public boolean ready() {
+        return authorized();
+    }
+    static boolean authorized() {
         try {
             return Shizuku.pingBinder() && !Shizuku.isPreV11() && Shizuku.getVersion() >= 13
                 && Shizuku.checkSelfPermission() == PackageManager.PERMISSION_GRANTED;

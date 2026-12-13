@@ -10,12 +10,14 @@ import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.myuverr.codecobo.R
 import com.myuverr.codecobo.controller.ScreenState
+import com.myuverr.codecobo.platform.ProfileObservation
 import com.myuverr.codecobo.ui.components.*
 import com.myuverr.codecobo.ui.management.ManagementData
 import com.myuverr.codecobo.ui.settings.*
@@ -24,9 +26,14 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
 
-internal class SettingsPanel(private val context: Context, private val actions: Actions) : AutoCloseable {
+internal class SettingsPanel(
+    private val context: Context,
+    private val actions: Actions,
+    private val profileFacts: StateFlow<ProfileObservation>,
+) : AutoCloseable {
     interface Actions {
         fun nearby()
         fun mode(enabled: Boolean)
@@ -36,6 +43,7 @@ internal class SettingsPanel(private val context: Context, private val actions: 
         fun copy(title: String, text: String)
         fun clearDiagnostics()
         fun vendorProbe(probe: VendorProbe)
+        fun bootAutoStart(enabled: Boolean)
         fun themeSaveFailed()
         fun openProjectLink(url: String)
     }
@@ -65,7 +73,9 @@ internal class SettingsPanel(private val context: Context, private val actions: 
         onOpenLicense: (LicenseDocument) -> Unit,
     ) {
         val theme = LocalThemePreference.current
-        var sheet by remember { mutableStateOf<Sheet?>(null) }
+        var sheet by rememberSaveable(route) {
+            mutableStateOf(if (route == SettingsRoute.ACCESS_WITH_MODE) Sheet.MODE else null)
+        }
         when (route) {
             SettingsRoute.ROOT -> SettingsScreen(
                 state, data.version, theme, onNavigate, actions::notification,
@@ -77,12 +87,14 @@ internal class SettingsPanel(private val context: Context, private val actions: 
                     }
                 },
             )
-            SettingsRoute.ACCESS -> AccessScreen(
-                state, data.batteryExempt, onBack = onBack, onNearby = actions::nearby,
+            SettingsRoute.ACCESS, SettingsRoute.ACCESS_WITH_MODE -> AccessScreen(
+                state, data.batteryExempt, data.bootAutoStart, onBack = onBack, onNearby = actions::nearby,
                 onBattery = actions::batterySettings, onMode = { sheet = Sheet.MODE },
+                onBootAutoStart = actions::bootAutoStart,
             )
-            SettingsRoute.RECORDS -> RecordsScreen(data, onBack, actions::refreshManagement) {
-                onOpenRecord(it.address, it.id)
+            SettingsRoute.RECORDS -> {
+                val profiles by profileFacts.collectAsState()
+                RecordsScreen(data, profiles, onBack, actions::refreshManagement) { onOpenRecord(it.address, it.id) }
             }
             SettingsRoute.DIAGNOSTICS -> DiagnosticsScreen(
                 data, onBack, actions::refreshManagement,

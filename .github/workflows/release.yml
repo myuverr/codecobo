@@ -93,7 +93,6 @@ jobs:
           digest = hashlib.sha256(apk.read_bytes()).hexdigest()
           if digest != metadata["sha256"]:
               raise SystemExit("Release APK checksum mismatch")
-          (directory / (apk.name + ".sha256")).write_text(digest + "  " + apk.name + "\n")
       - name: Verify APK build provenance
         env:
           GH_TOKEN: ${{ github.token }}
@@ -122,8 +121,11 @@ jobs:
           }
           verify_tag
           cd "$RUNNER_TEMP/publish"
-          apk="$ARTIFACT.apk"
           version="${GITHUB_REF_NAME#v}"
+          # Keep release asset URLs predictable for F-Droid.
+          apk="$APP_NAME-$version-release.apk"
+          mv -- "$ARTIFACT.apk" "$apk"
+          sha256sum -- "$apk" > "$apk.sha256"
           flags=()
           if [[ "$version" == *-* ]]; then
             flags+=(--prerelease)

@@ -73,6 +73,36 @@ class HomeViewModelTest {
     }
 
     @Test
+    fun connectedDeviceSelectionDoesNotWaitForProfileFacts() {
+        val viewModel = HomeViewModel(SavedStateHandle())
+        viewModel.updateSources(screen(connected = listOf(first, second)), true, null)
+
+        assertTrue(viewModel.state.hasConnectedDevices)
+        assertTrue(viewModel.selectDevice(second))
+        val selected = screen(address = second, connected = listOf(first, second))
+        viewModel.updateSources(selected, true, null)
+        assertFalse(viewModel.state.canShowEditor)
+        assertNull(viewModel.submission())
+
+        viewModel.updateSources(selected, true, noProfiles)
+        assertTrue(viewModel.state.canShowEditor)
+        viewModel.select(ParameterValues::sampleRate, aac48Request.sampleRate)
+        assertEquals(HomeSubmission.Submit(aac48Request, SubmissionIntent(true)), viewModel.submission())
+    }
+
+    @Test
+    fun connectedDeviceCanOpenTheEditorWithoutASavedTarget() {
+        val viewModel = HomeViewModel(SavedStateHandle())
+        viewModel.updateSources(screen(connected = listOf(first, second)), true, profiles)
+
+        assertEquals(EditSavedResult.OpenHome(deviceToSelect = second), viewModel.editSaved(second))
+        viewModel.updateSources(screen(address = second, connected = listOf(first, second)), true, profiles)
+        assertTrue(viewModel.state.canShowEditor)
+        assertEquals(aac44State.sampleRate, viewModel.state.parameters.sampleRate.selected)
+        assertNull(viewModel.submission())
+    }
+
+    @Test
     fun restoredEditsWaitForDevicesAndProfilesAndUseCurrentCapabilities() {
         val handle = SavedStateHandle()
         val original = HomeViewModel(handle)

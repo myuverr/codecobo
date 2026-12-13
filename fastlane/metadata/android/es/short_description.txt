@@ -1,0 +1,1 @@
+Cambio de códec Bluetooth, calidad de audio y restauración automática

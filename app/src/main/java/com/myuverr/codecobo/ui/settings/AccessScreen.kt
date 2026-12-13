@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.myuverr.codecobo.R
@@ -16,10 +17,12 @@ import com.myuverr.codecobo.ui.components.*
 internal fun AccessScreen(
     state: SettingsState,
     batteryExempt: Boolean?,
+    bootAutoStart: Boolean,
     onBack: () -> Unit,
     onNearby: () -> Unit,
     onBattery: () -> Unit,
     onMode: () -> Unit,
+    onBootAutoStart: (Boolean) -> Unit,
 ) {
     PageLayout(stringResource(R.string.settings_access), onBack = onBack) {
         SettingsGroup(
@@ -43,6 +46,17 @@ internal fun AccessScreen(
                     icon = R.drawable.ic_settings_bluetooth_connected,
                     value = modeName(state),
                     onClick = onMode,
+                ),
+                // Listening for the Bluetooth connection and applying the saved preset the moment a
+                // known earbud connects is what makes the configuration work without opening the app.
+                SettingsItem(
+                    title = stringResource(R.string.library_boot_auto),
+                    description = stringResource(R.string.settings_boot_auto_hint),
+                    icon = R.drawable.ic_settings_bluetooth_connected,
+                    trailing = {
+                        PreferenceSwitch(bootAutoStart, true, Modifier.testTag("boot-autostart"),
+                            stringResource(R.string.library_boot_auto), onBootAutoStart)
+                    },
                 ),
             ),
         )

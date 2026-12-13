@@ -20,6 +20,7 @@ Codecobo is an open-source Bluetooth audio configuration tool for A2DP headphone
 - Adjust playback quality for LDAC and LHDC (V3/V4 and V5).
 - Test and filter available LHDC bitrates without trying each level by hand.
 - Save audio settings per device and restore them automatically on reconnect.
+- Automatically disable absolute volume for selected Bluetooth audio devices.
 - Check the current audio settings through a persistent notification.
 
 ## Download
@@ -28,7 +29,7 @@ Codecobo is an open-source Bluetooth audio configuration tool for A2DP headphone
 
 ## Usage
 
-Requires Android 13 or later. No root needed. Shizuku is optional and can associate devices without the system confirmation prompt.
+Requires Android 13 or later. No root needed. Shizuku is required only for disabling absolute volume. It also allows device association without the system confirmation prompt.
 
 1. Connect your Bluetooth headphones or speaker, then open Codecobo and grant access when prompted.
 2. Select your device, adjust the audio settings, and submit your changes.

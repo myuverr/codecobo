@@ -29,7 +29,7 @@ internal fun staticListItemShapes(shape: Shape) = ListItemShapes(
 )
 
 @Composable
-internal fun choiceSheetColors(selected: Boolean): ListItemColors {
+private fun choiceSheetColors(selected: Boolean): ListItemColors {
     val native = ListItemDefaults.colors()
     return native.copy(
         containerColor = Color.Transparent,
@@ -42,12 +42,14 @@ internal fun choiceSheetColors(selected: Boolean): ListItemColors {
 internal fun ChoiceSheetItem(
     title: String, selected: Boolean, tag: String, description: String = "",
     enabled: Boolean = true,
+    shapes: ListItemShapes = ChoiceSheetShapes,
+    colors: ListItemColors = choiceSheetColors(selected),
     leading: (@Composable () -> Unit)? = null, onClick: () -> Unit,
 ) {
     ListItem(
         selected = selected, onClick = onClick, enabled = enabled,
         verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
-        shapes = ChoiceSheetShapes, colors = choiceSheetColors(selected),
+        shapes = shapes, colors = colors,
         modifier = Modifier.fillMaxWidth().testTag(tag).semantics { role = Role.RadioButton },
         leadingContent = leading,
         supportingContent = if (description.isBlank()) null else {

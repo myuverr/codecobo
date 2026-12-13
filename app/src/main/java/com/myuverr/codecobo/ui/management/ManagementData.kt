@@ -8,10 +8,8 @@ import com.myuverr.codecobo.platform.VendorMode
 data class OwnAssociation(val id: Int, val address: String?, val name: String?)
 
 data class ManagementData(
-    val profiles: List<DeviceProfile> = emptyList(),
     val associations: List<OwnAssociation> = emptyList(),
     val associationError: String? = null,
-    val restorePaused: Boolean = false,
     val batteryExempt: Boolean? = null,
     val diagnostics: String = "",
     val version: String = "",

@@ -3,8 +3,6 @@
 package com.myuverr.codecobo.platform
 
 import android.content.Context
-import androidx.lifecycle.LiveData
-import androidx.lifecycle.MutableLiveData
 import androidx.room.*
 import com.myuverr.codecobo.core.CodecId
 import com.myuverr.codecobo.core.CodecRequest
@@ -19,6 +17,10 @@ import java.util.concurrent.ArrayBlockingQueue
 import java.util.concurrent.ThreadPoolExecutor
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.RejectedExecutionException
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 
 @Entity(tableName = "profiles")
 internal data class StoredProfile(
@@ -116,6 +118,9 @@ internal interface ProfileDao {
     @Query("DELETE FROM restore_results WHERE address = :address") fun deleteResult(address: String)
 }
 
+internal fun ProfileDao.decodedProfiles(): List<DeviceProfile> =
+    java.util.List.copyOf(profiles().mapNotNull(StoredProfile::profile))
+
 @Database(
     entities = [StoredProfile::class, StoredSession::class, StoredResult::class, RestoreState::class],
     version = 2,
@@ -129,9 +134,12 @@ data class ProfileFacts(val profiles: List<DeviceProfile>, val paused: Boolean) 
     fun profile(address: String?): DeviceProfile? = profiles.firstOrNull { it.address == address }
 }
 
+internal data class ProfileObservation(val facts: ProfileFacts? = null, val readFailed: Boolean = false)
+
 internal class ProfilePersistence private constructor(private val context: Context) {
     private var database: ProfileDatabase? = null
-    private val committed = MutableLiveData<ProfileFacts>()
+    private val committed = MutableStateFlow(ProfileObservation())
+    private val observations = committed.asStateFlow()
 
     private fun database(): ProfileDatabase {
         database?.let { return it }
@@ -151,18 +159,31 @@ internal class ProfilePersistence private constructor(private val context: Conte
         return opened
     }
 
-    private fun readFacts(db: ProfileDatabase): ProfileFacts {
-        val dao = db.profiles()
-        return ProfileFacts(java.util.List.copyOf(dao.profiles().mapNotNull { it.profile() }), checkNotNull(dao.state()).paused)
+    fun facts(): StateFlow<ProfileObservation> {
+        if (committed.value.facts != null) return observations
+        val accepted = execute {
+            // A previous queued operation may already have published the first snapshot.
+            if (committed.value.facts != null) return@execute
+            try {
+                access { }
+            } catch (error: RuntimeException) {
+                reportReadFailure()
+                throw error
+            }
+        }
+        if (!accepted) reportReadFailure()
+        return observations
     }
 
-    fun facts(): LiveData<ProfileFacts> {
-        execute {
-            val db = database()
-            val snapshot = db.runInTransaction(Callable { readFacts(db) })
-            committed.postValue(snapshot)
-        }
-        return committed
+    private fun publishFacts(facts: ProfileFacts) {
+        val first = committed.value.facts == null
+        committed.value = ProfileObservation(facts)
+        // Registration never waits for Room. Reconcile once its previously unknown demand is readable.
+        if (first) DevicePresence.sync(context)
+    }
+
+    private fun reportReadFailure() {
+        committed.update { if (it.facts == null) ProfileObservation(readFailed = true) else it }
     }
 
     fun <T> access(changed: Boolean = false, action: (ProfileDao) -> T): T {
@@ -170,11 +191,15 @@ internal class ProfilePersistence private constructor(private val context: Conte
             val db = database()
             var snapshot: ProfileFacts? = null
             val result = db.runInTransaction(Callable {
-                val value = action(db.profiles())
-                if (changed || committed.value == null) snapshot = readFacts(db)
+                val dao = db.profiles()
+                val value = action(dao)
+                if (changed || committed.value.facts == null) {
+                    snapshot = ProfileFacts(dao.decodedProfiles(), checkNotNull(dao.state()).paused)
+                }
                 value
             })
-            snapshot?.let(committed::postValue)
+            // Publish on the transaction queue, after commit and before reporting completion.
+            snapshot?.let(::publishFacts)
             result
         }
         if (Thread.currentThread() === ioThread) return work.call()

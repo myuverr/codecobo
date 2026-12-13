@@ -15,14 +15,24 @@ import com.myuverr.codecobo.core.WriteArbiter
 class RestoreReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent?) {
         if (intent == null) return
-        val pending = goAsync()
-        val receipt = DeviceConnectionChecks.Completion(context) { pending?.finish() }
+        val receipt = if (intent.action == BluetoothRepository.ActiveDeviceChanged) null else {
+            val pending = goAsync()
+            DeviceConnectionChecks.Completion(context) { pending?.finish() }
+        }
+        try {
+            AbsoluteVolumeControl.get(context).bluetoothEvent(intent, manifest = true)
+        } catch (error: RuntimeException) {
+            RestoreTrace.failure(context, "", "absolute_volume", "volume.event_failed", error)
+        } catch (error: LinkageError) {
+            RestoreTrace.failure(context, "", "absolute_volume", "volume.event_failed", error)
+        }
+        if (receipt == null) return
         val store = ProfileStore(context)
-        val id = RestoreTrace.id()
+        val id = receipt.id
         val state = intent.getIntExtra(BluetoothAdapter.EXTRA_STATE, -1)
         if (intent.action == BluetoothAdapter.ACTION_STATE_CHANGED &&
             (state == BluetoothAdapter.STATE_OFF || state == BluetoothAdapter.STATE_TURNING_OFF)) {
-            WriteArbiter.SHARED.cancelAutomatic()
+            RestoreService.cancelCodecWork()
         }
         if (intent.action == Intent.ACTION_BOOT_COMPLETED || intent.action == Intent.ACTION_MY_PACKAGE_REPLACED ||
             intent.action == BluetoothAdapter.ACTION_STATE_CHANGED && state in
@@ -30,11 +40,10 @@ class RestoreReceiver : BroadcastReceiver() {
             // Foreground startup must not wait behind the profile database queue.
             StatusNotifications.ensureRunning(context)
         }
-        val queuedProbeVersion = WriteArbiter.SHARED.probeVersion()
         val accepted = store.execute {
             var delegated = false
             try {
-                if (!receipt.expired) delegated = receive(context, intent, store, id, receipt, queuedProbeVersion)
+                if (!receipt.isExpired) delegated = receive(context, intent, store, receipt)
             } catch (error: RuntimeException) {
                 RestoreTrace.failure(context, id, "system_broadcast", "system.event_failed", error)
                 WriteArbiter.SHARED.cancelAutomatic()
@@ -49,9 +58,13 @@ class RestoreReceiver : BroadcastReceiver() {
     }
 
     private fun receive(
-        context: Context, intent: Intent, store: ProfileStore, id: String,
-        receipt: DeviceConnectionChecks.Completion, queuedProbeVersion: Long,
+        context: Context, intent: Intent, store: ProfileStore, receipt: DeviceConnectionChecks.Completion,
     ): Boolean {
+        val id = receipt.id
+        // A2DP receipts gate dispatch; CDM additionally carries its own deadline through claim.
+        fun restore(address: String?, source: String, session: Long = -1) =
+            RestoreService.requestCheck(context, address, source, id, session,
+                receipt.probeVersion) { !receipt.isExpired }
         when (intent.action) {
             BluetoothA2dp.ACTION_CONNECTION_STATE_CHANGED -> {
                 val device = intent.getParcelableExtra(BluetoothDevice.EXTRA_DEVICE, BluetoothDevice::class.java) ?: return false
@@ -59,19 +72,25 @@ class RestoreReceiver : BroadcastReceiver() {
                 if (state !in BluetoothProfile.STATE_DISCONNECTED..BluetoothProfile.STATE_DISCONNECTING) return false
                 val address = ProfileStore.address(device.address) ?: return false
                 RestoreTrace.event(context, id, "a2dp_broadcast", "connection.a2dp_event", "device=$address state=$state")
-                val session = store.connection(address, state == BluetoothProfile.STATE_CONNECTED)
+                val connected = state == BluetoothProfile.STATE_CONNECTED
+                val (session, recorded) = store.recordConnection(address, connected) { !receipt.isExpired }
                 RestoreTrace.event(context, id, "a2dp_broadcast", "connection.session_recorded", "session=$session")
-                if (receipt.expired) return false
-                // A device-side mode is restored on connection even without a saved codec configuration.
-                if (state == BluetoothProfile.STATE_CONNECTED && session != 0L &&
-                    (store.pendingRestoreSession(address) == session || VendorModeStore(context).hasModes(address)))
-                    RestoreService.requestCheck(context, address, "a2dp_broadcast", id, session, queuedProbeVersion) { !receipt.expired }
-                else RestoreTrace.event(context, id, "a2dp_broadcast", "restore.not_requested",
-                    "reason=no_pending_connection_restore")
+                if (connected && session != 0L) {
+                    fun recheckCommitted() {
+                        if (recorded && receipt.isExpired)
+                            DevicePresenceService.connectionCommitted(address, session, receipt.probeVersion)
+                    }
+                    // Expiry can fall anywhere up to dispatch, including the pending-session lookup.
+                    if (receipt.isExpired) recheckCommitted()
+                    else restore(address, "a2dp_broadcast", session).thenAccept { dispatched ->
+                        if (!dispatched) recheckCommitted()
+                    }
+                }
+                if (receipt.isExpired) return false
                 if (StatusNotifications.enabled(context) &&
-                    (state == BluetoothProfile.STATE_CONNECTED || state == BluetoothProfile.STATE_DISCONNECTED)) {
-                    DeviceConnectionChecks.requestWithReceipt(context, address, state == BluetoothProfile.STATE_CONNECTED,
-                        false, "a2dp_status_broadcast", receipt)
+                    (connected || state == BluetoothProfile.STATE_DISCONNECTED)) {
+                    DeviceConnectionChecks.requestWithReceipt(context, address, connected,
+                        false, "a2dp_status_broadcast", receipt) { true }
                     return true
                 }
             }
@@ -80,8 +99,8 @@ class RestoreReceiver : BroadcastReceiver() {
                 RestoreTrace.event(context, id, "bluetooth_broadcast", "bluetooth.state_changed", "state=$state")
                 if (state == BluetoothAdapter.STATE_OFF || state == BluetoothAdapter.STATE_TURNING_OFF) {
                     store.resetConnections()
-                } else if (state == BluetoothAdapter.STATE_ON && !receipt.expired) {
-                    RestoreService.requestCheck(context, null, "bluetooth_enabled_broadcast", id, -1, queuedProbeVersion) { !receipt.expired }
+                } else if (state == BluetoothAdapter.STATE_ON && !receipt.isExpired) {
+                    restore(null, "bluetooth_enabled_broadcast")
                 }
             }
             Intent.ACTION_BOOT_COMPLETED -> {
@@ -93,12 +112,12 @@ class RestoreReceiver : BroadcastReceiver() {
                 }
                 store.resetConnections()
                 DevicePresence.sync(context, true)
-                if (!receipt.expired) RestoreService.requestCheck(context, null, "boot_broadcast", id, -1, queuedProbeVersion) { !receipt.expired }
+                if (!receipt.isExpired) restore(null, "boot_broadcast")
             }
             Intent.ACTION_MY_PACKAGE_REPLACED -> {
                 RestoreTrace.event(context, id, "package_replaced_broadcast", "system.event_received", "")
                 DevicePresence.sync(context, true)
-                if (!receipt.expired) RestoreService.requestCheck(context, null, "package_replaced_broadcast", id, -1, queuedProbeVersion) { !receipt.expired }
+                if (!receipt.isExpired) restore(null, "package_replaced_broadcast")
             }
         }
         return false

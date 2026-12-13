@@ -11,7 +11,7 @@ import kotlinx.serialization.Serializable
 
 @Serializable
 internal enum class SettingsRoute : NavKey {
-    ROOT, ACCESS, RECORDS, DIAGNOSTICS, ABOUT, LICENSES, NOTICES, PRIVACY,
+    ROOT, ACCESS, RECORDS, DIAGNOSTICS, ABOUT, LICENSES, NOTICES, PRIVACY, ACCESS_WITH_MODE,
 }
 
 internal data class SettingsState(
