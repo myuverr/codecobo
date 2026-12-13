@@ -180,6 +180,22 @@ class BluetoothRepository(context: Context, private val changed: Runnable) : Aut
         }
     }
 
+    internal data class VolumeConnections(val addresses: Set<String>, val generation: Long)
+
+    internal fun volumeConnections(): VolumeConnections? {
+        val binding = proxyBinding
+        val a2dp = binding.service ?: return null
+        if (closed || !enabled()) return null
+        val connected = a2dp.connectedDevices.mapNotNull { device ->
+            ProfileStore.address(device.address)?.takeUnless(::disconnectedHint)
+        }.toSet()
+        return VolumeConnections(connected, binding.generation).takeIf(::volumeConnectionsCurrent)
+    }
+
+    // The generation is published with the binding, before any queued notification.
+    internal fun volumeConnectionsCurrent(sample: VolumeConnections): Boolean =
+        proxyBinding.let { it.service != null && it.generation == sample.generation }
+
     private fun activeAddress(proxy: BluetoothA2dp): String? = try {
         (HiddenApiBypass.invoke(BluetoothA2dp::class.java, proxy, "getActiveDevice") as BluetoothDevice?)?.address
     } catch (_: ReflectiveOperationException) {
