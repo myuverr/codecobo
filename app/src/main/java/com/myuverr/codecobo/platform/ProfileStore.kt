@@ -3,7 +3,6 @@
 package com.myuverr.codecobo.platform
 
 import android.content.Context
-import androidx.lifecycle.LiveData
 import com.myuverr.codecobo.core.CodecRequest
 import com.myuverr.codecobo.core.CodecRules
 import com.myuverr.codecobo.core.CodecState
@@ -19,7 +18,8 @@ import java.util.concurrent.CancellationException
 /** Synchronous operations belong on workers; UI consumes facts() and never waits for database I/O. */
 class ProfileStore(context: Context) {
     private val persistence = ProfilePersistence.get(context)
-    fun facts(): LiveData<ProfileFacts> = persistence.facts()
+    internal fun facts() = persistence.facts()
+    fun presenceFacts(): ProfileFacts? = facts().value.facts
     fun execute(action: Runnable): Boolean = persistence.execute { action.run() }
 
     fun get(value: String?): DeviceProfile? {
@@ -27,7 +27,7 @@ class ProfileStore(context: Context) {
         return persistence.access { it.profile(address)?.profile() }
     }
 
-    fun list(): List<DeviceProfile> = persistence.access { java.util.List.copyOf(it.profiles().mapNotNull(StoredProfile::profile)) }
+    fun list(): List<DeviceProfile> = persistence.access { it.decodedProfiles() }
     fun paused(): Boolean = persistence.access { checkNotNull(it.state()).paused }
     fun active(): Boolean = persistence.access { dao ->
         !checkNotNull(dao.state()).paused && dao.profiles().any { it.enabled && it.profile() != null }
@@ -103,17 +103,23 @@ class ProfileStore(context: Context) {
         }
     }
 
-    fun connection(value: String?, connected: Boolean): Long {
-        val address = address(value) ?: return 0
+    fun connection(value: String?, connected: Boolean, eligible: BooleanSupplier = BooleanSupplier { true }): Long =
+        recordConnection(value, connected, eligible).session
+
+    internal data class ConnectionRecord(val session: Long, val changed: Boolean)
+
+    internal fun recordConnection(value: String?, connected: Boolean, eligible: BooleanSupplier): ConnectionRecord {
+        val address = address(value) ?: return ConnectionRecord(0, false)
         return persistence.access { dao ->
             val previous = dao.session(address)
             if (previous?.connected == connected && previous.generation > 0)
-                return@access previous.generation
+                return@access ConnectionRecord(previous.generation, false)
             val state = checkNotNull(dao.state())
             val generation = Math.addExact(state.generation, 1)
+            if (!eligible.asBoolean) return@access ConnectionRecord(0, false)
             dao.put(StoredSession(address, connected, generation))
             dao.put(state.copy(generation = generation))
-            generation
+            ConnectionRecord(generation, true)
         }
     }
 
@@ -136,24 +142,26 @@ class ProfileStore(context: Context) {
 
     fun resetConnections() { persistence.access { it.deleteSessions() } }
 
-    private fun current(dao: ProfileDao, address: String, generation: Long, revision: Long): Boolean {
-        val profile = dao.profile(address) ?: return false
-        val session = dao.session(address) ?: return false
-        return profile.profile() != null && profile.enabled && profile.revision == revision &&
-            !checkNotNull(dao.state()).paused && session.connected && session.generation == generation
+    private fun ProfileDao.currentSession(address: String, generation: Long, revision: Long): StoredSession? {
+        val profile = profile(address) ?: return null
+        val session = session(address) ?: return null
+        return session.takeIf {
+            profile.profile() != null && profile.enabled && profile.revision == revision &&
+                !checkNotNull(state()).paused && it.connected && it.generation == generation
+        }
     }
 
     fun current(value: String?, generation: Long, revision: Long): Boolean {
         val address = address(value) ?: return false
-        return persistence.access { current(it, address, generation, revision) }
+        return persistence.access { it.currentSession(address, generation, revision) != null }
     }
 
-    fun claim(value: String?, generation: Long, revision: Long): Boolean {
+    internal fun claim(value: String?, generation: Long, revision: Long, eligible: BooleanSupplier): Boolean {
         val address = address(value) ?: return false
         return persistence.access { dao ->
-            if (!current(dao, address, generation, revision)) return@access false
-            val session = checkNotNull(dao.session(address))
-            if (!session.pending(revision)) return@access false
+            val session = dao.currentSession(address, generation, revision) ?: return@access false
+            // The receipt can be revoked while this transaction is waiting for the I/O slot.
+            if (!session.pending(revision) || !eligible.asBoolean) return@access false
             dao.put(session.handled(revision))
             true
         }
@@ -179,12 +187,17 @@ class ProfileStore(context: Context) {
     }
 
     @JvmOverloads
-    fun recordResult(value: String?, generation: Long, revision: Long, message: String?, actual: CodecState? = null): Boolean {
+    fun recordResult(
+        value: String?, generation: Long, revision: Long, message: String?, actual: CodecState? = null,
+        eligible: BooleanSupplier = BooleanSupplier { true },
+    ): Boolean {
         val address = address(value) ?: return false
         val observation = actual?.takeIf { it.v5Tag != null }
         return persistence.access(changed = observation != null) { dao ->
-            if (!current(dao, address, generation, revision)) return@access false
-            dao.put(StoredResult(address, DateFormat.getDateTimeInstance().format(Date()) + "\n" + bounded(message)))
+            if (dao.currentSession(address, generation, revision) == null) return@access false
+            val result = StoredResult(address, DateFormat.getDateTimeInstance().format(Date()) + "\n" + bounded(message))
+            if (!eligible.asBoolean) return@access false
+            dao.put(result)
             observation?.let { dao.rememberQualityTag(address, it) }
             true
         }
@@ -206,16 +219,22 @@ class ProfileStore(context: Context) {
     }
 
     fun backgroundError(): String = persistence.access { checkNotNull(it.state()).backgroundError }
-    fun backgroundError(message: String?) {
+    @JvmOverloads
+    fun backgroundError(message: String?, eligible: BooleanSupplier = BooleanSupplier { true }) {
         persistence.execute {
-            persistence.access { dao -> dao.put(checkNotNull(dao.state()).copy(backgroundError = bounded(message))) }
+            persistence.access { dao ->
+                val updated = checkNotNull(dao.state()).copy(backgroundError = bounded(message))
+                if (eligible.asBoolean) dao.put(updated)
+            }
         }
     }
 
     companion object {
+        private val addressPattern = Regex("(?i)[0-9a-f]{2}(:[0-9a-f]{2}){5}")
+
         @JvmStatic
         fun address(value: String?): String? =
-            value?.takeIf { it.matches(Regex("(?i)[0-9a-f]{2}(:[0-9a-f]{2}){5}")) }?.uppercase(Locale.ROOT)
+            value?.takeIf(addressPattern::matches)?.uppercase(Locale.ROOT)
 
         private fun bounded(value: String?) = value.orEmpty().take(2048)
     }

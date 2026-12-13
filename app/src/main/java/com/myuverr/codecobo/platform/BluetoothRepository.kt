@@ -100,6 +100,7 @@ class BluetoothRepository(context: Context, private val changed: Runnable) : Aut
                     activity.incrementAndGet()
                 }
             }
+            if (intent.action != CodecChanged) AbsoluteVolumeControl.observeBluetooth(intent)
             notifyChanged()
         }
     }

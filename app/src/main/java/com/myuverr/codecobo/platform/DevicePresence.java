@@ -11,7 +11,7 @@ import java.util.concurrent.*;
 /** Observes this app's existing device associations. */
 public final class DevicePresence {
     private DevicePresence() {}
-    private static final Object LOCK = new Object(), REGISTRATION_LOCK = new Object();
+    private static final Object LOCK = new Object();
     private static final ExecutorService worker = Executors.newSingleThreadExecutor();
     private static final Map<Context, Sync> syncing = new IdentityHashMap<>();
     private static final class Sync {
@@ -54,92 +54,104 @@ public final class DevicePresence {
             });
         }
     }
-    static boolean wanted(Context c, String address) {
+    record Demand(Boolean codec, Boolean volume) {
+        boolean observes() { return Boolean.TRUE.equals(codec) || Boolean.TRUE.equals(volume); }
+        boolean unknown() { return codec == null || volume == null; }
+    }
+    static Demand demand(boolean status, ProfileFacts facts, String address, Boolean volume) {
+        return new Demand(publishedCodecDemand(status, facts, address), volume);
+    }
+    static Boolean publishedCodecDemand(boolean status, ProfileFacts facts, String address) {
+        if (status)
+            return true;
+        if (facts == null)
+            return null;
+        var profile = facts.profile(address);
+        return profile != null && profile.getEnabled() && !facts.getPaused();
+    }
+    static boolean codecWanted(Context c, String address) {
+        if (StatusNotifications.enabled(c))
+            return true;
         var profiles = new ProfileStore(c);
         var profile = profiles.get(address);
-        return StatusNotifications.enabled(c) || (!profiles.paused() && profile != null && profile.getEnabled());
+        return profile != null && profile.getEnabled() && !profiles.paused();
     }
-    private static Map<String, AssociationInfo> records(Context c) {
-        var manager = c.getSystemService(CompanionDeviceManager.class);
+    private record Association(int id, String address) {}
+
+    private static Map<String, Association> records(CompanionDeviceManager manager) {
         if (manager == null)
             throw new IllegalStateException("Companion device service unavailable");
-        Map<String, AssociationInfo> result = new LinkedHashMap<>();
+        Map<String, Association> result = new LinkedHashMap<>();
         for (var info : manager.getMyAssociations()) {
             if (!CompanionAssociations.normalAssociation(info) || info.getDeviceMacAddress() == null)
                 continue;
             String address = ProfileStore.address(info.getDeviceMacAddress().toString());
             if (address != null)
-                result.put(info.getId() + "|" + address, info);
+                result.put(info.getId() + "|" + address, new Association(info.getId(), address));
         }
         return result;
     }
-    static String resolve(Context c, int id, String address) {
+    static String resolve(Context c, int id) {
         try {
-            for (var info : records(c).values()) {
-                String actual = info.getDeviceMacAddress().toString().toUpperCase(Locale.ROOT);
-                if ((id >= 0 && info.getId() == id) || (id < 0 && actual.equalsIgnoreCase(address)))
-                    return actual;
+            for (var association : records(c.getSystemService(CompanionDeviceManager.class)).values()) {
+                if (association.id() == id)
+                    return association.address();
             }
         } catch (RuntimeException | LinkageError e) {
             note(c, "Association check failed: " + e.getClass().getSimpleName());
         }
         return null;
     }
-    public static void reconcile(Context c, boolean force) {
-        synchronized (REGISTRATION_LOCK) {
-            var saved = prefs(c);
-            Set<String> registered = new HashSet<>(saved.getStringSet("registered", Set.of()));
-            String error = "";
-            int desired = 0;
-            try {
-                var manager = c.getSystemService(CompanionDeviceManager.class);
-                var records = records(c);
-                registered.retainAll(records.keySet());
-                for (var entry : records.entrySet()) {
-                    var info = entry.getValue();
-                    String key = entry.getKey(), address = info.getDeviceMacAddress().toString();
-                    boolean want = wanted(c, address) && StatusNotifications.nearby(c);
-                    if (want)
-                        desired++;
-                    try {
-                        if (want && (force || !registered.contains(key))) {
-                            observe(manager, info, true);
+    private static void reconcile(Context c, boolean force) {
+        var saved = prefs(c);
+        Set<String> registered = new HashSet<>(saved.getStringSet("registered", Set.of()));
+        String error = "";
+        try {
+            var manager = c.getSystemService(CompanionDeviceManager.class);
+            var records = records(manager);
+            registered.retainAll(records.keySet());
+            var volume = AbsoluteVolumeControl.presencePreferences(c);
+            boolean nearby = StatusNotifications.nearby(c);
+            boolean status = StatusNotifications.enabled(c);
+            var facts = !records.isEmpty() && nearby && !status ? new ProfileStore(c).presenceFacts() : null;
+            for (var entry : records.entrySet()) {
+                var association = entry.getValue();
+                String key = entry.getKey();
+                String address = association.address();
+                var demand = demand(status, facts, address, volume == null ? null : volume.contains(address));
+                try {
+                    if (nearby && demand.observes()) {
+                        if (force || !registered.contains(key)) {
+                            observe(manager, association, true);
                             registered.add(key);
                             RestoreTrace.event(c, "", "companion_observer",
-                                "connection.observation_registered",
-                                "id=" + info.getId() + " device=" + address);
-                        } else if (!want) {
-                            observe(manager, info, false);
-                            registered.remove(key);
+                                "connection.observation_registered", "id=" + association.id() + " device=" + address);
                         }
-                    } catch (Exception | LinkageError e) {
-                        error = "Device presence observation failed: " + e.getClass().getSimpleName() + ": "
-                            + e.getMessage();
-                        RestoreTrace.failure(c, "", "companion_observer", "connection.observation_failed", e);
+                    } else if (!nearby || !demand.unknown()) {
+                        observe(manager, association, false);
+                        registered.remove(key);
                     }
+                } catch (Exception | LinkageError e) {
+                    error = "Device presence observation failed: " + e.getClass().getSimpleName() + ": "
+                        + e.getMessage();
+                    RestoreTrace.failure(c, "", "companion_observer", "connection.observation_failed", e);
                 }
-                if (!saved.edit()
-                        .putStringSet("registered", registered)
-                        .putInt("desired", desired)
-                        .putString("error", error)
-                        .commit())
-                    note(c, "Cannot save device presence state");
-            } catch (RuntimeException | LinkageError e) {
-                note(c, "Device presence observation failed: " + e.getClass().getSimpleName());
             }
+            if (!saved.edit().putStringSet("registered", registered).putString("error", error).commit())
+                note(c, "Cannot save device presence state");
+        } catch (RuntimeException | LinkageError e) {
+            note(c, "Device presence observation failed: " + e.getClass().getSimpleName());
         }
     }
-    private static void observe(CompanionDeviceManager manager, AssociationInfo info, boolean start)
+    private static void observe(CompanionDeviceManager manager, Association association, boolean start)
         throws Exception {
         if (Build.VERSION.SDK_INT >= 36) {
-            Api36.observe(manager, info.getId(), start);
-            return;
+            Api36.observe(manager, association.id(), start);
+        } else if (start) {
+            manager.startObservingDevicePresence(association.address());
+        } else {
+            manager.stopObservingDevicePresence(association.address());
         }
-        String address = ProfileStore.address(info.getDeviceMacAddress().toString());
-        if (start)
-            manager.startObservingDevicePresence(address);
-        else
-            manager.stopObservingDevicePresence(address);
     }
     @androidx.annotation.RequiresApi(36)
     private static final class Api36 {

@@ -26,6 +26,7 @@ import com.myuverr.codecobo.R
 import com.myuverr.codecobo.controller.CodecController
 import com.myuverr.codecobo.controller.LhdcProbeViewModel
 import com.myuverr.codecobo.controller.ScreenState
+import com.myuverr.codecobo.platform.AbsoluteVolumeControl
 import com.myuverr.codecobo.platform.BatterySettings
 import com.myuverr.codecobo.platform.DevicePresence
 import com.myuverr.codecobo.platform.ProfileFacts
@@ -52,9 +53,12 @@ internal class MainActivity : ComponentActivity(), LibraryPanel.Actions, Setting
     private lateinit var management: ManagementLoader
     private val managementSnapshot = ManagementSnapshot()
     private lateinit var notificationControl: StatusNotificationControl
+    private val absoluteVolume by lazy { AbsoluteVolumeControl.get(this) }
+    private var volumeObservation: AutoCloseable? = null
     private val nearbyPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) {
         controller.refresh()
         RestoreService.requestCheck(this, null, "nearby_permission_returned")
+        absoluteVolume.check("nearby_permission_returned")
         management.refresh()
     }
     private val notificationPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) {
@@ -223,6 +227,8 @@ internal class MainActivity : ComponentActivity(), LibraryPanel.Actions, Setting
         RestoreTrace.event(this, uiTraceId, "activity", "activity.resumed", "")
         controller.refresh()
         RestoreService.requestCheck(this, null, "activity_resumed")
+        if (volumeObservation == null) volumeObservation = absoluteVolume.observeInForeground()
+        absoluteVolume.check("activity_resumed")
         notificationControl.resume()
         management.refresh()
         DevicePresence.sync(this)
@@ -231,6 +237,12 @@ internal class MainActivity : ComponentActivity(), LibraryPanel.Actions, Setting
     override fun onPause() {
         RestoreTrace.event(this, uiTraceId, "activity", "activity.paused", "")
         super.onPause()
+    }
+
+    override fun onStop() {
+        volumeObservation?.close()
+        volumeObservation = null
+        super.onStop()
     }
 
     override fun nearby() {
