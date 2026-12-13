@@ -15,6 +15,7 @@ internal data class HomeState(
     val facts: ProfileFacts? = null,
     val draft: HomeDraft = HomeDraft(),
     val vendorModes: VendorModeStore.Facts? = null,
+    val vendorBusy: Set<VendorMode> = emptySet(),
 ) {
     val connection get() = screen.takeIf { facts != null }
     val editor get() = draft.editor

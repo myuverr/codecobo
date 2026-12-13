@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Switch
@@ -39,6 +40,7 @@ internal fun VendorModePreference(
     caption: String,
     checked: Boolean,
     enabled: Boolean,
+    busy: Boolean,
     onChanged: (Boolean) -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
@@ -57,19 +59,30 @@ internal fun VendorModePreference(
             Text(title, fontSize = 12.adaptiveSp, lineHeight = 17.adaptiveSp, fontWeight = FontWeight.Medium)
             Text(caption, fontSize = 11.adaptiveSp, lineHeight = 17.adaptiveSp, color = colors.onSurfaceVariant)
         }
-        Switch(
-            checked = checked,
-            enabled = enabled,
-            onCheckedChange = onChanged,
-            modifier = Modifier.testTag("vendor-${mode.name}").semantics {
-                contentDescription = title
-                stateDescription = caption
-            },
-            colors = SwitchDefaults.colors(checkedIconColor = colors.primary),
-            thumbContent = {
-                Icon(painterResource(if (checked) R.drawable.ic_choice_check else R.drawable.ic_restore_off),
-                    null, Modifier.size(SwitchDefaults.IconSize))
-            },
-        )
+        // The switch keeps its previous value until the earbuds report the new state.
+        if (busy) {
+            CircularProgressIndicator(
+                Modifier.size(28.dp).testTag("vendor-${mode.name}-busy").semantics {
+                    contentDescription = title
+                    stateDescription = caption
+                },
+                color = colors.primary, strokeWidth = 2.dp,
+            )
+        } else {
+            Switch(
+                checked = checked,
+                enabled = enabled,
+                onCheckedChange = onChanged,
+                modifier = Modifier.testTag("vendor-${mode.name}").semantics {
+                    contentDescription = title
+                    stateDescription = caption
+                },
+                colors = SwitchDefaults.colors(checkedIconColor = colors.primary),
+                thumbContent = {
+                    Icon(painterResource(if (checked) R.drawable.ic_choice_check else R.drawable.ic_restore_off),
+                        null, Modifier.size(SwitchDefaults.IconSize))
+                },
+            )
+        }
     }
 }

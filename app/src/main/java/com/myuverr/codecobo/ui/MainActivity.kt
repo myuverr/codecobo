@@ -4,6 +4,7 @@ package com.myuverr.codecobo.ui
 
 import android.Manifest
 import android.app.AlertDialog
+import android.bluetooth.BluetoothCodecConfig
 import android.content.ActivityNotFoundException
 import android.content.ClipData
 import android.content.ClipDescription
@@ -12,7 +13,10 @@ import android.content.Intent
 import android.content.IntentSender
 import android.content.pm.PackageManager
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.os.PersistableBundle
+import android.os.SystemClock
 import android.provider.Settings
 import android.widget.Toast
 import androidx.activity.ComponentActivity
@@ -70,6 +74,7 @@ internal class MainActivity : ComponentActivity(), LibraryPanel.Actions, Setting
     private lateinit var profileFacts: LiveData<ProfileFacts>
     private lateinit var vendorModes: VendorModeStore
     private lateinit var vendorModeFacts: LiveData<VendorModeStore.Facts>
+    private val mainHandler = Handler(Looper.getMainLooper())
     private val vendorProbeRunning = AtomicBoolean(false)
     private var associationCode = 0
     private var closed = false
@@ -216,6 +221,7 @@ internal class MainActivity : ComponentActivity(), LibraryPanel.Actions, Setting
             return
         }
         val observation = screen.snapshot?.let { VendorModeControl.Observation(it.actual, it.capabilities) }
+        home.vendorBusy(mode, true)
         Thread({
             val id = RestoreTrace.id()
             val outcome = try {
@@ -227,21 +233,54 @@ internal class MainActivity : ComponentActivity(), LibraryPanel.Actions, Setting
             for (line in outcome.lines) {
                 RestoreTrace.event(this, id, "vendor", "vendor." + mode.name.lowercase(), line)
             }
-            // A device-side mode that could not be confirmed must not be remembered as applied.
-            if (mode == VendorMode.LOW_LATENCY || outcome.ok) vendorModes.set(address, mode, enabled)
+            // The switch only turns over once the earbuds report the state that was requested.
+            val effective = mode == VendorMode.LOW_LATENCY || (outcome.ok && hiresEffective(enabled, id))
+            if (effective) vendorModes.set(address, mode, enabled)
             vendorProbeRunning.set(false)
             runOnUiThread {
                 if (!closed) {
+                    home.vendorBusy(mode, false)
                     Toast.makeText(this, when {
                         mode == VendorMode.LOW_LATENCY -> R.string.vendor_mode_recorded
-                        outcome.ok -> R.string.vendor_probe_done
+                        effective -> R.string.vendor_probe_done
                         else -> R.string.vendor_probe_failed
                     }, Toast.LENGTH_LONG).show()
                     management.refresh()
                     controller.refresh()
+                    // A vendor change makes the earbuds renegotiate; read again while they settle.
+                    for (delay in REFRESH_DELAYS) mainHandler.postDelayed({
+                        if (!closed) {
+                            controller.refresh()
+                            management.refresh()
+                        }
+                    }, delay)
                 }
             }
         }, "vendor-mode").start()
+    }
+
+    /** Reads until the earbuds report the sample-rate set the switch implies, or the window closes. */
+    private fun hiresEffective(enabled: Boolean, id: String): Boolean {
+        val deadline = SystemClock.elapsedRealtime() + HIRES_VERIFY_MS
+        while (SystemClock.elapsedRealtime() < deadline) {
+            try {
+                Thread.sleep(HIRES_VERIFY_STEP_MS)
+            } catch (_: InterruptedException) {
+                Thread.currentThread().interrupt()
+                return false
+            }
+            controller.refresh()
+            val capabilities = controller.state().snapshot?.capabilities.orEmpty()
+            val observed = capabilities.any {
+                it.sampleRateMask and BluetoothCodecConfig.SAMPLE_RATE_96000 != 0
+            }
+            if (observed == enabled) {
+                RestoreTrace.event(this, id, "vendor", "vendor.hires_effective", "observed=$observed")
+                return true
+            }
+        }
+        RestoreTrace.event(this, id, "vendor", "vendor.hires_effective", "window_closed")
+        return false
     }
 
     override fun vendorProbe(probe: VendorProbe) {
@@ -394,6 +433,7 @@ internal class MainActivity : ComponentActivity(), LibraryPanel.Actions, Setting
 
     override fun onDestroy() {
         closed = true
+        mainHandler.removeCallbacksAndMessages(null)
         reportClearListener.close()
         settings.close()
         management.close()
@@ -404,5 +444,8 @@ internal class MainActivity : ComponentActivity(), LibraryPanel.Actions, Setting
 
     private companion object {
         val ASSOCIATION_CODES = AtomicInteger(1000)
+        val REFRESH_DELAYS = listOf(2_000L, 6_000L, 15_000L)
+        const val HIRES_VERIFY_MS = 15_000L
+        const val HIRES_VERIFY_STEP_MS = 700L
     }
 }

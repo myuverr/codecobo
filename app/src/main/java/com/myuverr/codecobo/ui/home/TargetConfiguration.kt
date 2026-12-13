@@ -86,9 +86,11 @@ internal fun TargetConfiguration(state: HomeState, actions: HomeActions, names: 
             }
         }
         VendorModePreference(
-            VendorMode.LOW_LATENCY, stringResource(R.string.vendor_low_latency_title),
-            stringResource(R.string.vendor_low_latency_caption), state.vendorModeEnabled(VendorMode.LOW_LATENCY),
-            state.canChangeVendorMode,
+            mode = VendorMode.LOW_LATENCY, title = stringResource(R.string.vendor_low_latency_title),
+            caption = stringResource(R.string.vendor_low_latency_caption),
+            checked = state.vendorModeEnabled(VendorMode.LOW_LATENCY),
+            enabled = state.canChangeVendorMode && !state.vendorBusy.contains(VendorMode.LOW_LATENCY),
+            busy = state.vendorBusy.contains(VendorMode.LOW_LATENCY),
         ) { actions.onVendorModeChanged(VendorMode.LOW_LATENCY, it) }
         AudioParameterGroup(
             state, actions, ParameterKind.RATE, stringResource(R.string.home_rate), ParameterValues::sampleRate,
@@ -101,9 +103,11 @@ internal fun TargetConfiguration(state: HomeState, actions: HomeActions, names: 
         ) { ParameterOption(it, audio.policyLabel(it)) }
         LhdcParameterGroup(state, actions, audio)
         VendorModePreference(
-            VendorMode.HI_RES, stringResource(R.string.vendor_hires_title),
-            stringResource(R.string.vendor_hires_caption), state.vendorModeEnabled(VendorMode.HI_RES),
-            state.canChangeVendorMode,
+            mode = VendorMode.HI_RES, title = stringResource(R.string.vendor_hires_title),
+            caption = stringResource(R.string.vendor_hires_caption),
+            checked = state.vendorModeEnabled(VendorMode.HI_RES),
+            enabled = state.canChangeVendorMode && !state.vendorBusy.contains(VendorMode.HI_RES),
+            busy = state.vendorBusy.contains(VendorMode.HI_RES),
         ) { actions.onVendorModeChanged(VendorMode.HI_RES, it) }
         AudioParameterGroup(
             state, actions, ParameterKind.CHANNEL, stringResource(R.string.home_channel), ParameterValues::channelMode,

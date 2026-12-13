@@ -13,6 +13,7 @@ import com.myuverr.codecobo.core.CodecRequest
 import com.myuverr.codecobo.core.SubmissionIntent
 import com.myuverr.codecobo.core.LhdcReportRevision
 import com.myuverr.codecobo.platform.ProfileFacts
+import com.myuverr.codecobo.platform.VendorMode
 import com.myuverr.codecobo.platform.VendorModeStore
 
 internal class HomeViewModel(private val savedState: SavedStateHandle) : ViewModel() {
@@ -48,7 +49,13 @@ internal class HomeViewModel(private val savedState: SavedStateHandle) : ViewMod
             editorRevision = revision
             state.draft.reconcile(screen, facts, invalidated)
         } else state.draft
-        publish(HomeState(screen, facts, draft, vendorModes ?: state.vendorModes))
+        publish(HomeState(screen, facts, draft, vendorModes ?: state.vendorModes, state.vendorBusy))
+    }
+
+    /** Keeps a switch in its spinner until the earbuds report the state that was requested. */
+    fun vendorBusy(mode: VendorMode, busy: Boolean) {
+        val next = if (busy) state.vendorBusy + mode else state.vendorBusy - mode
+        if (next != state.vendorBusy) publish(state.copy(vendorBusy = next))
     }
 
     fun selectDevice(address: String): Boolean {
