@@ -18,6 +18,8 @@ env:
 
 jobs:
   publish:
+    # Pre-release tags are published by prerelease.yml, which needs neither the release key nor a CI artifact.
+    if: ${{ !contains(github.ref_name, '-pre') }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
