@@ -13,4 +13,9 @@
     <string name="vendor_probe_busy">已有厂商检测在运行</string>
     <string name="vendor_probe_done">厂商指令已发送，请查看后台记录</string>
     <string name="vendor_probe_failed">厂商指令未确认，请查看后台记录</string>
+    <string name="vendor_hires_title">Hi-Res 高音质模式</string>
+    <string name="vendor_hires_caption">通过耳机控制通道切换，开启后耳机会断连重连</string>
+    <string name="vendor_low_latency_title">低延迟模式</string>
+    <string name="vendor_low_latency_caption">机制待确认：当前仅记录选择并导出蓝牙状态</string>
+    <string name="vendor_mode_recorded">已记录选择；系统低延迟开关暂无法由应用控制</string>
 </resources>

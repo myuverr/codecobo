@@ -196,6 +196,7 @@ public final class RestoreService extends Service {
             activeTrace = trace;
             trace.log(this, "restore.job_started", "");
             try {
+                vendorModes(address, trace);
                 if (!profiles.active()) {
                     trace.log(this, "restore.handler_skipped", "reason=profiles_inactive");
                     return;
@@ -253,6 +254,34 @@ public final class RestoreService extends Service {
             long session = profiles.pendingRestoreSession(device.getAddress());
             if (session != 0)
                 restore(device.getAddress(), session, queuedProbeVersion, trace);
+        }
+    }
+    /** A device-side mode is put back on connection, whether or not a codec configuration is saved. */
+    private void vendorModes(String address, Trace trace) {
+        if (address == null || closed)
+            return;
+        try {
+            var modes = new VendorModeStore(this).modes(address);
+            if (modes.isEmpty())
+                return;
+            var control = new VendorModeControl(this);
+            String id = RestoreTrace.id();
+            for (var entry : modes.entrySet()) {
+                if (closed)
+                    return;
+                var mode = entry.getKey();
+                boolean enabled = entry.getValue();
+                trace.log(this, "vendor.mode_started",
+                    "device=" + address + " mode=" + mode + " enabled=" + enabled);
+                var outcome = control.apply(address, mode, enabled, null);
+                for (String line : outcome.getLines())
+                    RestoreTrace.event(this, id, "vendor",
+                        "vendor." + mode.name().toLowerCase(java.util.Locale.ROOT), line);
+                trace.log(this, "vendor.mode_finished",
+                    "device=" + address + " mode=" + mode + " ok=" + outcome.getOk());
+            }
+        } catch (RuntimeException | LinkageError e) {
+            trace.failure(this, "vendor.mode_failed", e);
         }
     }
     private void restore(String address, long session, long queuedProbeVersion, Trace trace) {

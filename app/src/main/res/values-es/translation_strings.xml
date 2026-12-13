@@ -259,4 +259,9 @@
     <string name="vendor_probe_busy">Ya hay una comprobación del fabricante en curso</string>
     <string name="vendor_probe_done">Orden enviada; consulta el registro de actividad</string>
     <string name="vendor_probe_failed">La orden no se confirmó; consulta el registro de actividad</string>
+    <string name="vendor_hires_title">Modo Hi-Res</string>
+    <string name="vendor_hires_caption">Se cambia por el canal de control de los auriculares; los auriculares se reconectan</string>
+    <string name="vendor_low_latency_title">Modo de baja latencia</string>
+    <string name="vendor_low_latency_caption">Sin confirmar aún: esto registra la elección y exporta el estado de Bluetooth</string>
+    <string name="vendor_mode_recorded">Elección registrada; el interruptor de baja latencia del sistema aún no es accesible desde la app</string>
 </resources>

@@ -27,6 +27,7 @@ import com.myuverr.codecobo.controller.SubmissionFeedback
 import com.myuverr.codecobo.core.CodecId
 import com.myuverr.codecobo.core.LHDC_ADAPTIVE_LEVEL
 import com.myuverr.codecobo.platform.CodecNames
+import com.myuverr.codecobo.platform.VendorMode
 import com.myuverr.codecobo.presentation.AudioText
 import com.myuverr.codecobo.presentation.lhdcBitrateKbps
 import com.myuverr.codecobo.ui.LocalNavigationActionSize
@@ -84,6 +85,11 @@ internal fun TargetConfiguration(state: HomeState, actions: HomeActions, names: 
                 }
             }
         }
+        VendorModePreference(
+            VendorMode.LOW_LATENCY, stringResource(R.string.vendor_low_latency_title),
+            stringResource(R.string.vendor_low_latency_caption), state.vendorModeEnabled(VendorMode.LOW_LATENCY),
+            state.canChangeVendorMode,
+        ) { actions.onVendorModeChanged(VendorMode.LOW_LATENCY, it) }
         AudioParameterGroup(
             state, actions, ParameterKind.RATE, stringResource(R.string.home_rate), ParameterValues::sampleRate,
         ) { ParameterOption(it, audio.rate(it), audio.rateValue(it), unit = rateUnit) }
@@ -94,6 +100,11 @@ internal fun TargetConfiguration(state: HomeState, actions: HomeActions, names: 
             state, actions, ParameterKind.QUALITY, stringResource(R.string.home_quality), ParameterValues::ldacPolicy,
         ) { ParameterOption(it, audio.policyLabel(it)) }
         LhdcParameterGroup(state, actions, audio)
+        VendorModePreference(
+            VendorMode.HI_RES, stringResource(R.string.vendor_hires_title),
+            stringResource(R.string.vendor_hires_caption), state.vendorModeEnabled(VendorMode.HI_RES),
+            state.canChangeVendorMode,
+        ) { actions.onVendorModeChanged(VendorMode.HI_RES, it) }
         AudioParameterGroup(
             state, actions, ParameterKind.CHANNEL, stringResource(R.string.home_channel), ParameterValues::channelMode,
         ) { ParameterOption(it, audio.channelLabel(it)) }

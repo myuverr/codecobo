@@ -33,6 +33,9 @@ import com.myuverr.codecobo.platform.ProfileFacts
 import com.myuverr.codecobo.platform.ProfileStore
 import com.myuverr.codecobo.platform.RestoreService
 import com.myuverr.codecobo.platform.RestoreTrace
+import com.myuverr.codecobo.platform.VendorMode
+import com.myuverr.codecobo.platform.VendorModeControl
+import com.myuverr.codecobo.platform.VendorModeStore
 import com.myuverr.codecobo.ui.home.HomeSubmission
 import com.myuverr.codecobo.ui.home.HomeViewModel
 import com.myuverr.codecobo.ui.management.ManagementSnapshot
@@ -65,6 +68,8 @@ internal class MainActivity : ComponentActivity(), LibraryPanel.Actions, Setting
         controller.refresh()
     }
     private lateinit var profileFacts: LiveData<ProfileFacts>
+    private lateinit var vendorModes: VendorModeStore
+    private lateinit var vendorModeFacts: LiveData<VendorModeStore.Facts>
     private val vendorProbeRunning = AtomicBoolean(false)
     private var associationCode = 0
     private var closed = false
@@ -78,6 +83,9 @@ internal class MainActivity : ComponentActivity(), LibraryPanel.Actions, Setting
         settings = SettingsPanel(this, this)
         home.attachController()
         profileFacts = ProfileStore(this).facts()
+        vendorModes = VendorModeStore(this)
+        vendorModeFacts = vendorModes.facts()
+        vendorModeFacts.observe(this) { if (!closed) render(controller.state()) }
         controller = CodecController(this, savedInstanceState?.getString("selectedDevice"), ::render)
         reportClearListener = LhdcProbeViewModel.observeClears(controller::probeReportCleared)
         management = ManagementLoader(ManagementReader(this)) { data ->
@@ -112,6 +120,7 @@ internal class MainActivity : ComponentActivity(), LibraryPanel.Actions, Setting
                 onDismissProbeIntro = controller::dismissProbeIntro,
                 onAcknowledgeConfigurationFailure = controller::acknowledgeConfigurationFailure,
                 onNearby = ::nearby,
+                onVendorMode = ::vendorMode,
             )
         }
         render(controller.state())
@@ -122,7 +131,8 @@ internal class MainActivity : ComponentActivity(), LibraryPanel.Actions, Setting
         if (closed) return
         val facts = profileFacts.value
         probe.reconcileSelection(state, controller.deviceListKnown)
-        home.updateSources(state, devicesKnown = controller.deviceListKnown, facts = facts)
+        home.updateSources(state, devicesKnown = controller.deviceListKnown, facts = facts,
+            vendorModes = vendorModeFacts.value)
         if (facts != null) library.render(state, facts.paused)
         settings.render(state)
         if (::notificationControl.isInitialized) settings.renderNotification(notificationControl.state())
@@ -195,6 +205,43 @@ internal class MainActivity : ComponentActivity(), LibraryPanel.Actions, Setting
     override fun clearDiagnostics() {
         RestoreTrace.clear(this)
         management.refresh()
+    }
+
+    private fun vendorMode(mode: VendorMode, enabled: Boolean) {
+        val screen = controller.state()
+        val address = screen.selectedAddress ?: return
+        if (screen.busy) return
+        if (!vendorProbeRunning.compareAndSet(false, true)) {
+            Toast.makeText(this, R.string.vendor_probe_busy, Toast.LENGTH_SHORT).show()
+            return
+        }
+        val observation = screen.snapshot?.let { VendorModeControl.Observation(it.actual, it.capabilities) }
+        Thread({
+            val id = RestoreTrace.id()
+            val outcome = try {
+                VendorModeControl(this).apply(address, mode, enabled, observation)
+            } catch (error: RuntimeException) {
+                RestoreTrace.failure(this, id, "vendor", "vendor.mode_failed", error)
+                VendorModeControl.Outcome(false, listOf("apply_failed exception=" + error.javaClass.name))
+            }
+            for (line in outcome.lines) {
+                RestoreTrace.event(this, id, "vendor", "vendor." + mode.name.lowercase(), line)
+            }
+            // A device-side mode that could not be confirmed must not be remembered as applied.
+            if (mode == VendorMode.LOW_LATENCY || outcome.ok) vendorModes.set(address, mode, enabled)
+            vendorProbeRunning.set(false)
+            runOnUiThread {
+                if (!closed) {
+                    Toast.makeText(this, when {
+                        mode == VendorMode.LOW_LATENCY -> R.string.vendor_mode_recorded
+                        outcome.ok -> R.string.vendor_probe_done
+                        else -> R.string.vendor_probe_failed
+                    }, Toast.LENGTH_LONG).show()
+                    management.refresh()
+                    controller.refresh()
+                }
+            }
+        }, "vendor-mode").start()
     }
 
     override fun vendorProbe(probe: VendorProbe) {

@@ -7,11 +7,14 @@ import com.myuverr.codecobo.controller.SubmissionFeedback
 import com.myuverr.codecobo.core.CodecRules
 import com.myuverr.codecobo.core.SubmissionIntent
 import com.myuverr.codecobo.platform.ProfileFacts
+import com.myuverr.codecobo.platform.VendorMode
+import com.myuverr.codecobo.platform.VendorModeStore
 
 internal data class HomeState(
     val screen: ScreenState? = null,
     val facts: ProfileFacts? = null,
     val draft: HomeDraft = HomeDraft(),
+    val vendorModes: VendorModeStore.Facts? = null,
 ) {
     val connection get() = screen.takeIf { facts != null }
     val editor get() = draft.editor
@@ -38,6 +41,8 @@ internal data class HomeState(
     val canShowEditor get() = connection?.let { it.bluetoothPermission && it.devices.isNotEmpty() } == true
     val changingDevice get() = editor.deviceAddress != null && editor.deviceAddress != selectedAddress
     val canEditDraft get() = !changingDevice && connection?.canEdit == true
+    val canChangeVendorMode get() = !busy && !changingDevice && selectedDevice != null
+    fun vendorModeEnabled(mode: VendorMode): Boolean = vendorModes?.enabled(selectedAddress, mode) == true
     private val restoreDraft get() = draft.restore?.takeIf { it.address == selectedAddress }?.enabled
     val restoreEnabled get() = restoreDraft ?: (saved?.enabled == true)
     val restorePending get() = restoreDraft != null && restoreDraft != (saved?.enabled == true)

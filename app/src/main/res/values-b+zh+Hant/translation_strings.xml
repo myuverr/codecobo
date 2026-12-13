@@ -257,4 +257,9 @@
     <string name="vendor_probe_busy">已有廠商檢測在執行</string>
     <string name="vendor_probe_done">廠商指令已傳送，請查看後台紀錄</string>
     <string name="vendor_probe_failed">廠商指令未確認，請查看後台紀錄</string>
+    <string name="vendor_hires_title">Hi-Res 高音質模式</string>
+    <string name="vendor_hires_caption">透過耳機控制通道切換，開啟後耳機會斷線重連</string>
+    <string name="vendor_low_latency_title">低延遲模式</string>
+    <string name="vendor_low_latency_caption">機制待確認：目前僅記錄選擇並匯出藍牙狀態</string>
+    <string name="vendor_mode_recorded">已記錄選擇；系統低延遲開關暫無法由應用控制</string>
 </resources>

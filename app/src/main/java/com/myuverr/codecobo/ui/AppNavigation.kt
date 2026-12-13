@@ -55,6 +55,7 @@ import com.myuverr.codecobo.ui.home.SubmitTarget
 import com.myuverr.codecobo.ui.home.probeRestoreWarning
 import com.myuverr.codecobo.ui.library.DeviceKey
 import com.myuverr.codecobo.ui.management.ManagementSnapshot
+import com.myuverr.codecobo.platform.VendorMode
 import com.myuverr.codecobo.ui.settings.AssetTextScreen
 import com.myuverr.codecobo.ui.settings.LicenseDocumentKey
 import com.myuverr.codecobo.ui.settings.SettingsRoute
@@ -95,6 +96,7 @@ internal fun AppNavigation(
     onDismissProbeIntro: (String) -> Unit,
     onAcknowledgeConfigurationFailure: (SubmissionFeedback) -> Boolean,
     onNearby: () -> Unit,
+    onVendorMode: (VendorMode, Boolean) -> Unit,
 ) {
     val backStack = rememberNavBackStack(MainTabs)
     var selectedTab by rememberSaveable { mutableStateOf(TopLevelPage.CONTROL) }
@@ -102,7 +104,7 @@ internal fun AppNavigation(
     val showingTabs = currentRoute == MainTabs
     val showingHome = showingTabs && selectedTab == TopLevelPage.CONTROL
     val overlay = remember { FloatingOverlayState() }
-    val homeActions = remember(home, backStack, onSelectDevice, onOpenBluetooth, onOpenProbe, onDismissProbeIntro) {
+    val homeActions = remember(home, backStack, onSelectDevice, onOpenBluetooth, onOpenProbe, onDismissProbeIntro, onVendorMode) {
         HomeActions(
             onDeviceSelected = { address -> if (home.selectDevice(address)) onSelectDevice(address) },
             onCodecSelected = home::selectCodec,
@@ -115,6 +117,7 @@ internal fun AppNavigation(
             onRestoreChanged = home::setRestore,
             onOpenProbe = onOpenProbe,
             onDismissProbeIntro = onDismissProbeIntro,
+            onVendorModeChanged = onVendorMode,
         )
     }
 

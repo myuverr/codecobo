@@ -259,4 +259,9 @@
     <string name="vendor_probe_busy">Já há uma verificação do fabricante em andamento</string>
     <string name="vendor_probe_done">Comando enviado; veja o registro de atividades</string>
     <string name="vendor_probe_failed">O comando não foi confirmado; veja o registro de atividades</string>
+    <string name="vendor_hires_title">Modo Hi-Res</string>
+    <string name="vendor_hires_caption">Alternado pelo canal de controle do fone; o fone reconecta</string>
+    <string name="vendor_low_latency_title">Modo de baixa latência</string>
+    <string name="vendor_low_latency_caption">Ainda não confirmado: isto registra a escolha e exporta o estado do Bluetooth</string>
+    <string name="vendor_mode_recorded">Escolha registrada; o interruptor de baixa latência do sistema ainda não pode ser controlado pelo app</string>
 </resources>

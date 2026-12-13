@@ -13,6 +13,7 @@ import com.myuverr.codecobo.core.CodecRequest
 import com.myuverr.codecobo.core.SubmissionIntent
 import com.myuverr.codecobo.core.LhdcReportRevision
 import com.myuverr.codecobo.platform.ProfileFacts
+import com.myuverr.codecobo.platform.VendorModeStore
 
 internal class HomeViewModel(private val savedState: SavedStateHandle) : ViewModel() {
     var state by mutableStateOf(HomeState(draft = savedState[DraftKey] ?: EmptyDraft))
@@ -28,12 +29,16 @@ internal class HomeViewModel(private val savedState: SavedStateHandle) : ViewMod
         publish(HomeState(draft = draft))
     }
 
-    fun updateSources(screen: ScreenState, devicesKnown: Boolean, facts: ProfileFacts?) {
+    fun updateSources(
+        screen: ScreenState, devicesKnown: Boolean, facts: ProfileFacts?,
+        vendorModes: VendorModeStore.Facts? = null,
+    ) {
         if (screen.probeInProgress) {
             val previous = state.screen?.takeIf { it.selectedAddress == screen.selectedAddress }
             val frozen = screen.copy(devices = previous?.devices ?: screen.devices, snapshot = previous?.snapshot,
                 probeReport = previous?.probeReport ?: screen.probeReport)
-            publish(state.copy(screen = frozen, facts = state.facts ?: facts))
+            publish(state.copy(screen = frozen, facts = state.facts ?: facts,
+                vendorModes = vendorModes ?: state.vendorModes))
             return
         }
         // An empty list before A2DP discovery is not a confirmed device change.
@@ -43,7 +48,7 @@ internal class HomeViewModel(private val savedState: SavedStateHandle) : ViewMod
             editorRevision = revision
             state.draft.reconcile(screen, facts, invalidated)
         } else state.draft
-        publish(HomeState(screen, facts, draft))
+        publish(HomeState(screen, facts, draft, vendorModes ?: state.vendorModes))
     }
 
     fun selectDevice(address: String): Boolean {

@@ -4,6 +4,7 @@ package com.myuverr.codecobo.ui.home
 
 import androidx.compose.runtime.Immutable
 import com.myuverr.codecobo.core.CodecId
+import com.myuverr.codecobo.platform.VendorMode
 
 @Immutable
 internal class HomeActions(
@@ -15,4 +16,5 @@ internal class HomeActions(
     val onRestoreChanged: (Boolean) -> Unit,
     val onOpenProbe: (String) -> Unit,
     val onDismissProbeIntro: (String) -> Unit,
+    val onVendorModeChanged: (VendorMode, Boolean) -> Unit,
 )

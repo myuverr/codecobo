@@ -62,8 +62,9 @@ class RestoreReceiver : BroadcastReceiver() {
                 val session = store.connection(address, state == BluetoothProfile.STATE_CONNECTED)
                 RestoreTrace.event(context, id, "a2dp_broadcast", "connection.session_recorded", "session=$session")
                 if (receipt.expired) return false
+                // A device-side mode is restored on connection even without a saved codec configuration.
                 if (state == BluetoothProfile.STATE_CONNECTED && session != 0L &&
-                    store.pendingRestoreSession(address) == session)
+                    (store.pendingRestoreSession(address) == session || VendorModeStore(context).hasModes(address)))
                     RestoreService.requestCheck(context, address, "a2dp_broadcast", id, session, queuedProbeVersion) { !receipt.expired }
                 else RestoreTrace.event(context, id, "a2dp_broadcast", "restore.not_requested",
                     "reason=no_pending_connection_restore")

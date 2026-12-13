@@ -15,4 +15,9 @@
     <string name="vendor_probe_busy">A vendor check is already running</string>
     <string name="vendor_probe_done">Vendor command sent; see the activity log</string>
     <string name="vendor_probe_failed">Vendor command not confirmed; see the activity log</string>
+    <string name="vendor_hires_title">Hi-Res mode</string>
+    <string name="vendor_hires_caption">Switched over the earbud control channel; the earbuds reconnect</string>
+    <string name="vendor_low_latency_title">Low latency mode</string>
+    <string name="vendor_low_latency_caption">Not confirmed yet: this records the choice and exports the Bluetooth state</string>
+    <string name="vendor_mode_recorded">Choice recorded; the system low-latency switch is not reachable from the app yet</string>
 </resources>

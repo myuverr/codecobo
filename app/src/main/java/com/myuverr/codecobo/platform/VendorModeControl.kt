@@ -1,0 +1,81 @@
+// SPDX-License-Identifier: MPL-2.0
+
+package com.myuverr.codecobo.platform
+
+import android.content.Context
+import android.provider.Settings
+import com.myuverr.codecobo.core.CodecCapability
+import com.myuverr.codecobo.core.CodecState
+
+/**
+ * Applies a device-side vendor switch.
+ *
+ * Hi-Res is addressed through the vendor GATT channel the companion app uses. The system low-latency
+ * switch cannot be reached from an app yet, so that mode records the choice and exports the state a
+ * before/after comparison needs to identify the mechanism.
+ */
+class VendorModeControl(context: Context) {
+    data class Outcome(val ok: Boolean, val lines: List<String>)
+
+    /** What the app already knows about the current output; only used for the exported snapshot. */
+    data class Observation(val actual: CodecState?, val capabilities: List<CodecCapability>)
+
+    private val app = context.applicationContext
+
+    fun apply(address: String, mode: VendorMode, enabled: Boolean, observation: Observation? = null): Outcome =
+        when (mode) {
+            VendorMode.HI_RES -> OppEarbudControl(app).setHiRes(address, enabled).let {
+                Outcome(it.ok, it.lines)
+            }
+            VendorMode.LOW_LATENCY -> Outcome(false, lowLatencyLines(enabled, observation))
+        }
+
+    private fun lowLatencyLines(enabled: Boolean, observation: Observation?): List<String> = buildList {
+        add("low_latency requested=$enabled mechanism=unconfirmed")
+        add("The system switch is not reachable from an app yet; this records the choice and exports state.")
+        addAll(observationLines(observation))
+        addAll(settingsLines())
+    }
+
+    private fun observationLines(observation: Observation?): List<String> {
+        val actual = observation?.actual ?: return listOf("actual=unavailable")
+        return buildList {
+            add("actual id=" + actual.id?.rawValue + " name=" + actual.systemName +
+                " rate=" + actual.sampleRate + " bits=" + actual.bitsPerSample + " channel=" + actual.channelMode)
+            add("actual specific1=" + actual.specific.one + " specific2=" + actual.specific.two +
+                " specific3=" + actual.specific.three + " specific4=" + actual.specific.four)
+            for (capability in observation.capabilities) {
+                add("capability id=" + capability.id.rawValue + " name=" + capability.systemName +
+                    " rates=" + capability.sampleRateMask + " bits=" + capability.bitsPerSampleMask +
+                    " channels=" + capability.channelModeMask)
+            }
+        }
+    }
+
+    private fun settingsLines(): List<String> = buildList {
+        for (uri in listOf(Settings.System.CONTENT_URI, Settings.Secure.CONTENT_URI, Settings.Global.CONTENT_URI)) {
+            val namespace = uri.lastPathSegment ?: uri.toString()
+            try {
+                app.contentResolver.query(uri, arrayOf(NAME, VALUE), null, null, null)?.use { cursor ->
+                    val nameIndex = cursor.getColumnIndex(NAME)
+                    val valueIndex = cursor.getColumnIndex(VALUE)
+                    while (cursor.moveToNext()) {
+                        val name = if (nameIndex >= 0) cursor.getString(nameIndex) else continue
+                        if (!KEY_PATTERN.containsMatchIn(name)) continue
+                        val value = if (valueIndex >= 0) cursor.getString(valueIndex).orEmpty() else ""
+                        add("$namespace $name=${value.take(MAX_VALUE)}")
+                    }
+                } ?: add("$namespace read_unavailable")
+            } catch (error: RuntimeException) {
+                add("$namespace read_failed exception=" + error.javaClass.simpleName)
+            }
+        }
+    }
+
+    private companion object {
+        const val NAME = "name"
+        const val VALUE = "value"
+        const val MAX_VALUE = 120
+        val KEY_PATTERN = Regex("(?i)blue|bt_|_bt|a2dp|latency|lhdc|ldac|codec|game|audio")
+    }
+}
