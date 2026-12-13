@@ -35,6 +35,22 @@ class VendorModeControl(context: Context) {
             VendorMode.LOW_LATENCY -> Outcome(false, lowLatencyLines(address, enabled, observation))
         }
 
+    /** Cheap state lines without any binder calls, so a broadcast can capture them safely. */
+    fun stateLines(actual: CodecState?, capabilities: List<CodecCapability>): List<String> {
+        if (actual == null) return listOf("actual=unavailable")
+        return buildList {
+            add("summary rate=" + actual.sampleRate + " bits=" + actual.bitsPerSample +
+                " channel=" + actual.channelMode + " specific=" + actual.specific.one + "/" +
+                actual.specific.two + "/" + actual.specific.three + "/" + actual.specific.four)
+            add("actual id=" + actual.id?.rawValue + " name=" + actual.systemName)
+            for (capability in capabilities) {
+                add("capability id=" + capability.id.rawValue + " name=" + capability.systemName +
+                    " rates=" + capability.sampleRateMask + " bits=" + capability.bitsPerSampleMask +
+                    " channels=" + capability.channelModeMask)
+            }
+        }
+    }
+
     private fun lowLatencyLines(address: String, enabled: Boolean, observation: Observation?): List<String> = buildList {
         add("low_latency requested=$enabled mechanism=unconfirmed")
         add("The system switch is not reachable from an app yet; this records the choice and exports state.")
@@ -46,17 +62,7 @@ class VendorModeControl(context: Context) {
     /** One line per state group keeps a before/after comparison readable. */
     private fun observationLines(observation: Observation?): List<String> {
         val actual = observation?.actual ?: return listOf("actual=unavailable")
-        return buildList {
-            add("summary rate=" + actual.sampleRate + " bits=" + actual.bitsPerSample +
-                " channel=" + actual.channelMode + " specific=" + actual.specific.one + "/" +
-                actual.specific.two + "/" + actual.specific.three + "/" + actual.specific.four)
-            add("actual id=" + actual.id?.rawValue + " name=" + actual.systemName)
-            for (capability in observation.capabilities) {
-                add("capability id=" + capability.id.rawValue + " name=" + capability.systemName +
-                    " rates=" + capability.sampleRateMask + " bits=" + capability.bitsPerSampleMask +
-                    " channels=" + capability.channelModeMask)
-            }
-        }
+        return stateLines(actual, observation.capabilities)
     }
 
     /**

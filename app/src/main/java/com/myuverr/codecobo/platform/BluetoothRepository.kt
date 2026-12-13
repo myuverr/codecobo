@@ -80,7 +80,15 @@ class BluetoothRepository(context: Context, private val changed: Runnable) : Aut
             when (intent.action) {
                 CodecChanged -> if (address != null) {
                     val status = intent.getParcelableExtra(BluetoothCodecStatus.EXTRA_CODEC_STATUS, BluetoothCodecStatus::class.java)
-                    if (status?.codecConfig != null) reports.report(address, generation, receivedAt, status)
+                    if (status?.codecConfig != null) {
+                        reports.report(address, generation, receivedAt, status)
+                        // Capture here rather than only on request: the low-latency policy is per app, so
+                        // a snapshot taken while this app is in the foreground can miss the applied
+                        // parameters that another app triggered.
+                        val actual = A2dpCodecs.state(status.requireActual())
+                        VendorModeStore(app).recordSnapshot(address, VendorModeControl(app)
+                            .stateLines(actual, A2dpCodecs.candidates(status).map { it.capability }))
+                    }
                 }
                 BluetoothAdapter.ACTION_STATE_CHANGED -> {
                     invalidateConnection(null)
