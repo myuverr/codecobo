@@ -8,7 +8,7 @@
   - **Hi-Res 高音质模式**：放在「LHDC 目标码率」旁边。通过耳机厂商控制通道（BLE GATT）切换，开启后耳机会断连重连
   - **低延迟模式**：放在「蓝牙音频编解码器」旁边。机制尚未确认，当前仅记录选择并导出蓝牙状态快照
 - 新增 `platform/VendorModeStore.kt`：按设备保存两个开关的状态
-- 新增 `platform/VendorModeControl.kt`：应用开关；低延迟会导出当前编解码配置（含 codecSpecific1–4）、可选能力列表和蓝牙相关的系统设置键
+- 新增 `platform/VendorModeControl.kt`：应用开关；低延迟会导出一行状态摘要、当前编解码配置（含 codecSpecific1–4）、可选能力列表、设备 metadata（0–31）和排序后的蓝牙相关系统设置键
 - 重连时自动恢复：`RestoreReceiver` / `RestoreService` 在 A2DP 连接时重新应用保存的开关状态，即使没有保存过编解码配置也会执行
 - 修复 Hi-Res 无法开启：平台不会自动发起服务发现，连接成功后必须调 `discoverServices()` 才会收到 `onServicesDiscovered`。同时把连接改到主线程发起、LE 连接完全无响应时回退默认传输、并逐条记录每个 GATT 回调，便于区分「静默失败」和「慢」
 - 设置 → 后台记录 里的三个 Hi-Res 验证入口保留
@@ -16,7 +16,7 @@
 ### 验证状态
 
 - 单元测试 8/8 通过，lint 0 error，APK 构建成功
-- **Hi-Res 指令尚未在真机上验证**
+- **Hi-Res 已在真机验证通过**：开启后耳机能力集出现 96 / 192 kHz 与 192 / 256 kbps
 - 低延迟机制未确认，该开关目前不会改变延迟
 
 ### 使用

@@ -2,10 +2,14 @@
 
 package com.myuverr.codecobo.platform
 
+import android.bluetooth.BluetoothDevice
+import android.bluetooth.BluetoothManager
 import android.content.Context
 import android.provider.Settings
 import com.myuverr.codecobo.core.CodecCapability
 import com.myuverr.codecobo.core.CodecState
+import com.myuverr.codecobo.core.OppProtocol
+import org.lsposed.hiddenapibypass.HiddenApiBypass
 
 /**
  * Applies a device-side vendor switch.
@@ -21,34 +25,61 @@ class VendorModeControl(context: Context) {
     data class Observation(val actual: CodecState?, val capabilities: List<CodecCapability>)
 
     private val app = context.applicationContext
+    private val adapter = app.getSystemService(BluetoothManager::class.java)?.adapter
 
     fun apply(address: String, mode: VendorMode, enabled: Boolean, observation: Observation? = null): Outcome =
         when (mode) {
             VendorMode.HI_RES -> OppEarbudControl(app).setHiRes(address, enabled).let {
                 Outcome(it.ok, it.lines)
             }
-            VendorMode.LOW_LATENCY -> Outcome(false, lowLatencyLines(enabled, observation))
+            VendorMode.LOW_LATENCY -> Outcome(false, lowLatencyLines(address, enabled, observation))
         }
 
-    private fun lowLatencyLines(enabled: Boolean, observation: Observation?): List<String> = buildList {
+    private fun lowLatencyLines(address: String, enabled: Boolean, observation: Observation?): List<String> = buildList {
         add("low_latency requested=$enabled mechanism=unconfirmed")
         add("The system switch is not reachable from an app yet; this records the choice and exports state.")
         addAll(observationLines(observation))
+        addAll(metadataLines(address))
         addAll(settingsLines())
     }
 
+    /** One line per state group keeps a before/after comparison readable. */
     private fun observationLines(observation: Observation?): List<String> {
         val actual = observation?.actual ?: return listOf("actual=unavailable")
         return buildList {
-            add("actual id=" + actual.id?.rawValue + " name=" + actual.systemName +
-                " rate=" + actual.sampleRate + " bits=" + actual.bitsPerSample + " channel=" + actual.channelMode)
-            add("actual specific1=" + actual.specific.one + " specific2=" + actual.specific.two +
-                " specific3=" + actual.specific.three + " specific4=" + actual.specific.four)
+            add("summary rate=" + actual.sampleRate + " bits=" + actual.bitsPerSample +
+                " channel=" + actual.channelMode + " specific=" + actual.specific.one + "/" +
+                actual.specific.two + "/" + actual.specific.three + "/" + actual.specific.four)
+            add("actual id=" + actual.id?.rawValue + " name=" + actual.systemName)
             for (capability in observation.capabilities) {
                 add("capability id=" + capability.id.rawValue + " name=" + capability.systemName +
                     " rates=" + capability.sampleRateMask + " bits=" + capability.bitsPerSampleMask +
                     " channels=" + capability.channelModeMask)
             }
+        }
+    }
+
+    /**
+     * Per-device vendor state usually lives in the metadata the Bluetooth stack keeps, which has no
+     * public reader but is worth exporting while the mechanism is unknown.
+     */
+    private fun metadataLines(address: String): List<String> {
+        val device = try {
+            adapter?.getRemoteDevice(address)
+        } catch (_: IllegalArgumentException) {
+            null
+        } ?: return listOf("metadata=unavailable")
+        return (0..METADATA_KEYS).map { key ->
+            val value = try {
+                HiddenApiBypass.invoke(BluetoothDevice::class.java, device, "getMetadata", key) as? ByteArray
+            } catch (_: ReflectiveOperationException) {
+                null
+            } catch (_: RuntimeException) {
+                null
+            } catch (_: LinkageError) {
+                null
+            }
+            "metadata $key=" + (value?.let { OppProtocol.hex(it) } ?: "null")
         }
     }
 
@@ -70,12 +101,15 @@ class VendorModeControl(context: Context) {
                 add("$namespace read_failed exception=" + error.javaClass.simpleName)
             }
         }
+        // Sorted so two dumps can be compared line by line.
+        sort()
     }
 
     private companion object {
         const val NAME = "name"
         const val VALUE = "value"
         const val MAX_VALUE = 120
-        val KEY_PATTERN = Regex("(?i)blue|bt_|_bt|a2dp|latency|lhdc|ldac|codec|game|audio")
+        const val METADATA_KEYS = 31
+        val KEY_PATTERN = Regex("(?i)blue|bt_|_bt|a2dp|latency|lhdc|ldac|codec")
     }
 }
