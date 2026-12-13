@@ -250,4 +250,11 @@
     <string name="restore_diagnostics_copy">複製記錄</string>
     <string name="restore_diagnostics_clear">清除記錄</string>
     <string name="notice_status_nearby_required">請先允許存取附近裝置，再開啟狀態通知。</string>
+    <string name="vendor_probe_hires_on">OPPO 耳機：開啟 Hi-Res 模式</string>
+    <string name="vendor_probe_hires_off">OPPO 耳機：關閉 Hi-Res 模式</string>
+    <string name="vendor_probe_hires_read">OPPO 耳機：讀取 Hi-Res 狀態</string>
+    <string name="vendor_probe_hint">透過耳機控制通道傳送廠商指令。耳機可能會斷線重連，之後請查看下方紀錄與主頁。</string>
+    <string name="vendor_probe_busy">已有廠商檢測在執行</string>
+    <string name="vendor_probe_done">廠商指令已傳送，請查看後台紀錄</string>
+    <string name="vendor_probe_failed">廠商指令未確認，請查看後台紀錄</string>
 </resources>

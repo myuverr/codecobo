@@ -252,4 +252,11 @@
     <string name="restore_diagnostics_copy">Copiar registro</string>
     <string name="restore_diagnostics_clear">Borrar registro</string>
     <string name="notice_status_nearby_required">Permite el acceso a dispositivos cercanos antes de activar la notificación de estado.</string>
+    <string name="vendor_probe_hires_on">Auriculares OPPO: activar el modo Hi-Res</string>
+    <string name="vendor_probe_hires_off">Auriculares OPPO: desactivar el modo Hi-Res</string>
+    <string name="vendor_probe_hires_read">Auriculares OPPO: leer el estado de Hi-Res</string>
+    <string name="vendor_probe_hint">Envía la orden del fabricante por el canal de control de los auriculares. Los auriculares pueden reconectarse; después revisa el registro de abajo y la pantalla de inicio.</string>
+    <string name="vendor_probe_busy">Ya hay una comprobación del fabricante en curso</string>
+    <string name="vendor_probe_done">Orden enviada; consulta el registro de actividad</string>
+    <string name="vendor_probe_failed">La orden no se confirmó; consulta el registro de actividad</string>
 </resources>

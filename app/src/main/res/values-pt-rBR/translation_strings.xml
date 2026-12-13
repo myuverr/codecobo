@@ -252,4 +252,11 @@
     <string name="restore_diagnostics_copy">Copiar registro</string>
     <string name="restore_diagnostics_clear">Limpar registro</string>
     <string name="notice_status_nearby_required">Permita o acesso a dispositivos por perto antes de ativar a notificação de status.</string>
+    <string name="vendor_probe_hires_on">Fones OPPO: ativar o modo Hi-Res</string>
+    <string name="vendor_probe_hires_off">Fones OPPO: desativar o modo Hi-Res</string>
+    <string name="vendor_probe_hires_read">Fones OPPO: ler o estado do Hi-Res</string>
+    <string name="vendor_probe_hint">Envia o comando do fabricante pelo canal de controle do fone. O fone pode reconectar; depois verifique o registro abaixo e a tela inicial.</string>
+    <string name="vendor_probe_busy">Já há uma verificação do fabricante em andamento</string>
+    <string name="vendor_probe_done">Comando enviado; veja o registro de atividades</string>
+    <string name="vendor_probe_failed">O comando não foi confirmado; veja o registro de atividades</string>
 </resources>

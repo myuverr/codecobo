@@ -28,6 +28,7 @@ import com.myuverr.codecobo.controller.LhdcProbeViewModel
 import com.myuverr.codecobo.controller.ScreenState
 import com.myuverr.codecobo.platform.BatterySettings
 import com.myuverr.codecobo.platform.DevicePresence
+import com.myuverr.codecobo.platform.OppEarbudControl
 import com.myuverr.codecobo.platform.ProfileFacts
 import com.myuverr.codecobo.platform.ProfileStore
 import com.myuverr.codecobo.platform.RestoreService
@@ -37,7 +38,9 @@ import com.myuverr.codecobo.ui.home.HomeViewModel
 import com.myuverr.codecobo.ui.management.ManagementSnapshot
 import com.myuverr.codecobo.ui.management.ManagementLoader
 import com.myuverr.codecobo.ui.management.ManagementReader
+import com.myuverr.codecobo.ui.settings.VendorProbe
 import com.myuverr.codecobo.ui.theme.prepareWindowTheme
+import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 
 internal class MainActivity : ComponentActivity(), LibraryPanel.Actions, SettingsPanel.Actions {
@@ -62,6 +65,7 @@ internal class MainActivity : ComponentActivity(), LibraryPanel.Actions, Setting
         controller.refresh()
     }
     private lateinit var profileFacts: LiveData<ProfileFacts>
+    private val vendorProbeRunning = AtomicBoolean(false)
     private var associationCode = 0
     private var closed = false
     private var lastAccessMode: ScreenState.AccessMode? = null
@@ -191,6 +195,39 @@ internal class MainActivity : ComponentActivity(), LibraryPanel.Actions, Setting
     override fun clearDiagnostics() {
         RestoreTrace.clear(this)
         management.refresh()
+    }
+
+    override fun vendorProbe(probe: VendorProbe) {
+        val address = controller.state().selectedAddress ?: return
+        if (!vendorProbeRunning.compareAndSet(false, true)) {
+            Toast.makeText(this, R.string.vendor_probe_busy, Toast.LENGTH_SHORT).show()
+            return
+        }
+        Thread({
+            val id = RestoreTrace.id()
+            val report = try {
+                val control = OppEarbudControl(this)
+                when (probe) {
+                    VendorProbe.HI_RES_ON -> control.setHiRes(address, true)
+                    VendorProbe.HI_RES_OFF -> control.setHiRes(address, false)
+                    VendorProbe.HI_RES_READ -> control.readHiRes(address)
+                }
+            } catch (error: RuntimeException) {
+                RestoreTrace.failure(this, id, "vendor", "oppo.probe_failed", error)
+                OppEarbudControl.Report(false, listOf("probe_failed exception=" + error.javaClass.name))
+            }
+            for (line in report.lines) {
+                RestoreTrace.event(this, id, "vendor", "oppo." + probe.name.lowercase(), line)
+            }
+            vendorProbeRunning.set(false)
+            runOnUiThread {
+                if (!closed) {
+                    Toast.makeText(this, if (report.ok) R.string.vendor_probe_done else R.string.vendor_probe_failed,
+                        Toast.LENGTH_LONG).show()
+                    management.refresh()
+                }
+            }
+        }, "vendor-probe").start()
     }
 
     override fun themeSaveFailed() {

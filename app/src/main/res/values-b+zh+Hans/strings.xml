@@ -6,4 +6,11 @@
     <string name="profile_delete_explanation">删除此耳机的保存配置并关闭其自动恢复。此操作无法撤销！</string>
     <string name="restore_diagnostics_copy">复制记录</string>
     <string name="restore_diagnostics_clear">清空日志</string>
+    <string name="vendor_probe_hires_on">OPPO 耳机：开启 Hi-Res 模式</string>
+    <string name="vendor_probe_hires_off">OPPO 耳机：关闭 Hi-Res 模式</string>
+    <string name="vendor_probe_hires_read">OPPO 耳机：读取 Hi-Res 状态</string>
+    <string name="vendor_probe_hint">通过耳机控制通道发送厂商指令。耳机可能会断连重连，之后请查看下方记录和主页。</string>
+    <string name="vendor_probe_busy">已有厂商检测在运行</string>
+    <string name="vendor_probe_done">厂商指令已发送，请查看后台记录</string>
+    <string name="vendor_probe_failed">厂商指令未确认，请查看后台记录</string>
 </resources>

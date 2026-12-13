@@ -15,6 +15,9 @@ import com.myuverr.codecobo.R
 import com.myuverr.codecobo.ui.components.*
 import com.myuverr.codecobo.ui.management.ManagementData
 
+/** One-shot vendor channel checks; every observation is written to the activity log. */
+internal enum class VendorProbe { HI_RES_ON, HI_RES_OFF, HI_RES_READ }
+
 @Composable
 internal fun DiagnosticsScreen(
     data: ManagementData,
@@ -22,6 +25,8 @@ internal fun DiagnosticsScreen(
     onRefresh: () -> Unit,
     onCopy: (String) -> Unit,
     onClear: () -> Unit,
+    probeEnabled: Boolean,
+    onProbe: (VendorProbe) -> Unit,
 ) {
     val diagnostic = data.diagnostics
     PageLayout(stringResource(R.string.settings_diagnostics), onBack, onRefresh) {
@@ -38,6 +43,33 @@ internal fun DiagnosticsScreen(
                     icon = R.drawable.ic_settings_info,
                     enabled = !data.loading,
                     onClick = onClear,
+                ),
+            ),
+        )
+        Spacer(Modifier.height(20.dp))
+        SettingsGroup(
+            listOf(
+                SettingsItem(
+                    title = stringResource(R.string.vendor_probe_hires_on),
+                    description = stringResource(R.string.vendor_probe_hint),
+                    icon = R.drawable.ic_settings_bluetooth_connected,
+                    enabled = probeEnabled && !data.loading,
+                    onClick = { onProbe(VendorProbe.HI_RES_ON) },
+                    key = VendorProbe.HI_RES_ON,
+                ),
+                SettingsItem(
+                    title = stringResource(R.string.vendor_probe_hires_off),
+                    icon = R.drawable.ic_settings_bluetooth_connected,
+                    enabled = probeEnabled && !data.loading,
+                    onClick = { onProbe(VendorProbe.HI_RES_OFF) },
+                    key = VendorProbe.HI_RES_OFF,
+                ),
+                SettingsItem(
+                    title = stringResource(R.string.vendor_probe_hires_read),
+                    icon = R.drawable.ic_settings_bluetooth_connected,
+                    enabled = probeEnabled && !data.loading,
+                    onClick = { onProbe(VendorProbe.HI_RES_READ) },
+                    key = VendorProbe.HI_RES_READ,
                 ),
             ),
         )

@@ -35,6 +35,7 @@ internal class SettingsPanel(private val context: Context, private val actions: 
         fun refreshManagement()
         fun copy(title: String, text: String)
         fun clearDiagnostics()
+        fun vendorProbe(probe: VendorProbe)
         fun themeSaveFailed()
         fun openProjectLink(url: String)
     }
@@ -87,6 +88,8 @@ internal class SettingsPanel(private val context: Context, private val actions: 
                 data, onBack, actions::refreshManagement,
                 { actions.copy(context.getString(R.string.settings_diagnostics), it) },
                 { sheet = Sheet.CLEAR_TRACE },
+                probeEnabled = state.connection?.let { it.bluetoothPermission && it.selectedAddress != null } == true,
+                onProbe = actions::vendorProbe,
             )
             SettingsRoute.ABOUT -> AboutScreen(
                 data.version, onBack, onNavigate, actions::openProjectLink, onOpenLicense,

@@ -8,4 +8,11 @@
     <string name="profile_delete_explanation">This deletes the saved settings and turns off automatic restore for this device. This cannot be undone!</string>
     <string name="restore_diagnostics_copy">Copy log</string>
     <string name="restore_diagnostics_clear">Clear log</string>
+    <string name="vendor_probe_hires_on">OPPO earbuds: turn on Hi-Res mode</string>
+    <string name="vendor_probe_hires_off">OPPO earbuds: turn off Hi-Res mode</string>
+    <string name="vendor_probe_hires_read">OPPO earbuds: read Hi-Res state</string>
+    <string name="vendor_probe_hint">Sends the vendor command over the earbud control channel. The earbuds may reconnect; check the log below and the home screen afterwards.</string>
+    <string name="vendor_probe_busy">A vendor check is already running</string>
+    <string name="vendor_probe_done">Vendor command sent; see the activity log</string>
+    <string name="vendor_probe_failed">Vendor command not confirmed; see the activity log</string>
 </resources>

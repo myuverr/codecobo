@@ -250,4 +250,11 @@
     <string name="restore_diagnostics_copy">ログをコピー</string>
     <string name="restore_diagnostics_clear">ログを消去</string>
     <string name="notice_status_nearby_required">付近のデバイスへのアクセスを許可してから、状態通知をオンにしてください。</string>
+    <string name="vendor_probe_hires_on">OPPO イヤホン: Hi-Res モードをオン</string>
+    <string name="vendor_probe_hires_off">OPPO イヤホン: Hi-Res モードをオフ</string>
+    <string name="vendor_probe_hires_read">OPPO イヤホン: Hi-Res の状態を取得</string>
+    <string name="vendor_probe_hint">イヤホンの制御チャネル経由でメーカーコマンドを送信します。イヤホンが再接続する場合があります。実行後に下のログとホーム画面を確認してください。</string>
+    <string name="vendor_probe_busy">メーカー確認が既に実行中です</string>
+    <string name="vendor_probe_done">コマンドを送信しました。動作ログを確認してください</string>
+    <string name="vendor_probe_failed">コマンドを確認できませんでした。動作ログを確認してください</string>
 </resources>

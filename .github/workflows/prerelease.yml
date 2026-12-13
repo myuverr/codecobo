@@ -1,0 +1,100 @@
+# SPDX-License-Identifier: MPL-2.0
+name: Pre-release
+
+# Builds the debug APK without release signing and publishes it as a pre-release.
+# Use a tag such as v0.5.0-pre.1, or run the workflow manually with a tag name.
+
+on:
+  push:
+    tags:
+      - 'v*-pre*'
+      - 'pre-*'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Tag to publish; created at this commit when it does not exist'
+        required: true
+        default: 'v0.5.0-pre.1'
+
+permissions:
+  contents: write
+
+defaults:
+  run:
+    shell: bash
+
+env:
+  JAVA_VERSION: '25'
+  APP_NAME: Codecobo
+  APP_ID: com.myuverr.codecobo
+
+jobs:
+  prerelease:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: ${{ env.JAVA_VERSION }}
+      - name: Read SDK versions
+        run: python3 .github/scripts/read-sdk-versions.py >> "$GITHUB_ENV"
+      - name: Install Android SDK packages
+        run: |
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" \
+            "$SDK_PLATFORM" "build-tools;$BUILD_TOOLS_VERSION" < <(yes)
+      - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
+        with:
+          cache-provider: basic
+      - name: Build and lint the debug APK
+        run: |
+          ./gradlew --no-daemon --no-configuration-cache --stacktrace \
+            --dependency-verification=strict lintDebug assembleDebug < /dev/null
+      - id: apk
+        name: Verify and name the APK
+        shell: python
+        run: |
+          import os
+          import pathlib
+          import re
+          import shutil
+          import subprocess
+
+          tools = pathlib.Path(os.environ["ANDROID_HOME"]) / "build-tools" / os.environ["BUILD_TOOLS_VERSION"]
+          apk = pathlib.Path("app/build/outputs/apk/debug/app-debug.apk")
+          badging = subprocess.check_output([str(tools / "aapt2"), "dump", "badging", str(apk)], text=True)
+          package = re.search(r"^package: name='([^']+)' versionCode='([0-9]+)' versionName='([^']+)'",
+                              badging, re.MULTILINE)
+          if not package or package[1] != os.environ["APP_ID"] or int(package[2]) < 1:
+              raise SystemExit("Unexpected APK identity")
+          if "application-debuggable" not in badging:
+              raise SystemExit("Expected a debuggable APK")
+          subprocess.run([str(tools / "zipalign"), "-c", "-P16", "4", str(apk)], check=True)
+          short_sha = subprocess.check_output(["git", "rev-parse", "--short=7", "HEAD"], text=True).strip()
+          name = os.environ["APP_NAME"] + "-" + package[3] + "-" + short_sha + "-debug.apk"
+          target = pathlib.Path(os.environ["RUNNER_TEMP"]) / "apks"
+          target.mkdir(exist_ok=True)
+          shutil.copyfile(apk, target / name)
+          with open(os.environ["GITHUB_OUTPUT"], "a") as output:
+              output.write("name=" + name + "\n")
+              output.write("version=" + package[3] + "\n")
+      - name: Publish the pre-release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag || github.ref_name }}
+          APK: ${{ runner.temp }}/apks/${{ steps.apk.outputs.name }}
+          VERSION: ${{ steps.apk.outputs.version }}
+        run: |
+          set -euo pipefail
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" "$APK" --clobber
+            echo "::notice::Uploaded the APK to the existing release $TAG"
+          else
+            gh release create "$TAG" "$APK" --prerelease \
+              --title "Codecobo $VERSION pre-release ($TAG)" \
+              --notes-file .github/prerelease-notes.md
+          fi
