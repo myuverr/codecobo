@@ -125,7 +125,7 @@ internal class StatusNotificationControl(
         }
         when {
             settingsPending -> finishEnable()
-            !permissionPending && StatusNotifications.enabled(activity) -> StatusNotifications.start(activity)
+            !permissionPending -> StatusNotifications.ensureRunning(activity)
         }
         render()
     }
