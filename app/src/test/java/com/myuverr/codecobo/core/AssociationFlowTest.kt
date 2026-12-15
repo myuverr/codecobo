@@ -61,7 +61,7 @@ class AssociationFlowTest {
         var failed = false
 
         override fun inspect(result: (Boolean) -> Unit) { inspections += result }
-        override fun associate(success: () -> Unit) { association = success }
+        override fun associate(verify: () -> Unit) { association = verify }
         override fun authorized() { continued++ }
         override fun failed() { failed = true }
     }

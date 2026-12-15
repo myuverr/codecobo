@@ -5,7 +5,6 @@
     <string name="controller_system_mode_selected">Switched to system access</string>
     <string name="controller_authorizing">Waiting for Shizuku API permission…</string>
     <string name="controller_authorized">Shizuku API access allowed</string>
-    <string name="controller_authorization_failed">Permission request failed</string>
     <string name="controller_read_failed">Status is temporarily unavailable</string>
     <string name="controller_disconnected">No Bluetooth audio device connected</string>
     <string name="controller_select_device">Select an audio device</string>

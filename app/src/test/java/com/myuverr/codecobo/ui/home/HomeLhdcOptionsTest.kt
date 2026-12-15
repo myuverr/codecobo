@@ -137,7 +137,7 @@ class HomeLhdcOptionsTest {
         val aac = CodecCapability(CodecId.Legacy(1), 2, 1, 2)
         val screen = ScreenState(
             devices = listOf(device), selectedAddress = device.address, snapshot = Snapshot(current, rows + aac),
-            busy = false, bluetoothPermission = true, accessMode = ScreenState.AccessMode.SYSTEM,
+            busy = false, bluetoothPermission = true, shizukuRequested = false,
             shizukuReady = false, messageId = 0, operationFailure = ScreenState.OperationFailure.NONE,
             detail = "", editorRevision = 0, savePending = false, submissionFeedback = null,
         )

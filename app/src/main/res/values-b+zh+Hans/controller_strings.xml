@@ -5,7 +5,6 @@
     <string name="controller_system_mode_selected">已选择无授权</string>
     <string name="controller_authorizing">正在等待 Shizuku 授权…</string>
     <string name="controller_authorized">Shizuku 已授权</string>
-    <string name="controller_authorization_failed">授权失败</string>
     <string name="controller_read_failed">暂时无法读取状态</string>
     <string name="controller_disconnected">没有已连接的 A2DP 音频设备</string>
     <string name="controller_select_device">请选择要修改的音频设备</string>

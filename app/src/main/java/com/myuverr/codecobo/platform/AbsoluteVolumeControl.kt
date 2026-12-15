@@ -60,10 +60,10 @@ internal class AbsoluteVolumeControl private constructor(private val app: Contex
     private val worker = Executors.newSingleThreadExecutor().asCoroutineDispatcher()
     private val storage = Mutex()
     private val store = AbsoluteVolumePreferences(app)
-    private val mode = app.getSharedPreferences(ModeFile, Context.MODE_PRIVATE)
-    private val wanted get() = requested(mode) && StatusNotifications.nearby(app)
+    private val mode = ShizukuSelection(app)
+    private val wanted get() = mode.requested && StatusNotifications.nearby(app)
     private val canCheckRoute get() = wanted && adapterOn != false
-    private val _access = MutableStateFlow(if (requested(mode)) Access.UNAVAILABLE else Access.SYSTEM)
+    private val _access = MutableStateFlow(if (mode.requested) Access.UNAVAILABLE else Access.SYSTEM)
     val access = _access.asStateFlow()
     private val work = AbsoluteVolumeWork(scope, SystemClock::elapsedRealtime,
         { RestoreService.requestVolumeCheck(app) }, ::execute,
@@ -101,8 +101,8 @@ internal class AbsoluteVolumeControl private constructor(private val app: Contex
     }
 
     override fun onSharedPreferenceChanged(preferences: SharedPreferences, key: String?) {
-        if (key == ModeKey || key == null) {
-            if (requested(mode)) setAccess(Access.UNAVAILABLE)
+        if (key == ShizukuSelection.Key || key == null) {
+            if (mode.requested) setAccess(Access.UNAVAILABLE)
             refreshAccess()
             DevicePresence.sync(app)
         }
@@ -111,7 +111,7 @@ internal class AbsoluteVolumeControl private constructor(private val app: Contex
     private val received = Shizuku.OnBinderReceivedListener { main.post { refreshAccess() } }
     private val dead = Shizuku.OnBinderDeadListener {
         main.post {
-            if (Shizuku.getBinder() == null) setAccess(if (requested(mode)) Access.UNAVAILABLE else Access.SYSTEM)
+            if (Shizuku.getBinder() == null) setAccess(if (mode.requested) Access.UNAVAILABLE else Access.SYSTEM)
             else refreshAccess()
         }
     }
@@ -119,7 +119,7 @@ internal class AbsoluteVolumeControl private constructor(private val app: Contex
 
     private fun start() {
         // SharedPreferences holds a weak reference. The process-wide owner is itself the listener.
-        mode.registerOnSharedPreferenceChangeListener(this)
+        mode.registerListener(this)
         Shizuku.addBinderReceivedListenerSticky(received)
         Shizuku.addBinderDeadListener(dead)
         Shizuku.addRequestPermissionResultListener(permission)
@@ -209,7 +209,7 @@ internal class AbsoluteVolumeControl private constructor(private val app: Contex
 
             val (committed, check) = storage.withLock {
                 // A queued write may have outlived the access we checked before sampling.
-                if (enabled && (!requested(mode) || binder == null || binder !== Shizuku.getBinder() ||
+                if (enabled && (!mode.requested || binder == null || binder !== Shizuku.getBinder() ||
                         _access.value != Access.READY)) {
                     work.finishEdit(address, null)
                     return@launch
@@ -502,7 +502,7 @@ internal class AbsoluteVolumeControl private constructor(private val app: Contex
     }
 
     private fun refreshAccess() {
-        if (!requested(mode)) {
+        if (!mode.requested) {
             accessProbe?.cancel()
             setAccess(Access.SYSTEM)
         } else if (accessProbe?.isActive != true) {
@@ -511,10 +511,10 @@ internal class AbsoluteVolumeControl private constructor(private val app: Contex
     }
 
     private suspend fun probeAccess(): IBinder? {
-        while (requested(mode)) {
+        while (mode.requested) {
             val binder = Shizuku.getBinder()
             val ready = binder != null && withContext(Dispatchers.IO) { AbsoluteVolumeAudio.ready() }
-            if (!requested(mode)) break
+            if (!mode.requested) break
             if (binder === Shizuku.getBinder()) {
                 val verified = binder.takeIf { ready }
                 setAccess(if (verified != null) Access.READY else Access.UNAVAILABLE, verified)
@@ -598,7 +598,7 @@ internal class AbsoluteVolumeControl private constructor(private val app: Contex
             // The behavior API is shared: any member of this confirmed set can address it.
             val address = outputs.first()
             val proofCurrent = {
-                requested(mode) && binder === Shizuku.getBinder() && repository.volumeConnectionsCurrent(initial.connected)
+                mode.requested && binder === Shizuku.getBinder() && repository.volumeConnectionsCurrent(initial.connected)
             }
             return AbsoluteVolumeCheck(SystemClock::elapsedRealtime, ::delay).run(
                 outputs, {
@@ -609,7 +609,7 @@ internal class AbsoluteVolumeControl private constructor(private val app: Contex
                 { deadline ->
                     val hint = activation
                     work.submit(task, outputs, deadline, revision, worker,
-                        ready = { requested(mode) && AbsoluteVolumeAudio.ready() && StatusNotifications.nearby(app) },
+                        ready = { mode.requested && AbsoluteVolumeAudio.ready() && StatusNotifications.nearby(app) },
                         route = { readRoute(repository, service)?.confirmed(hint) },
                         proofCurrent = proofCurrent,
                         disable = { service.disable(address) })
@@ -679,8 +679,6 @@ internal class AbsoluteVolumeControl private constructor(private val app: Contex
     private fun unused(reason: String) = AbsoluteVolumeCheck.Result(reason, emptyList())
 
     companion object {
-        private const val ModeFile = "mode"
-        private const val ModeKey = "shizuku"
         private const val LookupBudget = 2_150L
         private const val ActivationHandoff = 650L
         private val LookupPoints = longArrayOf(0, 100, 300, 650, 1200, 2000)
@@ -703,10 +701,9 @@ internal class AbsoluteVolumeControl private constructor(private val app: Contex
 
         // Null means unknown; registration must not interpret a read failure as an empty set.
         @JvmStatic fun presencePreferences(context: Context): Set<String>? =
-            if (requested(context.getSharedPreferences(ModeFile, Context.MODE_PRIVATE)))
+            if (ShizukuSelection(context).requested)
                 instance?.preferences?.value?.saved else emptySet()
 
-        private fun requested(mode: SharedPreferences) = mode.getBoolean(ModeKey, false)
         private fun Intent.deviceAddress() = ProfileStore.address(
             getParcelableExtra(BluetoothDevice.EXTRA_DEVICE, BluetoothDevice::class.java)?.address)
     }

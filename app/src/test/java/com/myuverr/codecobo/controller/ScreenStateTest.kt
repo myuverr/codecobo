@@ -17,10 +17,24 @@ class ScreenStateTest {
     private val screen = ScreenState(
         devices = listOf(first, second), selectedAddress = first.address,
         snapshot = Snapshot(aac44State, listOf(lhdc)), busy = false, bluetoothPermission = true,
-        accessMode = ScreenState.AccessMode.SYSTEM, shizukuReady = false, messageId = 0,
+        shizukuRequested = false, shizukuReady = false, messageId = 0,
         operationFailure = ScreenState.OperationFailure.NONE, detail = "", editorRevision = 0,
         savePending = false, submissionFeedback = null, probeAssociated = true,
     )
+
+    @Test fun unavailableShizukuDoesNotBlockSystemOperationsForAnAssociatedDevice() {
+        val unavailable = screen.copy(shizukuRequested = true, shizukuReady = false)
+        assertEquals(true, unavailable.canEdit)
+        assertEquals(ProbeReadiness.READY, unavailable.probeReadiness(first.address))
+    }
+
+    @Test fun probeAssociationUsesTheSelectedModeAcrossBinderChanges() {
+        val unavailable = screen.copy(shizukuRequested = true, probeAssociated = false)
+        assertEquals(ProbeReadiness.ACCESS, unavailable.probeReadiness(first.address))
+        assertEquals(ProbeReadiness.ASSOCIATION_REQUIRED, unavailable.copy(shizukuReady = true).probeReadiness(first.address))
+        val system = unavailable.copy(shizukuRequested = false, shizukuReady = true)
+        assertEquals(ProbeReadiness.ASSOCIATION_REQUIRED, system.probeReadiness(first.address))
+    }
 
     @Test fun probeReadinessRejectsAnOldAddressEvenIfBothSameNameDevicesAreOnline() {
         assertEquals(ProbeReadiness.READY, screen.probeReadiness(first.address))

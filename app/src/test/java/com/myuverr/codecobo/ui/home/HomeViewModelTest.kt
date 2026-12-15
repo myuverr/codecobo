@@ -653,7 +653,7 @@ class HomeViewModelTest {
         val submitting = feedback?.status == SubmissionFeedback.Status.RUNNING
         return ScreenState(
             connected.map { DeviceInfo(it, "Headphones", it == address) }, address,
-            snapshot.takeIf { address != null }, submitting, true, ScreenState.AccessMode.SYSTEM,
+            snapshot.takeIf { address != null }, submitting, true, false,
             false, 0, ScreenState.OperationFailure.NONE, "", revision, submitting, feedback,
         )
     }

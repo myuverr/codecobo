@@ -51,7 +51,7 @@ internal data class HomeState(
 
     private val draftAttached get() = !changingDevice && !savedDraftUnavailable
     private val selectedDeviceAvailable get() = connection?.let {
-        it.bluetoothPermission && it.modeAvailable && selectedDevice != null
+        it.bluetoothPermission && selectedDevice != null
     } == true
 
     val savedTargetMatches get() = snapshot?.lastKnown != true && !restorePending && submission == null &&
