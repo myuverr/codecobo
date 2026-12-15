@@ -10,7 +10,7 @@ import android.os.Process
 import android.util.Log
 import androidx.core.content.edit
 import com.myuverr.codecobo.R
-import com.myuverr.codecobo.controller.ScreenState.AccessMode
+import com.myuverr.codecobo.controller.ScreenState.Authorization
 import com.myuverr.codecobo.controller.ScreenState.OperationFailure
 import com.myuverr.codecobo.core.ApplyEngine
 import com.myuverr.codecobo.core.CodecRequest
@@ -33,6 +33,9 @@ import com.myuverr.codecobo.platform.ProfileStore
 import com.myuverr.codecobo.platform.RestoreService
 import com.myuverr.codecobo.platform.RestoreTrace
 import com.myuverr.codecobo.platform.ShizukuBridge
+import com.myuverr.codecobo.platform.ShizukuBridge.AssociationAttempt
+import com.myuverr.codecobo.platform.ShizukuBridge.PermissionResult
+import com.myuverr.codecobo.platform.ShizukuSelection
 import java.util.concurrent.Executors
 import java.util.function.Consumer
 
@@ -47,12 +50,12 @@ internal class CodecController(
     private val operations = OperationGate()
     private val reads = OperationGate()
     private val app = context.applicationContext
-    private val preferences = context.getSharedPreferences("mode", Context.MODE_PRIVATE)
+    private val shizukuSelection = ShizukuSelection(app)
     private val profiles = ProfileStore(context)
     private val associations = CompanionAssociations(context)
     private val bluetoothLease = BluetoothRuntime.acquire(context, ::onBluetoothChanged)
     private val bluetooth = bluetoothLease.repository()
-    private val shizuku = ShizukuBridge(context, ::onShizukuChanged)
+    private val shizuku = ShizukuBridge(context, ::refreshAccess)
     @Volatile private var saving: SaveTransaction? = null
     @Volatile private var closed = false
     private var devices = emptyList<BluetoothRepository.DeviceInfo>()
@@ -63,8 +66,8 @@ internal class CodecController(
     private val probePreferences by lazy { app.getSharedPreferences("lhdc_probe_ui", Context.MODE_PRIVATE) }
     private var probeReadingBack = false
     private val probeBusy get() = probeReadingBack || WriteArbiter.SHARED.probing()
-    private var accessMode = if (preferences.getBoolean(ShizukuModeKey, false) && shizuku.ready())
-        AccessMode.SHIZUKU else AccessMode.SYSTEM
+    private var authorization = Authorization.IDLE
+    private val selectingShizuku get() = authorization == Authorization.REQUESTING && !shizukuSelection.requested
     private var operationFailure = OperationFailure.NONE
     private var retainOutcome = false
     private var profileChanging = false
@@ -76,10 +79,6 @@ internal class CodecController(
     var deviceListKnown = false
         private set
 
-    init {
-        preferences.edit { putBoolean(ShizukuModeKey, accessMode.requested) }
-    }
-
     private fun onBluetoothChanged() {
         if (closed) return
         val transaction = saving
@@ -90,19 +89,35 @@ internal class CodecController(
         if (saving == null) refresh()
     }
 
-    private fun onShizukuChanged() {
+    fun refreshAccess() {
         if (closed) return
-        if (accessMode == AccessMode.SHIZUKU && !shizuku.ready()) failAuthorization(shizuku.status())
-        else emit()
+        val current = state()
+        if (current.shizukuReady && authorization.failureMessage != 0) {
+            authorization = Authorization.IDLE
+            listener(current.copy(authorization = authorization))
+        } else listener(current)
     }
 
     fun state() = ScreenState(
-        devices, selected, snapshot, saving != null || accessMode == AccessMode.AUTHORIZING || profileChanging || probeBusy,
-        bluetooth.hasPermission(), accessMode, shizuku.ready(), messageId, operationFailure, detail,
-        editorRevision, saving?.let { it.connectionBound && !it.authorizingProbe } == true,
-        submissionFeedback, probeBusy, probeAssociated, reportRead?.takeIf { it.address == selected }?.report,
+        devices = devices,
+        selectedAddress = selected,
+        snapshot = snapshot,
+        busy = saving != null || selectingShizuku || profileChanging || probeBusy,
+        bluetoothPermission = bluetooth.hasPermission(),
+        shizukuRequested = shizukuSelection.requested,
+        shizukuReady = shizuku.ready(),
+        messageId = messageId,
+        operationFailure = operationFailure,
+        detail = detail,
+        editorRevision = editorRevision,
+        savePending = saving?.let { it.connectionBound && !it.authorizingProbe } == true,
+        submissionFeedback = submissionFeedback,
+        probeInProgress = probeBusy,
+        probeAssociated = probeAssociated,
+        probeReport = reportRead?.takeIf { it.address == selected }?.report,
         probeIntroDismissed = selected?.let { probePreferences.getBoolean(it, false) } == true,
         probeAuthorizing = saving?.authorizingProbe == true,
+        authorization = authorization,
     )
 
     private fun emit() {
@@ -147,53 +162,49 @@ internal class CodecController(
     }
 
     fun setShizukuMode(enabled: Boolean) {
-        if (closed || probeBusy || enabled && accessMode.requested &&
-            (accessMode == AccessMode.AUTHORIZING || shizuku.ready())) return
-        invalidateSave()
-        reads.invalidate()
-        WriteArbiter.SHARED.cancelAutomatic()
-        shizuku.cancelPermissionRequest()
-        preferences.edit { putBoolean(ShizukuModeKey, false) }
-        accessMode = if (enabled) AccessMode.AUTHORIZING else AccessMode.SYSTEM
-        operationFailure = OperationFailure.NONE
-        detail = ""
-        retainOutcome = false
+        if (closed || probeBusy) return
+        val requested = shizukuSelection.requested
         if (!enabled) {
-            shizuku.releaseService()
-            messageId = R.string.controller_system_mode_selected
+            if (!requested && authorization == Authorization.IDLE) return
+            authorization = Authorization.IDLE
+            shizuku.cancelPermissionRequest()
+            if (requested) {
+                commitAccessMode(false)
+                shizuku.releaseService()
+            }
             emit()
             refresh()
             return
         }
-        messageId = R.string.controller_authorizing
+        if (authorization == Authorization.REQUESTING || requested && shizuku.ready()) return
+        authorization = Authorization.REQUESTING
         emit()
-        shizuku.requestPermission { granted ->
-            if (closed || accessMode != AccessMode.AUTHORIZING) return@requestPermission
-            if (!granted || !shizuku.ready()) {
-                failAuthorization(shizuku.permissionError())
-                return@requestPermission
+        shizuku.requestPermission { result ->
+            if (closed || authorization != Authorization.REQUESTING) return@requestPermission
+            authorization = when (result) {
+                PermissionResult.GRANTED -> {
+                    // Permission retries for an existing selection do not change the mode or interrupt codec work.
+                    if (!requested) commitAccessMode(true)
+                    Authorization.IDLE
+                }
+                PermissionResult.NOT_GRANTED -> Authorization.NOT_GRANTED
+                PermissionResult.UNAVAILABLE -> Authorization.UNAVAILABLE
+                PermissionResult.NO_RESULT -> Authorization.NO_RESULT
             }
-            accessMode = AccessMode.SHIZUKU
-            preferences.edit { putBoolean(ShizukuModeKey, true) }
-            messageId = R.string.controller_authorized
-            detail = "Bluetooth reads and writes still run in the app"
             emit()
-            refresh()
+            if (!requested) refresh()
         }
     }
 
-    private fun failAuthorization(reason: String) {
+    private fun commitAccessMode(shizuku: Boolean) {
         invalidateSave()
         reads.invalidate()
-        accessMode = AccessMode.AUTHORIZATION_FAILED
+        WriteArbiter.SHARED.cancelAutomatic()
+        shizukuSelection.requested = shizuku
         operationFailure = OperationFailure.NONE
-        shizuku.cancelPermissionRequest()
-        shizuku.releaseService()
-        preferences.edit { putBoolean(ShizukuModeKey, false) }
-        retainOutcome = true
-        messageId = R.string.controller_authorization_failed
-        detail = reason.ifEmpty { shizuku.status() } + "\nFell back to system access"
-        emit()
+        detail = ""
+        retainOutcome = false
+        messageId = if (shizuku) R.string.controller_authorized else R.string.controller_system_mode_selected
     }
 
     fun refresh() {
@@ -207,7 +218,7 @@ internal class CodecController(
             }
             return
         }
-        if (saving != null || accessMode == AccessMode.AUTHORIZING || profileChanging) return
+        if (saving != null || selectingShizuku || profileChanging) return
         bluetooth.bind()
         val probeVersion = arbiter.probeVersion()
         val token = reads.issue()
@@ -286,15 +297,12 @@ internal class CodecController(
     }
 
     private fun showConnection(result: ConnectionRead) {
-        val authorizationFailed = accessMode == AccessMode.AUTHORIZATION_FAILED
         if (result.devicesKnown) {
             if (selected != result.address) {
                 invalidateSave()
-                if (!authorizationFailed) {
-                    retainOutcome = false
-                    messageId = R.string.controller_reading
-                    detail = ""
-                }
+                retainOutcome = false
+                messageId = R.string.controller_reading
+                detail = ""
             }
             selected = result.address
         }
@@ -302,30 +310,28 @@ internal class CodecController(
         devices = result.devices
         snapshot = result.snapshot
         probeAssociated = result.probeAssociated
-        if (!authorizationFailed) {
-            when {
-                result.error.isNotEmpty() -> {
-                    // Preserve the completed result when a later refresh fails.
-                    if (!retainOutcome) {
-                        messageId = R.string.controller_read_failed
-                        detail = result.error
-                    } else if (result.error !in detail) {
-                        detail += "\nRead details: ${result.error}"
-                    }
+        when {
+            result.error.isNotEmpty() -> {
+                // Preserve the completed result when a later refresh fails.
+                if (!retainOutcome) {
+                    messageId = R.string.controller_read_failed
+                    detail = result.error
+                } else if (result.error !in detail) {
+                    detail += "\nRead details: ${result.error}"
                 }
-                devices.isEmpty() -> {
-                    messageId = R.string.controller_disconnected
-                    detail = ""
-                }
-                selected == null -> {
-                    messageId = R.string.controller_select_device
-                    detail = ""
-                }
-                messageId == R.string.controller_reading || messageId == R.string.controller_read_failed ||
-                    messageId == R.string.controller_disconnected -> {
-                    messageId = R.string.controller_read_complete
-                    detail = ""
-                }
+            }
+            devices.isEmpty() -> {
+                messageId = R.string.controller_disconnected
+                detail = ""
+            }
+            selected == null -> {
+                messageId = R.string.controller_select_device
+                detail = ""
+            }
+            messageId == R.string.controller_reading || messageId == R.string.controller_read_failed ||
+                messageId == R.string.controller_disconnected -> {
+                messageId = R.string.controller_read_complete
+                detail = ""
             }
         }
         emit()
@@ -395,7 +401,7 @@ internal class CodecController(
 
     private fun beginSave(address: String, action: SaveAction,
         pending: Consumer<IntentSender>, completed: Consumer<String>): Boolean {
-        if (closed || saving != null || profileChanging || accessMode == AccessMode.AUTHORIZING || probeBusy) return false
+        if (closed || saving != null || profileChanging || selectingShizuku || probeBusy) return false
         val connectionBound = action !is SaveAction.RestorePreference
         val lease = if (connectionBound) WriteArbiter.SHARED.manual() ?: return false else null
         reads.invalidate()
@@ -426,7 +432,7 @@ internal class CodecController(
         main.postDelayed(timeout, 120_000)
         AssociationFlow({ current(transaction) }, object : AssociationFlow.Host {
             override fun inspect(result: (Boolean) -> Unit) = inspectAssociation(transaction, result)
-            override fun associate(success: () -> Unit) = requestAssociation(transaction, success)
+            override fun associate(verify: () -> Unit) = requestAssociation(transaction, verify)
             override fun authorized() = completeAuthorized(transaction)
             override fun failed() = failSave(transaction, R.string.controller_association_missing, detail)
         }).start()
@@ -479,15 +485,19 @@ internal class CodecController(
         }
     }
 
-    private fun requestAssociation(transaction: SaveTransaction, success: () -> Unit) {
+    private fun requestAssociation(transaction: SaveTransaction, verify: () -> Unit) {
         if (!current(transaction)) return
-        if (accessMode == AccessMode.SHIZUKU) {
+        if (shizukuSelection.requested) {
             messageId = R.string.controller_associating_privileged
             emit()
-            shizuku.associate(Process.myUid() / 100000, transaction.address) { output ->
-                if (current(transaction)) {
-                    detail = output
-                    success()
+            shizuku.associate(Process.myUid() / 100000, transaction.address) { attempt ->
+                if (!current(transaction)) return@associate
+                when (attempt) {
+                    AssociationAttempt.Unavailable -> failSave(transaction, R.string.notice_shizuku_unavailable, "")
+                    is AssociationAttempt.NeedsVerification -> {
+                        detail = attempt.diagnostic
+                        verify()
+                    }
                 }
             }
         } else {
@@ -502,7 +512,7 @@ internal class CodecController(
                     {
                         if (current(transaction) && transaction.waitingSystem) {
                             transaction.waitingSystem = false
-                            success()
+                            verify()
                         }
                     },
                     { error ->
@@ -748,7 +758,7 @@ internal class CodecController(
         cancelRestores: Boolean = false,
         change: () -> Boolean,
     ) {
-        if (closed || saving != null || accessMode == AccessMode.AUTHORIZING || profileChanging || probeBusy) return
+        if (closed || saving != null || selectingShizuku || profileChanging || probeBusy) return
         val pause = if (cancelRestores) RestoreService.beginCodecPause() ?: run {
             complete(OperationFailure.PROFILE)
             return
@@ -809,9 +819,5 @@ internal class CodecController(
             cause = next
         }
         return "${cause.javaClass.simpleName}: ${cause.message}"
-    }
-
-    private companion object {
-        const val ShizukuModeKey = "shizuku"
     }
 }

@@ -3,6 +3,7 @@
 package com.myuverr.codecobo.controller
 
 import androidx.annotation.StringRes
+import com.myuverr.codecobo.R
 import com.myuverr.codecobo.core.LhdcProbe
 import com.myuverr.codecobo.core.LhdcProbeReport
 import com.myuverr.codecobo.platform.BluetoothRepository
@@ -13,7 +14,7 @@ internal data class ScreenState(
     val snapshot: BluetoothRepository.Snapshot?,
     val busy: Boolean,
     val bluetoothPermission: Boolean,
-    val accessMode: AccessMode,
+    val shizukuRequested: Boolean,
     val shizukuReady: Boolean,
     @StringRes val messageId: Int,
     val operationFailure: OperationFailure,
@@ -26,18 +27,18 @@ internal data class ScreenState(
     val probeReport: LhdcProbeReport? = null,
     val probeIntroDismissed: Boolean = false,
     val probeAuthorizing: Boolean = false,
+    val authorization: Authorization = Authorization.IDLE,
 ) {
-    enum class AccessMode {
-        SYSTEM, AUTHORIZING, SHIZUKU, AUTHORIZATION_FAILED;
-
-        val requested: Boolean get() = this == AUTHORIZING || this == SHIZUKU
+    enum class Authorization(@StringRes val failureMessage: Int = 0) {
+        IDLE, REQUESTING,
+        NOT_GRANTED(R.string.notice_access_request_failed),
+        UNAVAILABLE(R.string.notice_shizuku_unavailable),
+        NO_RESULT(R.string.notice_access_no_result),
     }
 
     enum class OperationFailure { NONE, RESTORE, PROFILE, PROFILE_CHANGED }
 
-    val shizukuMode: Boolean get() = accessMode.requested
-    val modeAvailable: Boolean get() = !shizukuMode || shizukuReady
-    val canPrepareEdit: Boolean get() = !busy && bluetoothPermission && modeAvailable &&
+    val canPrepareEdit: Boolean get() = !busy && bluetoothPermission &&
         selectedAddress != null && devices.any { it.address == selectedAddress }
     val canEdit: Boolean get() = canPrepareEdit && !snapshot?.capabilities.isNullOrEmpty()
 
@@ -54,10 +55,10 @@ internal data class ScreenState(
             busy -> ProbeReadiness.WAITING
             !bluetoothPermission -> ProbeReadiness.NEARBY
             !hasSelectedDevice(address) -> ProbeReadiness.UNAVAILABLE
-            !modeAvailable -> ProbeReadiness.ACCESS
             !hasProbeTargets -> ProbeReadiness.UNAVAILABLE
-            !probeAssociated -> ProbeReadiness.ASSOCIATION_REQUIRED
-            else -> ProbeReadiness.READY
+            probeAssociated -> ProbeReadiness.READY
+            shizukuRequested && !shizukuReady -> ProbeReadiness.ACCESS
+            else -> ProbeReadiness.ASSOCIATION_REQUIRED
         }
     }
 }

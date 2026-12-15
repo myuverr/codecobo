@@ -145,7 +145,7 @@ class LibraryStateTest {
     private fun screen() = ScreenState(
         devices = listOf(BluetoothRepository.DeviceInfo(first, "Renamed", true)),
         selectedAddress = first, snapshot = null, busy = false, bluetoothPermission = true,
-        accessMode = ScreenState.AccessMode.SYSTEM, shizukuReady = false, messageId = 0,
+        shizukuRequested = false, shizukuReady = false, messageId = 0,
         operationFailure = ScreenState.OperationFailure.NONE, detail = "", editorRevision = 0,
         savePending = false, submissionFeedback = null,
     )

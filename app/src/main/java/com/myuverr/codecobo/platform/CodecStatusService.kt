@@ -2,12 +2,10 @@
 
 package com.myuverr.codecobo.platform
 
-import android.Manifest
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.Service
 import android.content.*
-import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
 import android.os.*
 import com.myuverr.codecobo.R
@@ -81,10 +79,7 @@ class CodecStatusService : Service() {
             return START_NOT_STICKY
         }
         try {
-            if (!StatusNotifications.visible(this) || !StatusNotifications.nearby(this)) {
-                stopCurrent("Status notification not visible or Nearby devices permission revoked")
-                return START_NOT_STICKY
-            }
+            if (!checkAccess()) return START_NOT_STICKY
             if (epoch != requested) {
                 epoch = requested
                 latest = null
@@ -169,10 +164,7 @@ class CodecStatusService : Service() {
 
     private fun refresh() {
         if (!allowed()) return
-        if (!StatusNotifications.visible(this) || !StatusNotifications.nearby(this)) {
-            stopCurrent("Notification or Nearby devices permission revoked")
-            return
-        }
+        if (!checkAccess()) return
         val repository = bluetooth ?: return
         syncScope()
         if (!repository.enabled()) {
@@ -205,10 +197,7 @@ class CodecStatusService : Service() {
 
     private fun readNext() {
         if (!allowed() || !dirty || reading) return
-        if (!StatusNotifications.visible(this) || !StatusNotifications.nearby(this)) {
-            stopCurrent("Notification or Nearby devices permission revoked")
-            return
-        }
+        if (!checkAccess()) return
         syncScope()
         dirty = false
         reading = true
@@ -323,12 +312,7 @@ class CodecStatusService : Service() {
     )
 
     private fun publish(frame: Frame, force: Boolean = false) {
-        if (!allowed()) return
-        if (checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED ||
-            !StatusNotifications.visible(this)) {
-            stopCurrent("Status notifications blocked by Android")
-            return
-        }
+        if (!allowed() || !checkAccess()) return
         latest = frame
         if (!force && posted?.let { it.title == frame.title && it.body == frame.body } == true) return
         try {
@@ -338,6 +322,17 @@ class CodecStatusService : Service() {
         } catch (error: RuntimeException) {
             failCurrent("Status notification posting failed", error)
         }
+    }
+
+    private fun checkAccess(): Boolean {
+        val permitted = try {
+            StatusNotifications.nearby(this) && StatusNotifications.visible(this)
+        } catch (error: RuntimeException) {
+            failCurrent("Cannot check status notification visibility", error)
+            return false
+        }
+        if (!permitted) stopCurrent("Notification or Nearby devices permission revoked")
+        return permitted
     }
 
     private fun cancelScheduled() {
@@ -368,9 +363,17 @@ class CodecStatusService : Service() {
     private fun stopObserver() {
         cancelScheduled()
         foreground = false
-        stopForeground(STOP_FOREGROUND_REMOVE)
-        getSystemService(NotificationManager::class.java).cancel(StatusNotifications.ID)
+        removeNotification()
         stopSelf()
+    }
+
+    private fun removeNotification() {
+        try {
+            stopForeground(STOP_FOREGROUND_REMOVE)
+            getSystemService(NotificationManager::class.java)?.cancel(StatusNotifications.ID)
+        } catch (error: RuntimeException) {
+            RestoreTrace.failure(this, "", "codec_status_service", "notification.stop_failed", error)
+        }
     }
 
     override fun onBind(intent: Intent?): IBinder? = null
@@ -382,8 +385,7 @@ class CodecStatusService : Service() {
         if (policyRegistered) unregisterReceiver(policy)
         if (presentationRegistered) unregisterReceiver(presentation)
         bluetoothLease?.close()
-        stopForeground(STOP_FOREGROUND_REMOVE)
-        getSystemService(NotificationManager::class.java).cancel(StatusNotifications.ID)
+        removeNotification()
         ServiceDiagnostics.record(this, "codec_status_service", "notification.handler_destroyed")
         super.onDestroy()
     }

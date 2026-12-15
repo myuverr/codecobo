@@ -73,7 +73,7 @@ internal class MainActivity : ComponentActivity(), LibraryPanel.Actions, Setting
     private lateinit var profileFacts: StateFlow<ProfileObservation>
     private var associationCode = 0
     private var closed = false
-    private var lastAccessMode: ScreenState.AccessMode? = null
+    private var lastAuthorization = ScreenState.Authorization.IDLE
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -132,11 +132,11 @@ internal class MainActivity : ComponentActivity(), LibraryPanel.Actions, Setting
         library.render(state, controller.deviceListKnown)
         settings.render(state)
         if (::notificationControl.isInitialized) settings.renderNotification(notificationControl.state())
-        val accessMode = state.accessMode
-        if (accessMode == ScreenState.AccessMode.AUTHORIZATION_FAILED && accessMode != lastAccessMode) {
-            Toast.makeText(this, R.string.notice_access_denied_fallback, Toast.LENGTH_LONG).show()
+        val authorization = state.authorization
+        if (authorization != lastAuthorization && authorization.failureMessage != 0) {
+            Toast.makeText(this, authorization.failureMessage, Toast.LENGTH_LONG).show()
         }
-        lastAccessMode = accessMode
+        lastAuthorization = authorization
     }
 
     private fun submit(submission: HomeSubmission) = when (submission) {
@@ -236,6 +236,7 @@ internal class MainActivity : ComponentActivity(), LibraryPanel.Actions, Setting
     override fun onResume() {
         super.onResume()
         RestoreTrace.event(this, uiTraceId, "activity", "activity.resumed", "")
+        controller.refreshAccess()
         controller.refresh()
         RestoreService.requestCheck(this, null, "activity_resumed")
         if (volumeObservation == null) volumeObservation = absoluteVolume.observeInForeground()

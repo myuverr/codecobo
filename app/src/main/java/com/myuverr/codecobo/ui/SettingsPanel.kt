@@ -141,16 +141,16 @@ internal class SettingsPanel(
                         }
                     }
                     Sheet.MODE -> Column(Modifier.selectableGroup(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        val shizuku = state.connection?.shizukuMode == true
+                        val shizuku = state.connection?.shizukuRequested == true
                         ChoiceSheetItem(stringResource(R.string.access_mode_system), !shizuku, "mode-plain",
                             stringResource(R.string.settings_mode_plain_hint)) {
                             dismissSheet()
-                            if (shizuku) actions.mode(false)
+                            actions.mode(false)
                         }
                         ChoiceSheetItem(stringResource(R.string.access_mode_shizuku), shizuku, "mode-shizuku",
                             stringResource(R.string.settings_mode_shizuku_hint)) {
                             dismissSheet()
-                            if (!shizuku) actions.mode(true)
+                            actions.mode(true)
                         }
                     }
                     Sheet.LANGUAGE -> LanguageChoices(state.applicationLocales, state.systemLocales,

@@ -9,7 +9,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.myuverr.codecobo.R
-import com.myuverr.codecobo.controller.ScreenState
+import com.myuverr.codecobo.controller.ScreenState.Authorization
 import com.myuverr.codecobo.ui.components.*
 
 @Composable
@@ -46,8 +46,14 @@ internal fun AccessScreen(
                 ),
             ),
         )
-        if (state.connection?.accessMode == ScreenState.AccessMode.AUTHORIZATION_FAILED) {
-            PageNote(stringResource(R.string.notice_access_request_failed), Modifier.padding(top = 9.dp))
+        state.connection?.let { connection ->
+            val notice = when {
+                connection.authorization == Authorization.REQUESTING -> R.string.controller_authorizing
+                connection.authorization.failureMessage != 0 -> connection.authorization.failureMessage
+                connection.shizukuRequested && !connection.shizukuReady -> R.string.notice_shizuku_unavailable
+                else -> 0
+            }
+            if (notice != 0) PageNote(stringResource(notice), Modifier.padding(top = 9.dp))
         }
     }
 }

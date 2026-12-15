@@ -6,7 +6,7 @@ package com.myuverr.codecobo.core
 internal class AssociationFlow(private val current: () -> Boolean, private val host: Host) {
     interface Host {
         fun inspect(result: (Boolean) -> Unit)
-        fun associate(success: () -> Unit)
+        fun associate(verify: () -> Unit)
         fun authorized()
         fun failed()
     }

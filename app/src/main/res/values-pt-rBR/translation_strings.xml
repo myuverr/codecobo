@@ -23,7 +23,6 @@
     <string name="controller_system_mode_selected">Acesso pelo sistema selecionado</string>
     <string name="controller_authorizing">Aguardando permissão da Shizuku API…</string>
     <string name="controller_authorized">Acesso à Shizuku API permitido</string>
-    <string name="controller_authorization_failed">Não foi possível obter a permissão</string>
     <string name="controller_read_failed">Status temporariamente indisponível</string>
     <string name="controller_disconnected">Nenhum dispositivo de áudio Bluetooth conectado</string>
     <string name="controller_select_device">Selecione um dispositivo de áudio</string>
@@ -151,7 +150,8 @@
     <string name="library_restore_paused_description">A restauração automática está pausada para todos os dispositivos. %1$s</string>
     <string name="library_connection_changed">A conexão mudou. Aguarde a atualização do status e tente novamente.</string>
     <!-- notice_strings.xml -->
-    <string name="notice_access_denied_fallback">A permissão da Shizuku API não foi concedida. O acesso foi alterado para o sistema.</string>
+    <string name="notice_shizuku_unavailable">O Shizuku está indisponível. Inicie o serviço ou conceda a permissão no gerenciador.</string>
+    <string name="notice_access_no_result">A solicitação de permissão do Shizuku não foi concluída. Tente novamente.</string>
     <string name="notice_battery_settings_unavailable">Configurações de otimização da bateria indisponíveis</string>
     <string name="notice_battery_settings_manual">Verifique este app nas configurações de bateria do Android.</string>
     <string name="notice_nearby_permission_denied">A permissão de dispositivos por perto não foi concedida</string>
@@ -167,7 +167,7 @@
     <string name="notice_profile_operation_failed">Não foi possível atualizar as configurações. Tente novamente.</string>
     <string name="notice_profile_restore_failed">Não foi possível alterar a restauração automática. Conecte os fones e tente novamente.</string>
     <string name="notice_profile_read_failed">Não foi possível ler a configuração. Aguardando uma atualização de status.</string>
-    <string name="notice_access_request_failed">Não foi possível obter a permissão da Shizuku API. Tente novamente.</string>
+    <string name="notice_access_request_failed">A permissão do Shizuku não foi concedida. Você pode concedê-la no gerenciador do Shizuku.</string>
     <string name="notice_version_unknown">Versão desconhecida</string>
     <string name="notice_association_read_failed">Não foi possível ler as associações. Atualize para tentar novamente.</string>
     <string name="notice_read_failed">Não foi possível ler os registros. Atualize para tentar novamente.</string>

@@ -23,7 +23,6 @@
     <string name="controller_system_mode_selected">已切換為系統存取</string>
     <string name="controller_authorizing">正在等待 Shizuku API 授權…</string>
     <string name="controller_authorized">已允許 Shizuku API 存取</string>
-    <string name="controller_authorization_failed">權限請求失敗</string>
     <string name="controller_read_failed">目前無法取得狀態</string>
     <string name="controller_disconnected">沒有已連線的 Bluetooth 音訊裝置</string>
     <string name="controller_select_device">選擇音訊裝置</string>
@@ -149,7 +148,8 @@
     <string name="library_restore_paused_description">所有裝置的自動還原皆已暫停。%1$s</string>
     <string name="library_connection_changed">連線已變更，請等候狀態更新後再試。</string>
     <!-- notice_strings.xml -->
-    <string name="notice_access_denied_fallback">未取得 Shizuku API 權限，已切換為系統存取。</string>
+    <string name="notice_shizuku_unavailable">Shizuku 暫時無法使用。請啟動服務或在管理器中授予權限。</string>
+    <string name="notice_access_no_result">Shizuku 授權請求未完成，請再試一次。</string>
     <string name="notice_battery_settings_unavailable">無法開啟電池最佳化設定</string>
     <string name="notice_battery_settings_manual">請在 Android 電池設定中檢查此應用程式。</string>
     <string name="notice_nearby_permission_denied">未取得附近裝置權限</string>
@@ -165,7 +165,7 @@
     <string name="notice_profile_operation_failed">無法更新設定，請再試一次。</string>
     <string name="notice_profile_restore_failed">無法變更自動還原設定，請連接耳機後重試。</string>
     <string name="notice_profile_read_failed">無法讀取設定，正在等待狀態更新。</string>
-    <string name="notice_access_request_failed">Shizuku API 授權失敗，請再試一次。</string>
+    <string name="notice_access_request_failed">未取得 Shizuku 授權，可在 Shizuku 管理器中授予權限。</string>
     <string name="notice_version_unknown">版本未知</string>
     <string name="notice_association_read_failed">無法讀取裝置關聯，請重新整理後再試。</string>
     <string name="notice_read_failed">無法讀取記錄，請重新整理後再試。</string>
