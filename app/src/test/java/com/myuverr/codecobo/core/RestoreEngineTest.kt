@@ -2,17 +2,30 @@
 
 package com.myuverr.codecobo.core
 
+import com.myuverr.codecobo.platform.StoredSession
+import java.util.concurrent.CancellationException
+import java.util.function.BooleanSupplier
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class RestoreEngineTest {
     private val device = FakeDevice()
     private var current = true
+    private val runtimeCurrent = BooleanSupplier { current }
+    private val revision = 3L
+    private var session = StoredSession("AA:BB:CC:DD:EE:FF", connected = true, generation = 4)
+
+    private fun claim(): Boolean {
+        if (!session.pending(revision)) return false
+        session = session.handled(revision)
+        return true
+    }
 
     private fun restore(pause: RestoreEngine.Pause = RestoreEngine.Pause {}): RestoreEngine.Result {
         device.clock.afterWait = { pause.await() }
-        return RestoreEngine(pause, device.clock.engine).restore(aac48Request, device) { current }
+        return RestoreEngine(pause, device.clock.engine).restore(aac48Request, device, ::claim, runtimeCurrent) { current }
     }
 
     @Test
@@ -37,7 +50,7 @@ class RestoreEngineTest {
                 capabilities = listOf(CodecCapability(id, 3, 1, 2))
             }
             host.clock.afterWait = { host.actual = CodecState(id, 2, 1, 2) }
-            val result = RestoreEngine({}, host.clock.engine).restore(target, host) { true }
+            val result = RestoreEngine({}, host.clock.engine).restore(target, host, { true }, runtimeCurrent) { true }
             assertEquals(RestoreEngine.Status.VERIFIED, result.status)
             assertEquals(listOf(target), host.writes)
         }
@@ -55,7 +68,7 @@ class RestoreEngineTest {
             capabilities = listOf(CodecCapability(id, 2, 1, 2))
         }
         host.clock.afterWait = { host.actual = final }
-        val result = RestoreEngine({}, host.clock.engine).restore(target, host) { true }
+        val result = RestoreEngine({}, host.clock.engine).restore(target, host, ::claim, runtimeCurrent) { true }
         assertEquals(RestoreEngine.Status.VERIFIED, result.status)
         assertEquals(listOf(target), host.writes)
     }
@@ -70,16 +83,19 @@ class RestoreEngineTest {
         }
 
         host.clock.afterWait = { host.actual = before.copy(specific = CodecSpecific(one = 0x8006)) }
-        val result = RestoreEngine({}, host.clock.engine).restore(saved, host) { true }
+        val result = RestoreEngine({}, host.clock.engine).restore(saved, host, ::claim, runtimeCurrent) { true }
         assertEquals(RestoreEngine.Status.VERIFIED, result.status)
         assertEquals(listOf(saved.copy(lhdcQuality = LhdcQuality(LhdcCodec.V5, 6, 0x8000))), host.writes)
     }
 
     @Test
-    fun matchingOutputDoesNotNeedAnotherWrite() {
+    fun matchingOutputSettlesTheConnectionEvenIfOutputDriftsBeforeTheNextTrigger() {
         device.actual = aac48State
 
         assertEquals(RestoreEngine.Status.MATCHED, restore().status)
+        assertFalse(session.pending(revision))
+        device.actual = aac44State
+        assertEquals(RestoreEngine.Status.CANCELLED, restore().status)
         assertTrue(device.writes.isEmpty())
     }
 
@@ -88,14 +104,16 @@ class RestoreEngineTest {
         device.isAssociated = false
 
         assertEquals(RestoreEngine.Status.FAILED, restore().status)
+        assertFalse(session.pending(revision))
         assertTrue(device.writes.isEmpty())
     }
 
     @Test
-    fun unsupportedSavedCombinationIsNotApplied() {
+    fun unsupportedSavedCombinationSettlesTheConnectionWithoutWriting() {
         device.capabilities = listOf(CodecCapability(CodecId.Legacy(1), 1, 1, 2))
 
         assertEquals(RestoreEngine.Status.FAILED, restore().status)
+        assertFalse(session.pending(revision))
         assertTrue(device.writes.isEmpty())
     }
 
@@ -109,16 +127,162 @@ class RestoreEngineTest {
         }
 
         assertEquals(RestoreEngine.Status.FAILED, result.status)
+        assertFalse(session.pending(revision))
         assertTrue(device.writes.isEmpty())
     }
 
     @Test
-    fun expiredRestoreStopsWaitingWithoutWriting() {
+    fun cancelledReadinessLeavesTheSameConnectionAvailableForTheNextTrigger() {
         device.actual = null
 
-        val result = restore { current = false }
+        assertEquals(RestoreEngine.Status.CANCELLED, restore { current = false }.status)
+        assertTrue(session.pending(revision))
+        assertTrue(device.writes.isEmpty())
+
+        current = true
+        device.actual = aac44State
+        assertEquals(RestoreEngine.Status.VERIFIED, restore { device.actual = aac48State }.status)
+        assertEquals(listOf(aac48Request), device.writes)
+        assertFalse(session.pending(revision))
+    }
+
+    @Test
+    fun cancellationDuringFinalWritePreparationDoesNotClaim() {
+        device.beforeAuthorization = { current = false }
+
+        assertEquals(RestoreEngine.Status.CANCELLED, restore().status)
+        assertTrue(session.pending(revision))
+        assertTrue(device.writes.isEmpty())
+    }
+
+    @Test
+    fun cancelledSnapshotIsNotRetriedAndLeavesTheConnectionPending() {
+        val host = object : RestoreEngine.Host by device {
+            override fun snapshot(): RestoreEngine.Ready = throw CancellationException()
+        }
+        val result = RestoreEngine({ throw AssertionError("A cancelled snapshot must not be retried") }, device.clock.engine)
+            .restore(aac48Request, host, ::claim, runtimeCurrent) { current }
+
+        assertEquals(RestoreEngine.Status.CANCELLED, result.status)
+        assertTrue(session.pending(revision))
+        assertTrue(device.writes.isEmpty())
+    }
+
+    @Test
+    fun firstSetterDoesNotWaitForStorageAgainAfterTheClaimCommits() {
+        var storageBusy = false
+        device.afterDispatch = {
+            storageBusy = false
+            device.actual = aac48State
+        }
+
+        val result = RestoreEngine({}, device.clock.engine).restore(aac48Request, device, {
+            claim().also { storageBusy = true }
+        }, runtimeCurrent) {
+            // If authorization queues another read now, Pause wins before that read returns.
+            if (storageBusy) current = false
+            current
+        }
+
+        assertEquals(RestoreEngine.Status.VERIFIED, result.status)
+        assertEquals(listOf(aac48Request), device.writes)
+        assertFalse(session.pending(revision))
+    }
+
+    @Test
+    fun disconnectDuringFinalWritePreparationLeavesTheConnectionPending() {
+        device.connectedForWrite = false
+
+        assertEquals(RestoreEngine.Status.CANCELLED, restore().status)
+        assertTrue(session.pending(revision))
+        assertTrue(device.writes.isEmpty())
+
+        device.connectedForWrite = true
+        assertEquals(RestoreEngine.Status.VERIFIED, restore { device.actual = aac48State }.status)
+        assertEquals(listOf(aac48Request), device.writes)
+        assertFalse(session.pending(revision))
+    }
+
+    @Test
+    fun revocationWhilePersistingTheClaimPreventsTheWrite() {
+        val result = RestoreEngine({}, device.clock.engine).restore(aac48Request, device, {
+            claim().also { current = false }
+        }, runtimeCurrent) { current }
 
         assertEquals(RestoreEngine.Status.CANCELLED, result.status)
         assertTrue(device.writes.isEmpty())
+    }
+
+    @Test
+    fun anUncertainClaimIsNotRetriedAndNeverAuthorizesAWrite() {
+        var calls = 0
+        val result = RestoreEngine({}, device.clock.engine).restore(aac48Request, device, {
+            ++calls
+            error("Storage result unknown")
+        }, runtimeCurrent) { current }
+
+        assertEquals(RestoreEngine.Status.CANCELLED, result.status)
+        assertEquals(1, calls)
+        assertTrue(device.writes.isEmpty())
+    }
+
+    @Test
+    fun aSetterThatThrowsAfterDispatchIsNotCalledByTheNextTrigger() {
+        device.afterDispatch = {
+            assertFalse(session.pending(revision))
+            error("Binder result unknown")
+        }
+
+        assertEquals(RestoreEngine.Status.FAILED, restore().status)
+        assertFalse(session.pending(revision))
+        assertEquals(RestoreEngine.Status.CANCELLED, restore().status)
+        assertEquals(listOf(aac48Request), device.writes)
+    }
+
+    @Test
+    fun lhdcTagCorrectionReusesTheClaimAcrossSetterStages() {
+        val target = prepareLhdcTagCorrection()
+
+        val result = RestoreEngine({}, device.clock.engine).restore(target, device, ::claim, runtimeCurrent) { current }
+
+        assertEquals(RestoreEngine.Status.VERIFIED, result.status)
+        assertEquals(listOf(0x4000L, 0x8000L), device.writes.map { it.lhdcQuality?.tag })
+        assertFalse(session.pending(revision))
+    }
+
+    @Test
+    fun lhdcSecondSetterRejectsARevisionInvalidatedDuringWritePreparation() {
+        val target = prepareLhdcTagCorrection()
+        var revisionCurrent = true
+        device.beforeAuthorization = { if (device.writes.isNotEmpty()) revisionCurrent = false }
+
+        val result = RestoreEngine({}, device.clock.engine).restore(target, device, ::claim, runtimeCurrent) { revisionCurrent }
+
+        assertEquals(RestoreEngine.Status.CANCELLED, result.status)
+        assertEquals(listOf(0x4000L), device.writes.map { it.lhdcQuality?.tag })
+        assertFalse(session.pending(revision))
+    }
+
+    @Test
+    fun lhdcDisconnectDuringSecondWritePreparationDoesNotUndoTheFirstClaim() {
+        val target = prepareLhdcTagCorrection()
+        device.beforeAuthorization = { if (device.writes.isNotEmpty()) device.connectedForWrite = false }
+
+        val result = RestoreEngine({}, device.clock.engine).restore(target, device, ::claim, runtimeCurrent) { current }
+
+        assertEquals(RestoreEngine.Status.CANCELLED, result.status)
+        assertEquals(listOf(0x4000L), device.writes.map { it.lhdcQuality?.tag })
+        assertFalse(session.pending(revision))
+    }
+
+    private fun prepareLhdcTagCorrection(): CodecRequest {
+        val id = CodecId.Legacy(19)
+        val target = CodecRequest(id, 2, 1, 2, lhdcQuality = LhdcQuality(LhdcCodec.V5, 6, 0x4000))
+        device.capabilities = listOf(CodecCapability(id, 2, 1, 2, systemName = "LHDC V5"))
+        val switched = CodecState(id, 2, 1, 2, CodecSpecific(one = 0x8009), systemName = "LHDC V5")
+        device.afterDispatch = {
+            device.actual = if (device.writes.size == 1) switched else switched.copy(specific = CodecSpecific(one = 0x8006))
+        }
+        return target
     }
 }

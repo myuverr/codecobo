@@ -156,14 +156,24 @@ class ProfileStore(context: Context) {
         return persistence.access { it.currentSession(address, generation, revision) != null }
     }
 
-    internal fun claim(value: String?, generation: Long, revision: Long, eligible: BooleanSupplier): Boolean {
+    internal fun pendingRestore(value: String, generation: Long, revision: Long): Boolean {
         val address = address(value) ?: return false
-        return persistence.access { dao ->
-            val session = dao.currentSession(address, generation, revision) ?: return@access false
-            // The receipt can be revoked while this transaction is waiting for the I/O slot.
-            if (!session.pending(revision) || !eligible.asBoolean) return@access false
-            dao.put(session.handled(revision))
-            true
+        return persistence.access { it.currentSession(address, generation, revision)?.pending(revision) == true }
+    }
+
+    internal fun claim(value: String, generation: Long, revision: Long, eligible: BooleanSupplier): Boolean {
+        val address = address(value) ?: return false
+        return try {
+            persistence.access { dao ->
+                val session = dao.currentSession(address, generation, revision) ?: return@access false
+                if (!session.pending(revision) || !eligible.asBoolean) return@access false
+                dao.put(session.handled(revision))
+                // Roll back if runtime eligibility was revoked during the update.
+                if (!eligible.asBoolean) throw CancellationException("Restore attempt expired")
+                true
+            }
+        } catch (_: CancellationException) {
+            false
         }
     }
 

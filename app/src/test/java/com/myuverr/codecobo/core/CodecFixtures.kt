@@ -12,17 +12,31 @@ internal val aacCapabilities = listOf(CodecCapability(CodecId.Legacy(1), 3, 1, 2
 
 internal class FakeDevice(var actual: CodecState? = aac44State) : RestoreEngine.Host, ApplyEngine.ReadableDevice {
     var isConnected = true
+    var connectedForWrite = true
     var isAssociated = true
     var capabilities = aacCapabilities
+    var beforeAuthorization: () -> Unit = {}
+    var afterDispatch: () -> Unit = {}
     val writes = mutableListOf<CodecRequest>()
     val clock = VerificationClock()
 
     override fun connected() = isConnected
     override fun associated() = isAssociated
     override fun snapshot() = RestoreEngine.Ready(actual, capabilities)
+    override fun operation(authorize: () -> Boolean, onWriteDisconnected: () -> Unit) = object : ApplyEngine.Device by this {
+        override fun write(request: CodecRequest): ApplyEngine.PendingWrite? {
+            beforeAuthorization()
+            check(connectedForWrite) {
+                onWriteDisconnected()
+                "Device disconnected"
+            }
+            return if (authorize()) this@FakeDevice.write(request) else null
+        }
+    }
     override fun read() = actual
     override fun write(request: CodecRequest): ApplyEngine.PendingWrite {
         writes += request
+        afterDispatch()
         return TestPendingWrite(request, actual, clock, ::read)
     }
 }
