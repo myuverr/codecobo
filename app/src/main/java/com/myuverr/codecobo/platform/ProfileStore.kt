@@ -196,7 +196,6 @@ class ProfileStore(context: Context) {
         put(stored.copy(quality = word))
     }
 
-    @JvmOverloads
     fun recordResult(
         value: String?, generation: Long, revision: Long, message: String?, actual: CodecState? = null,
         eligible: BooleanSupplier = BooleanSupplier { true },
@@ -229,7 +228,6 @@ class ProfileStore(context: Context) {
     }
 
     fun backgroundError(): String = persistence.access { checkNotNull(it.state()).backgroundError }
-    @JvmOverloads
     fun backgroundError(message: String?, eligible: BooleanSupplier = BooleanSupplier { true }) {
         persistence.execute {
             persistence.access { dao ->
@@ -242,7 +240,6 @@ class ProfileStore(context: Context) {
     companion object {
         private val addressPattern = Regex("(?i)[0-9a-f]{2}(:[0-9a-f]{2}){5}")
 
-        @JvmStatic
         fun address(value: String?): String? =
             value?.takeIf(addressPattern::matches)?.uppercase(Locale.ROOT)
 

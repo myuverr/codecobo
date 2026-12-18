@@ -46,7 +46,6 @@ internal object DiagnosticJournal {
         return opened
     }
 
-    @JvmStatic
     fun append(context: Context, line: String) {
         val app = context.applicationContext
         try {
@@ -63,7 +62,6 @@ internal object DiagnosticJournal {
         }
     }
 
-    @JvmStatic
     fun snapshot(context: Context): Snapshot {
         val app = context.applicationContext
         val future = writer.submit(Callable {
@@ -85,7 +83,6 @@ internal object DiagnosticJournal {
         }
     }
 
-    @JvmStatic
     fun clear(context: Context) {
         val app = context.applicationContext
         try {

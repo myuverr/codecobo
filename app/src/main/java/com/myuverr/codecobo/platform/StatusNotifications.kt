@@ -20,16 +20,12 @@ internal object StatusNotifications {
     fun preferences(context: Context): SharedPreferences =
         context.applicationContext.getSharedPreferences("status_notification", Context.MODE_PRIVATE)
 
-    @JvmStatic
     fun enabled(context: Context): Boolean = preferences(context).getBoolean("enabled", false)
 
-    @JvmStatic
     fun generation(context: Context): Long = preferences(context).getLong("generation", 0)
 
-    @JvmStatic
     fun error(context: Context): String = preferences(context).getString("error", "").orEmpty()
 
-    @JvmStatic
     fun note(context: Context, message: String?) {
         val safe = message.orEmpty().take(2048)
         if (safe != error(context)) preferences(context).edit { putString("error", safe) }
@@ -46,7 +42,6 @@ internal object StatusNotifications {
         return manager.areNotificationsEnabled() && channel?.importance != NotificationManager.IMPORTANCE_NONE
     }
 
-    @JvmStatic
     fun nearby(context: Context): Boolean =
         context.checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT) == PackageManager.PERMISSION_GRANTED
 
@@ -73,7 +68,6 @@ internal object StatusNotifications {
         }
     }
 
-    @JvmStatic
     fun ensureRunning(context: Context): Boolean {
         if (!enabled(context)) return false
         val allowed = try {

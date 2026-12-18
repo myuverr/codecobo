@@ -689,7 +689,7 @@ internal class AbsoluteVolumeControl private constructor(private val app: Contex
         private const val A2dpOutputTypes = 0x380 // A2DP, A2DP headphones, A2DP speaker in AOSP 13 AudioSystem.
         @Volatile private var instance: AbsoluteVolumeControl? = null
 
-        @JvmStatic fun get(context: Context): AbsoluteVolumeControl =
+        fun get(context: Context): AbsoluteVolumeControl =
             instance ?: AbsoluteVolumeControl(context.applicationContext).also {
                 instance = it
                 it.start()
@@ -700,7 +700,7 @@ internal class AbsoluteVolumeControl private constructor(private val app: Contex
         }
 
         // Null means unknown; registration must not interpret a read failure as an empty set.
-        @JvmStatic fun presencePreferences(context: Context): Set<String>? =
+        fun presencePreferences(context: Context): Set<String>? =
             if (ShizukuSelection(context).requested)
                 instance?.preferences?.value?.saved else emptySet()
 
