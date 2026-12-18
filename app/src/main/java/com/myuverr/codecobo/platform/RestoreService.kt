@@ -14,7 +14,6 @@ import android.os.IBinder
 import android.os.Looper
 import android.os.SystemClock
 import com.myuverr.codecobo.core.ApplyEngine
-import com.myuverr.codecobo.core.CodecId
 import com.myuverr.codecobo.core.CodecRequest
 import com.myuverr.codecobo.core.DeviceProfile
 import com.myuverr.codecobo.core.RestoreCodecQueue
@@ -275,70 +274,71 @@ class RestoreService : Service() {
     private fun restore(
         address: String, session: Long, job: CodecJob, batch: RestoreCodecQueue.Batch<CodecJob>,
     ) {
-        val (_, _, probeVersion, trace, receiptDeadline) = job
-        if (batch.cancelled) return
-        val profile = profiles.get(address)
-        if (profile == null || !profile.enabled || profiles.paused() || batch.cancelled) {
-            trace.log(this, "restore.device_skipped", "device=$address reason=profile_inactive_or_handler_closed")
-            return
-        }
-        val revision = profile.revision
-        val attempt = "device=$address session=$session revision=$revision"
-        val arbiter = WriteArbiter.SHARED
-        val eligible = BooleanSupplier { batch.eligible(arbiter, probeVersion) }
-        trace.log(this, "restore.claim_started", "$attempt ${profiles.describeSession(address)}")
-        if (!profiles.claim(address, session, revision) {
-                eligible.asBoolean && SystemClock.elapsedRealtime() < receiptDeadline
-            }) {
-            trace.log(this, "restore.claim_skipped", "$attempt ${profiles.describeSession(address)}")
-            return
-        }
-        trace.log(this, "restore.claimed", attempt)
-        profiles.recordResult(address, session, revision,
-            "Restore started for this connection; not yet verified and not evidence of applied settings", eligible = eligible)
-        val lease = batch.acquire(arbiter, probeVersion)
+        val (_, _, probeVersion, trace) = job
+        if (!job.canStart(batch)) return
+        val profile = profiles.get(address) ?: return
+        if (!profile.enabled) return
+        val lease = batch.acquire(WriteArbiter.SHARED, probeVersion)
         if (lease == null) {
-            trace.log(this, "restore.write_lease_unavailable", attempt)
-            profiles.recordResult(address, session, revision, "Another codec operation took priority; skipped this connection",
-                eligible = eligible)
+            trace.log(this, "restore.write_lease_unavailable", "device=$address session=$session revision=${profile.revision}")
             return
         }
         try {
-            restoreClaimed(profile, session, trace, attempt, batch, lease, eligible)
+            restorePending(profile, session, job, batch, lease)
         } finally {
             batch.release(lease)
         }
     }
 
-    private fun restoreClaimed(
-        profile: DeviceProfile, session: Long, trace: Trace, attempt: String,
-        batch: RestoreCodecQueue.Batch<CodecJob>, lease: WriteArbiter.Lease, eligible: BooleanSupplier,
+    private fun restorePending(
+        profile: DeviceProfile, session: Long, job: CodecJob,
+        batch: RestoreCodecQueue.Batch<CodecJob>, lease: WriteArbiter.Lease,
     ) {
+        val (_, _, probeVersion, trace) = job
         val address = profile.address
         val revision = profile.revision
+        val attempt = "device=$address session=$session revision=$revision"
         val generation = bluetooth.connectionGeneration
+        val worker = Thread.currentThread()
         val mode = getSharedPreferences("mode", MODE_PRIVATE)
         val requestedMode = mode.getBoolean("shizuku", false)
-        trace.log(this, "restore.check", "$attempt generation=$generation shizuku=$requestedMode")
         fun runtimeInvalidation() = when {
             batch.cancelled -> "batch_cancelled"
             !lease.current() -> "write_lease_invalid"
+            worker.isInterrupted -> "worker_interrupted"
             bluetooth.connectionGeneration != generation ->
                 "connection_generation_changed previous=$generation -> ${bluetooth.connectionGeneration}"
             mode.getBoolean("shizuku", false) != requestedMode -> "mode_changed"
             else -> null
         }
+        // The receipt limits when preparation can start, not how long an admitted job can run.
+        if (!profiles.pendingRestore(address, session, revision) || !job.canStart(batch) || runtimeInvalidation() != null) {
+            trace.log(this, "restore.device_skipped", "$attempt reason=no_pending_restore_or_ineligible")
+            return
+        }
+        trace.log(this, "restore.check", "$attempt generation=$generation shizuku=$requestedMode")
+        val runtimeCurrent = BooleanSupplier { runtimeInvalidation() == null }
+        fun checkPersistedEligibility(check: () -> Boolean): Boolean = try {
+            check()
+        } catch (error: RuntimeException) {
+            if (runtimeCurrent.asBoolean) codecFailed(trace, error, batch, probeVersion)
+            false
+        }
         val invalidLogged = AtomicBoolean()
         val current = BooleanSupplier {
-            val reason = runtimeInvalidation() ?: if (!profiles.current(address, session, revision))
-                "session_or_profile_invalid" else runtimeInvalidation()
+            val reason = runtimeInvalidation() ?: if (checkPersistedEligibility { profiles.current(address, session, revision) }) {
+                runtimeInvalidation()
+            } else "session_or_profile_invalid"
             if (reason != null && invalidLogged.compareAndSet(false, true))
                 trace.log(this, "restore.invalidated", "$attempt reason=$reason")
             reason == null
         }
-        val operation = bluetooth.operation(address, authorized = { current.asBoolean },
-            admitSetter = { batch.admitSetter(lease) },
-            setterReturned = lease::finishAutomaticSetter, current = { runtimeInvalidation() == null })
+        val claim = BooleanSupplier {
+            trace.log(this, "restore.claim_started", attempt)
+            val claimed = checkPersistedEligibility { profiles.claim(address, session, revision, runtimeCurrent) }
+            trace.log(this, if (claimed) "restore.claimed" else "restore.claim_skipped", attempt)
+            claimed
+        }
         val host = object : RestoreEngine.Host {
             private var snapshots = 0
             override fun associated(): Boolean {
@@ -347,27 +347,32 @@ class RestoreService : Service() {
                     trace.log(this@RestoreService, "restore.association_check_finished", "associated=$it")
                 }
             }
-            override fun connected() = observed(trace, "connection_check", attempt, { "connected=$it" }) {
-                operation.connected()
-            }
             override fun snapshot() = observed(trace, "snapshot_read", "n=${++snapshots} $attempt",
                 { "actual=${it.actual} capabilities=${it.capabilities.size}" }) {
                 val snapshot = bluetooth.read(address)
                 RestoreEngine.Ready(snapshot.actual, snapshot.capabilities)
             }
-            override fun sessionLhdcTag(id: CodecId): Long? = operation.sessionLhdcTag(id)
-            override fun write(request: CodecRequest): ApplyEngine.PendingWrite? =
-                observed(trace, "write", "$attempt target=$request", { "verification_pending=${it != null}" }, "returned") {
-                    operation.write(request)
+            override fun operation(authorize: () -> Boolean, onWriteDisconnected: () -> Unit): ApplyEngine.Device {
+                val operation = bluetooth.operation(address, authorized = authorize,
+                    admitSetter = { batch.admitSetter(lease) }, onWriteDisconnected = onWriteDisconnected,
+                    setterReturned = lease::finishAutomaticSetter, current = runtimeCurrent)
+                return object : ApplyEngine.Device by operation {
+                    override fun connected() = observed(trace, "connection_check", attempt, { "connected=$it" }) {
+                        operation.connected()
+                    }
+                    override fun write(request: CodecRequest) = observed(trace, "write", "$attempt target=$request",
+                        { "verification_pending=${it != null}" }, "returned") { operation.write(request) }
                 }
+            }
         }
-        val result = RestoreEngine({ Thread.sleep(500) }, ApplyEngine()).restore(profile.request, host, current)
+        val result = RestoreEngine({ Thread.sleep(500) }, ApplyEngine())
+            .restore(profile.request, host, claim, runtimeCurrent, current)
         trace.log(this, "restore.finished", "$attempt status=${result.status} actual=${result.actual}")
-        if (current.asBoolean && profiles.recordResult(address, session, revision,
+        if (result.status != RestoreEngine.Status.CANCELLED && profiles.recordResult(address, session, revision,
                 "${result.status} · ${result.detail}\nTarget: ${profile.request}\nLast observed output: ${result.actual ?: "Unavailable"}",
-                result.actual, eligible = { eligible.asBoolean && lease.current() })) {
-            if (!batch.cancelled) bluetooth.refreshAfterRestore(generation)
-            profiles.backgroundError("", eligible)
+                result.actual, eligible = runtimeCurrent)) {
+            if (runtimeCurrent.asBoolean) bluetooth.refreshAfterRestore(generation)
+            profiles.backgroundError("") { batch.eligible(WriteArbiter.SHARED, probeVersion) }
         }
     }
 

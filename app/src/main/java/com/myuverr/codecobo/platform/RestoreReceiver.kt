@@ -61,7 +61,7 @@ class RestoreReceiver : BroadcastReceiver() {
         context: Context, intent: Intent, store: ProfileStore, receipt: DeviceConnectionChecks.Completion,
     ): Boolean {
         val id = receipt.id
-        // A2DP receipts gate dispatch; CDM additionally carries its own deadline through claim.
+        // A2DP receipts gate dispatch; CDM also passes its deadline to the start of restore preparation.
         fun restore(address: String?, source: String, session: Long = -1) =
             RestoreService.requestCheck(context, address, source, id, session,
                 receipt.probeVersion) { !receipt.isExpired }

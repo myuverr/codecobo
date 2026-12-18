@@ -284,6 +284,7 @@ class BluetoothRepository(context: Context, private val changed: Runnable) : Aut
         authorized: (() -> Boolean)? = null,
         admitSetter: ((Long) -> Boolean)? = null,
         onDisconnected: (() -> Unit)? = null,
+        onWriteDisconnected: (() -> Unit)? = onDisconnected,
         setterReturned: (() -> Unit)? = null,
         current: BooleanSupplier,
     ): ApplyEngine.ReadableDevice {
@@ -308,7 +309,7 @@ class BluetoothRepository(context: Context, private val changed: Runnable) : Aut
                 if (!operationCurrent()) return null
                 val proxy = requireProxy()
                 // A superseded report still supplies candidates, not an output to inherit private bits from.
-                val prepared = status(address, generation, CodecWriteReports.Age.SUPERSEDED, onDisconnected, proxy)
+                val prepared = status(address, generation, CodecWriteReports.Age.SUPERSEDED, onWriteDisconnected, proxy)
                 if (!operationCurrent()) return null
                 val before = prepared.currentOutput?.let { A2dpCodecs.state(it.requireActual()) }
                 if (before != null) rememberTag(address, generation, before)
