@@ -31,7 +31,7 @@
     <string name="settings_unreadable">Unavailable</string>
     <string name="settings_trace_clear_title">Clear the log?</string>
     <string name="settings_trace_clear_hint">Only the log is cleared. Saved configurations, preferences and restore results are kept.</string>
-    <string name="settings_trace_clear_pending">Log clearing is not yet confirmed.</string>
+    <string name="settings_trace_clear_pending">Clearing the log is taking longer than expected. Please wait.</string>
     <string name="settings_trace_clear_failed">Could not clear the log. Try again.</string>
     <string name="settings_tool">Adjust Bluetooth audio codec settings and save per-device configurations for automatic restore</string>
     <string name="settings_version">Version %1$s</string>

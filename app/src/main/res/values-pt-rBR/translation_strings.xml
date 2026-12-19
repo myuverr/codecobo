@@ -232,7 +232,7 @@
     <string name="settings_unreadable">Indisponível</string>
     <string name="settings_trace_clear_title">Limpar o registro?</string>
     <string name="settings_trace_clear_hint">Somente o registro será apagado. As configurações salvas, preferências e resultados de restauração serão mantidos.</string>
-    <string name="settings_trace_clear_pending">Ainda não foi possível confirmar se o registro foi apagado.</string>
+    <string name="settings_trace_clear_pending">A limpeza do registro está demorando mais do que o esperado. Aguarde um momento.</string>
     <string name="settings_trace_clear_failed">Não foi possível apagar o registro. Tente novamente.</string>
     <string name="settings_tool">Configure o codec de áudio Bluetooth e salve ajustes por dispositivo para restauração automática</string>
     <string name="settings_version">Versão %1$s</string>

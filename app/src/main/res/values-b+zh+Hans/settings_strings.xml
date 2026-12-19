@@ -31,7 +31,7 @@
     <string name="settings_unreadable">暂不可读</string>
     <string name="settings_trace_clear_title">清空日志？</string>
     <string name="settings_trace_clear_hint">仅清空日志，保留耳机配置、开关偏好和恢复结果。</string>
-    <string name="settings_trace_clear_pending">尚未确认日志已清空。</string>
+    <string name="settings_trace_clear_pending">清空日志比预期慢，请稍候。</string>
     <string name="settings_trace_clear_failed">无法清空日志，请重试。</string>
     <string name="settings_tool">调整蓝牙音频编解码器参数，按设备保存并自动恢复配置</string>
     <string name="settings_version">版本 %1$s</string>
