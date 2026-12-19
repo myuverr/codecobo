@@ -228,9 +228,10 @@
     <string name="settings_battery_on">最適化の対象外</string>
     <string name="settings_battery_off">最適化の対象</string>
     <string name="settings_unreadable">取得できません</string>
-    <string name="settings_trace_empty">アクティビティはまだ記録されていません</string>
     <string name="settings_trace_clear_title">ログを消去しますか？</string>
     <string name="settings_trace_clear_hint">ログのみを消去します。保存済みの設定、環境設定、復元結果は保持されます。</string>
+    <string name="settings_trace_clear_pending">ログの消去に時間がかかっています。もうしばらくお待ちください。</string>
+    <string name="settings_trace_clear_failed">ログを消去できませんでした。もう一度お試しください。</string>
     <string name="settings_tool">Bluetooth オーディオのコーデックを設定し、デバイスごとに設定を保存・自動復元</string>
     <string name="settings_version">バージョン %1$s</string>
     <string name="settings_licenses">オープンソースライセンス</string>

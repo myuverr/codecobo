@@ -222,7 +222,7 @@ internal object DeviceConnectionChecks {
                 state.log(request, "connection.no_devices", "restore_not_requested=true")
                 return
             }
-            if (request.restore && request.done.canRestore() && store.active()) {
+            if (request.restore && request.done.canRestore()) {
                 for (device in devices) {
                     // Presence can retry a recorded A2DP connection, but observing an online device isn't a new connection.
                     if (request.session != 0L && device.address != address) continue

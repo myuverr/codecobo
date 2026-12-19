@@ -38,7 +38,6 @@ import com.myuverr.codecobo.platform.RestoreService
 import com.myuverr.codecobo.platform.RestoreTrace
 import com.myuverr.codecobo.ui.home.HomeSubmission
 import com.myuverr.codecobo.ui.home.HomeViewModel
-import com.myuverr.codecobo.ui.management.ManagementSnapshot
 import com.myuverr.codecobo.ui.management.ManagementLoader
 import com.myuverr.codecobo.ui.management.ManagementReader
 import com.myuverr.codecobo.ui.theme.prepareWindowTheme
@@ -56,7 +55,6 @@ internal class MainActivity : ComponentActivity(), LibraryPanel.Actions, Setting
     private lateinit var controller: CodecController
     private lateinit var reportClearListener: AutoCloseable
     private lateinit var management: ManagementLoader
-    private val managementSnapshot = ManagementSnapshot()
     private lateinit var notificationControl: StatusNotificationControl
     private val absoluteVolume by lazy { AbsoluteVolumeControl.get(this) }
     private var volumeObservation: AutoCloseable? = null
@@ -64,7 +62,7 @@ internal class MainActivity : ComponentActivity(), LibraryPanel.Actions, Setting
         controller.refresh()
         RestoreService.requestCheck(this, null, "nearby_permission_returned")
         absoluteVolume.check("nearby_permission_returned")
-        management.refresh()
+        refreshManagement()
     }
     private val notificationPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) {
         notificationControl.permissionResult()
@@ -85,9 +83,7 @@ internal class MainActivity : ComponentActivity(), LibraryPanel.Actions, Setting
         home.attachController()
         controller = CodecController(this, savedInstanceState?.getString("selectedDevice"), ::render)
         reportClearListener = LhdcProbeViewModel.observeClears(controller::probeReportCleared)
-        management = ManagementLoader(ManagementReader(this)) { data ->
-            managementSnapshot.publish(data)
-        }
+        management = ManagementLoader(ManagementReader(this))
         notificationControl = StatusNotificationControl(
             this, savedInstanceState,
             requestPermission = { notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS) },
@@ -108,7 +104,7 @@ internal class MainActivity : ComponentActivity(), LibraryPanel.Actions, Setting
         }
         setContent {
             AppNavigation(
-                home, probe, library, settings, managementSnapshot,
+                home, probe, library, settings, management,
                 refreshManagement = ::refreshManagement,
                 onSelectDevice = controller::select,
                 onSubmit = ::submit,
@@ -203,11 +199,6 @@ internal class MainActivity : ComponentActivity(), LibraryPanel.Actions, Setting
         }
     }
 
-    override fun clearDiagnostics() {
-        RestoreTrace.clear(this)
-        management.refresh()
-    }
-
     override fun themeSaveFailed() {
         Toast.makeText(this, R.string.settings_theme_save_failed, Toast.LENGTH_LONG).show()
     }
@@ -242,7 +233,7 @@ internal class MainActivity : ComponentActivity(), LibraryPanel.Actions, Setting
         if (volumeObservation == null) volumeObservation = absoluteVolume.observeInForeground()
         absoluteVolume.check("activity_resumed")
         notificationControl.resume()
-        management.refresh()
+        refreshManagement()
         DevicePresence.sync(this)
     }
 

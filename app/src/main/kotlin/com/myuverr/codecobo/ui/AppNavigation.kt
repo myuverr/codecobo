@@ -53,7 +53,7 @@ import com.myuverr.codecobo.ui.home.LhdcProbeSheet
 import com.myuverr.codecobo.ui.home.SubmitTarget
 import com.myuverr.codecobo.ui.home.probeRestoreWarning
 import com.myuverr.codecobo.ui.library.DeviceKey
-import com.myuverr.codecobo.ui.management.ManagementSnapshot
+import com.myuverr.codecobo.ui.management.ManagementLoader
 import com.myuverr.codecobo.ui.settings.AssetTextScreen
 import com.myuverr.codecobo.ui.settings.LicenseDocumentKey
 import com.myuverr.codecobo.ui.settings.SettingsRoute
@@ -83,7 +83,7 @@ internal fun AppNavigation(
     probe: LhdcProbeViewModel,
     library: LibraryPanel,
     settings: SettingsPanel,
-    management: ManagementSnapshot,
+    management: ManagementLoader,
     refreshManagement: () -> Unit,
     onSelectDevice: (String) -> Unit,
     onSubmit: (HomeSubmission) -> Unit,
@@ -147,6 +147,7 @@ internal fun AppNavigation(
         settings.Content(
             route,
             management.data,
+            isActive = { backStack.last() == route },
             onBack = ::goBack,
             onNavigate = { backStack.add(it) },
             onOpenRecord = { address, id -> backStack.add(DeviceKey(address, id)) },

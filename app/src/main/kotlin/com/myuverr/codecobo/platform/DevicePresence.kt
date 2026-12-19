@@ -68,11 +68,8 @@ internal object DevicePresence {
         return facts.profile(address)?.enabled == true && !facts.paused
     }
 
-    fun codecWanted(context: Context, address: String?): Boolean {
-        if (StatusNotifications.enabled(context)) return true
-        val profiles = ProfileStore(context)
-        return profiles.get(address)?.enabled == true && !profiles.paused()
-    }
+    fun codecWanted(context: Context, address: String?): Boolean =
+        StatusNotifications.enabled(context) || ProfileStore(context).activeFor(address)
 
     private data class Association(val id: Int, val address: String)
 

@@ -262,8 +262,8 @@ class RestoreService : Service() {
             }
         }
         for (device in found) {
-            if (!job.canStart(batch) || !profiles.active()) {
-                trace.log(this, "restore.scan_cancelled", "reason=closed_or_profiles_inactive")
+            if (!job.canStart(batch)) {
+                trace.log(this, "restore.scan_cancelled", "reason=job_ineligible")
                 return
             }
             val session = profiles.pendingRestoreSession(device.address)
@@ -368,12 +368,11 @@ class RestoreService : Service() {
         val result = RestoreEngine({ Thread.sleep(500) }, ApplyEngine())
             .restore(profile.request, host, claim, runtimeCurrent, current)
         trace.log(this, "restore.finished", "$attempt status=${result.status} actual=${result.actual}")
-        if (result.status != RestoreEngine.Status.CANCELLED && profiles.recordResult(address, session, revision,
-                "${result.status} · ${result.detail}\nTarget: ${profile.request}\nLast observed output: ${result.actual ?: "Unavailable"}",
-                result.actual, eligible = runtimeCurrent)) {
-            if (runtimeCurrent.asBoolean) bluetooth.refreshAfterRestore(generation)
-            profiles.backgroundError("") { batch.eligible(WriteArbiter.SHARED, probeVersion) }
-        }
+        if (result.status == RestoreEngine.Status.CANCELLED) return
+        val resultText = "${result.status} · ${result.detail}\nTarget: ${profile.request}\nLast observed output: ${result.actual ?: "Unavailable"}"
+        if (!profiles.recordResult(address, session, revision, resultText, result.actual, runtimeCurrent)) return
+        if (runtimeCurrent.asBoolean) bluetooth.refreshAfterRestore(generation)
+        profiles.backgroundError("") { batch.eligible(WriteArbiter.SHARED, probeVersion) }
     }
 
     private inline fun <T> observed(
