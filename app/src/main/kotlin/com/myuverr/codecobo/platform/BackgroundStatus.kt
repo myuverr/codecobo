@@ -20,8 +20,8 @@ internal object BackgroundStatus {
         }
     }
 
-    fun describe(context: Context, store: ProfileStore): String = buildString {
-        append("restore_paused=").append(store.paused())
+    fun describe(context: Context, profiles: ProfileDiagnostics?): String = buildString {
+        append("restore_paused=").append(profiles?.paused?.toString() ?: "unknown")
         append("\nrestore_policy=per_device_connection_events")
         append("\nbluetooth_connect_permission=").append(
             context.checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT) == PackageManager.PERMISSION_GRANTED,
@@ -56,7 +56,11 @@ internal object BackgroundStatus {
         append("\nstatus_notification_policy=enabled_foreground_observer")
         append('\n').append(DevicePresence.describe(context))
         append("\nstatus_error_text=").append(if (StatusNotifications.error(context).isEmpty()) "none" else "retained_not_exported")
-        append("\nbackground_error_text=").append(if (store.backgroundError().isEmpty()) "none" else "retained_not_exported")
+        append("\nbackground_error_text=").append(when (profiles?.hasBackgroundError) {
+            true -> "retained_not_exported"
+            false -> "none"
+            null -> "unknown"
+        })
         append("\noem_background_policy=not_observed (standard exemption does not prove OEM approval)\n")
     }
 }

@@ -230,9 +230,10 @@
     <string name="settings_battery_on">Exenta de optimización</string>
     <string name="settings_battery_off">No exenta</string>
     <string name="settings_unreadable">No disponible</string>
-    <string name="settings_trace_empty">Aún no hay actividad registrada</string>
     <string name="settings_trace_clear_title">¿Borrar el registro?</string>
     <string name="settings_trace_clear_hint">Solo se borra el registro. Se conservan las configuraciones guardadas, las preferencias y los resultados de restauración.</string>
+    <string name="settings_trace_clear_pending">Aún no se ha confirmado el borrado del registro.</string>
+    <string name="settings_trace_clear_failed">No se ha podido borrar el registro. Vuelve a intentarlo.</string>
     <string name="settings_tool">Configura el códec de audio Bluetooth y guarda los ajustes por dispositivo para restaurarlos automáticamente</string>
     <string name="settings_version">Versión %1$s</string>
     <string name="settings_licenses">Licencias de código abierto</string>

@@ -15,6 +15,12 @@ import java.util.Locale
 import java.util.concurrent.CancellationException
 import java.util.function.BooleanSupplier
 
+internal data class ProfileDiagnostics(
+    val paused: Boolean,
+    val hasBackgroundError: Boolean,
+    val rows: List<ProfileDiagnosticRow>,
+)
+
 /** Synchronous operations belong on workers; UI consumes facts() and never waits for database I/O. */
 class ProfileStore(context: Context) {
     private val persistence = ProfilePersistence.get(context)
@@ -27,8 +33,6 @@ class ProfileStore(context: Context) {
         return persistence.access { it.profile(address)?.profile() }
     }
 
-    fun list(): List<DeviceProfile> = persistence.access { it.decodedProfiles() }
-    fun paused(): Boolean = persistence.access { checkNotNull(it.state()).paused }
     fun active(): Boolean = persistence.access { dao ->
         !checkNotNull(dao.state()).paused && dao.enabledProfiles().any { it.profile() != null }
     }
@@ -203,22 +207,11 @@ class ProfileStore(context: Context) {
         }
     }
 
-    fun describeSession(value: String?): String {
-        val address = address(value) ?: return "stored=none"
-        return try {
-            persistence.access { dao ->
-                val session = dao.session(address) ?: return@access "stored=none"
-                "stored={connected=${session.connected} generation=${session.generation} attempted=${session.attempted}}"
-            }
-        } catch (_: RuntimeException) { "stored=unavailable" }
+    internal fun diagnosticSnapshot(): ProfileDiagnostics = persistence.access { dao ->
+        val state = checkNotNull(dao.state())
+        ProfileDiagnostics(state.paused, state.backgroundError.isNotEmpty(), dao.diagnosticRows())
     }
 
-    fun result(value: String?): String? {
-        val address = address(value) ?: return null
-        return persistence.access { it.result(address) }
-    }
-
-    fun backgroundError(): String = persistence.access { checkNotNull(it.state()).backgroundError }
     fun backgroundError(message: String?, eligible: BooleanSupplier = BooleanSupplier { true }) {
         persistence.execute {
             persistence.access { dao ->

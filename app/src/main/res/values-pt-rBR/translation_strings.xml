@@ -230,9 +230,10 @@
     <string name="settings_battery_on">Isento</string>
     <string name="settings_battery_off">Não isento</string>
     <string name="settings_unreadable">Indisponível</string>
-    <string name="settings_trace_empty">Nenhuma atividade registrada ainda</string>
     <string name="settings_trace_clear_title">Limpar o registro?</string>
     <string name="settings_trace_clear_hint">Somente o registro será apagado. As configurações salvas, preferências e resultados de restauração serão mantidos.</string>
+    <string name="settings_trace_clear_pending">Ainda não foi possível confirmar se o registro foi apagado.</string>
+    <string name="settings_trace_clear_failed">Não foi possível apagar o registro. Tente novamente.</string>
     <string name="settings_tool">Configure o codec de áudio Bluetooth e salve ajustes por dispositivo para restauração automática</string>
     <string name="settings_version">Versão %1$s</string>
     <string name="settings_licenses">Licenças de código aberto</string>

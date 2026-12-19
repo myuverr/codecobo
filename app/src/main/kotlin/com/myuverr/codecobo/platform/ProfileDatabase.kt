@@ -100,6 +100,12 @@ internal data class RestoreState(
     val backgroundError: String = "",
 )
 
+internal data class ProfileDiagnosticRow(
+    @Embedded val stored: StoredProfile,
+    @Embedded(prefix = "session_") val session: StoredSession?,
+    val hasResult: Boolean,
+)
+
 @Dao
 internal interface ProfileDao {
     @Query("SELECT * FROM profiles WHERE address = :address") fun profile(address: String): StoredProfile?
@@ -115,13 +121,18 @@ internal interface ProfileDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE) fun put(session: StoredSession)
     @Query("DELETE FROM sessions WHERE address = :address") fun deleteSession(address: String)
     @Query("DELETE FROM sessions") fun deleteSessions()
-    @Query("SELECT text FROM restore_results WHERE address = :address") fun result(address: String): String?
     @Insert(onConflict = OnConflictStrategy.REPLACE) fun put(result: StoredResult)
     @Query("DELETE FROM restore_results WHERE address = :address") fun deleteResult(address: String)
+    @Query("""
+        SELECT p.*, s.address AS session_address, s.connected AS session_connected,
+            s.generation AS session_generation, s.attempted AS session_attempted, r.address IS NOT NULL AS hasResult
+        FROM profiles AS p
+        LEFT JOIN sessions AS s ON p.address = s.address
+        LEFT JOIN restore_results AS r ON p.address = r.address
+        ORDER BY p.address
+    """)
+    fun diagnosticRows(): List<ProfileDiagnosticRow>
 }
-
-internal fun ProfileDao.decodedProfiles(): List<DeviceProfile> =
-    java.util.List.copyOf(profiles().mapNotNull(StoredProfile::profile))
 
 @Database(
     entities = [StoredProfile::class, StoredSession::class, StoredResult::class, RestoreState::class],
@@ -139,7 +150,8 @@ data class ProfileFacts(val profiles: List<DeviceProfile>, val paused: Boolean) 
 internal data class ProfileObservation(val facts: ProfileFacts? = null, val readFailed: Boolean = false)
 
 internal fun ProfileDao.readFacts(): ProfileFacts {
-    return ProfileFacts(decodedProfiles(), checkNotNull(state()).paused)
+    val profiles = java.util.List.copyOf(profiles().mapNotNull(StoredProfile::profile))
+    return ProfileFacts(profiles, checkNotNull(state()).paused)
 }
 
 internal class ProfilePersistence private constructor(private val context: Context) {

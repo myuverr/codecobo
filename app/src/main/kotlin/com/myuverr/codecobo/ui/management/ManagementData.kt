@@ -8,8 +8,6 @@ data class ManagementData(
     val associations: List<OwnAssociation> = emptyList(),
     val associationError: String? = null,
     val batteryExempt: Boolean? = null,
-    val diagnostics: String = "",
     val version: String = "",
     val loading: Boolean = false,
-    val readError: String? = null,
 )

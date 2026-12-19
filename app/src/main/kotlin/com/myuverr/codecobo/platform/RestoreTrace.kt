@@ -18,7 +18,6 @@ import java.util.UUID
 /** Bounded, best-effort observations; never a source of restore eligibility. */
 internal object RestoreTrace {
     private const val MAX_LINE = DiagnosticJournal.MAX_LINE
-    private const val DUMP_UNAVAILABLE = "log_read=unavailable (diagnostic failure does not mean restoration stopped)\n"
     private val utc = DateTimeFormatter.ofPattern("uuuu-MM-dd'T'HH:mm:ss.SSS'Z'", Locale.ROOT).withZone(ZoneOffset.UTC)
     private val mac = Regex("(?i)[0-9a-f]{2}(?:[:-][0-9a-f]{2}){5}")
 
@@ -75,28 +74,27 @@ internal object RestoreTrace {
         }
     }
 
-    fun dump(context: Context): String = try {
-        val info = context.packageManager.getPackageInfo(context.packageName, PackageManager.PackageInfoFlags.of(0))
-        val header = "${safe(context.getString(R.string.app_name))} diagnostics\n" +
+    fun header(context: Context): String {
+        val info = try {
+            context.packageManager.getPackageInfo(context.packageName, PackageManager.PackageInfoFlags.of(0))
+        } catch (error: PackageManager.NameNotFoundException) {
+            throw IllegalStateException("Diagnostic package metadata unavailable", error)
+        }
+        return "${safe(context.getString(R.string.app_name))} diagnostics\n" +
             "package=${safe(context.packageName)} version=${safe(info.versionName)}" +
             " code=${info.longVersionCode} snapshot_utc=${utc.format(Instant.now())}\n" +
             "manufacturer=${safe(Build.MANUFACTURER)} model=${safe(Build.MODEL)}" +
             " sdk=${Build.VERSION.SDK_INT} build=${safe(Build.DISPLAY)}\n" +
             "Observations are not proof of applied settings. Missing logs do not prove missing system events.\n" +
             "Async persistence may lose the final events on abrupt process exit. Different pid means a different process.\n"
+    }
+
+    fun dumpJournal(context: Context): String {
         val snapshot = DiagnosticJournal.snapshot(context)
-        header + "retention_entries=${DiagnosticJournal.MAX_ENTRIES}" +
+        return "retention_entries=${DiagnosticJournal.MAX_ENTRIES}" +
             " max_line_chars=$MAX_LINE dropped_events=${snapshot.dropped}" +
             " queue_dropped_events=${snapshot.queueDropped}" +
             " storage_failures=${snapshot.failures}\n\n[Events]\n" +
             if (snapshot.lines.isEmpty()) "No events.\n" else snapshot.lines.joinToString("\n", postfix = "\n")
-    } catch (_: RuntimeException) {
-        DUMP_UNAVAILABLE
-    } catch (_: PackageManager.NameNotFoundException) {
-        DUMP_UNAVAILABLE
-    }
-
-    fun clear(context: Context) {
-        DiagnosticJournal.clear(context)
     }
 }
