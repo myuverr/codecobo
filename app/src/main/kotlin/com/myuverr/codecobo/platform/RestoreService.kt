@@ -486,7 +486,7 @@ class RestoreService : Service() {
             requestCheck(context, address, source, RestoreTrace.id(), -1, WriteArbiter.SHARED.probeVersion()) { true }
         }
 
-        @JvmStatic fun requestCheck(
+        fun requestCheck(
             context: Context, address: String?, source: String, id: String, expectedSession: Long,
             queuedProbeVersion: Long, receiptDeadline: Long = Long.MAX_VALUE, eligible: BooleanSupplier,
         ): CompletableFuture<Boolean> {

@@ -172,7 +172,6 @@ class BluetoothRepository(context: Context, private val changed: Runnable) : Aut
         if (!requested) binding = false
     }
 
-    @Throws(Exception::class)
     fun devices(): List<DeviceInfo> {
         val proxy = requireProxy()
         val active = activeAddress(proxy)

@@ -11,7 +11,6 @@ import com.myuverr.codecobo.ui.MainActivity
 
 /** Native presentation only; observation and monitoring policy belong to the service. */
 internal object CodecStatusNotification {
-    @JvmStatic
     fun build(context: Context, title: String, body: String, observedAtMillis: Long): Notification {
         val open = PendingIntent.getActivity(context, 0, Intent(context, MainActivity::class.java),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)

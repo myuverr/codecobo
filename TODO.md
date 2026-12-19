@@ -2,7 +2,7 @@
 
 ## Codebase
 
-- [ ] Migrate the remaining Java code to Kotlin.
+- [x] Migrate the remaining Java code to Kotlin.
 - [ ] Rework diagnostic logging.
 
 ## User experience
