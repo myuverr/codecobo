@@ -104,12 +104,14 @@ internal data class RestoreState(
 internal interface ProfileDao {
     @Query("SELECT * FROM profiles WHERE address = :address") fun profile(address: String): StoredProfile?
     @Query("SELECT * FROM profiles ORDER BY address") fun profiles(): List<StoredProfile>
+    @Query("SELECT * FROM profiles WHERE enabled != 0") fun enabledProfiles(): List<StoredProfile>
     @Insert(onConflict = OnConflictStrategy.REPLACE) fun put(profile: StoredProfile)
     @Query("DELETE FROM profiles WHERE address = :address AND revision = :revision")
     fun deleteProfile(address: String, revision: Long): Int
     @Query("SELECT * FROM restore_state WHERE id = 1") fun state(): RestoreState?
     @Insert(onConflict = OnConflictStrategy.REPLACE) fun put(state: RestoreState)
     @Query("SELECT * FROM sessions WHERE address = :address") fun session(address: String): StoredSession?
+    @Query("SELECT * FROM sessions WHERE connected != 0") fun connectedSessions(): List<StoredSession>
     @Insert(onConflict = OnConflictStrategy.REPLACE) fun put(session: StoredSession)
     @Query("DELETE FROM sessions WHERE address = :address") fun deleteSession(address: String)
     @Query("DELETE FROM sessions") fun deleteSessions()
@@ -135,6 +137,10 @@ data class ProfileFacts(val profiles: List<DeviceProfile>, val paused: Boolean) 
 }
 
 internal data class ProfileObservation(val facts: ProfileFacts? = null, val readFailed: Boolean = false)
+
+internal fun ProfileDao.readFacts(): ProfileFacts {
+    return ProfileFacts(decodedProfiles(), checkNotNull(state()).paused)
+}
 
 internal class ProfilePersistence private constructor(private val context: Context) {
     private var database: ProfileDatabase? = null
@@ -186,17 +192,16 @@ internal class ProfilePersistence private constructor(private val context: Conte
         committed.update { if (it.facts == null) ProfileObservation(readFailed = true) else it }
     }
 
-    fun <T> access(changed: Boolean = false, action: (ProfileDao) -> T): T {
+    fun <T> access(changed: Boolean = false, action: (ProfileDao) -> T): T = transact { dao, needsFacts ->
+        val value = action(dao)
+        value to if (changed || needsFacts) dao.readFacts() else null
+    }
+
+    fun <T> transact(action: (dao: ProfileDao, needsFacts: Boolean) -> Pair<T, ProfileFacts?>): T {
         val work = Callable {
             val db = database()
-            var snapshot: ProfileFacts? = null
-            val result = db.runInTransaction(Callable {
-                val dao = db.profiles()
-                val value = action(dao)
-                if (changed || committed.value.facts == null) {
-                    snapshot = ProfileFacts(dao.decodedProfiles(), checkNotNull(dao.state()).paused)
-                }
-                value
+            val (result, snapshot) = db.runInTransaction(Callable {
+                action(db.profiles(), committed.value.facts == null)
             })
             // Publish on the transaction queue, after commit and before reporting completion.
             snapshot?.let(::publishFacts)
