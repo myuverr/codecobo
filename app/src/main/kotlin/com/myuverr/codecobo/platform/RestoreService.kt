@@ -3,6 +3,7 @@
 package com.myuverr.codecobo.platform
 
 import android.annotation.SuppressLint
+import android.app.ForegroundServiceStartNotAllowedException
 import android.app.NotificationManager
 import android.app.Service
 import android.content.Context
@@ -14,7 +15,6 @@ import android.os.IBinder
 import android.os.Looper
 import android.os.SystemClock
 import com.myuverr.codecobo.core.ApplyEngine
-import com.myuverr.codecobo.core.CodecRequest
 import com.myuverr.codecobo.core.DeviceProfile
 import com.myuverr.codecobo.core.RestoreCodecQueue
 import com.myuverr.codecobo.core.RestoreEngine
@@ -43,11 +43,11 @@ class RestoreService : Service() {
     private var volumeHost: AutoCloseable? = null
     private val volumeRunning get() = volumeHost != null && AbsoluteVolumeControl.get(this).busy
     private var watchdog: Runnable? = null
-    private var lastTrace = Trace(RestoreTrace.id(), "restore_lifecycle")
-    @Volatile private var activeTrace: Trace? = null
+    private lateinit var serviceTrace: DiagnosticOperation
 
     override fun onCreate() {
         super.onCreate()
+        serviceTrace = DiagnosticOperation(this, "restore_lifecycle", null)
         profiles = ProfileStore(this)
         activeService = this
     }
@@ -55,36 +55,46 @@ class RestoreService : Service() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         lastStart = startId
         if (intent?.action == VolumeAction) {
-            startVolume()
+            val volume = DiagnosticOperation(this, "absolute_volume", null, intent.getStringExtra("trace.id") ?: RestoreTrace.id())
+            volume.event("volume.handler_entered") { number("start_id", startId) }
+            startVolume(volume)
             return START_NOT_STICKY
         }
-        val trace = Trace(intent?.getStringExtra("trace.id") ?: RestoreTrace.id(),
-            intent?.getStringExtra("trace.source") ?: "unattributed_request")
-        lastTrace = trace
-        trace.log(this, "restore.handler_entered", "startId=$startId flags=$flags")
+        val address = ProfileStore.address(intent?.getStringExtra("address"))
+        val trace = DiagnosticOperation(this, intent?.getStringExtra("trace.source") ?: "unattributed_request", address,
+            intent?.getStringExtra("trace.id") ?: RestoreTrace.id())
+        trace.event("restore.handler_entered") {
+            number("start_id", startId); number("flags", flags)
+            number("session", intent?.getLongExtra("session", 0)?.takeIf { it > 0 })
+        }
         if (intent?.action == PAUSE) {
             pauseCodec(trace)
             return START_NOT_STICKY
         }
         val queuedProbeVersion = intent?.getLongExtra(ProbeVersion, -1L) ?: -1L
-        if (queuedProbeVersion < 0 || !BackgroundStatus.bluetoothReady(this)) {
-            trace.log(this, "restore.handler_skipped", "probeVersion=$queuedProbeVersion savingPause=$savingPause")
+        val readiness = if (queuedProbeVersion < 0) null else BackgroundStatus.bluetoothReadiness(this)
+        if (readiness != BackgroundStatus.BluetoothReadiness.READY) {
+            trace.event("restore.handler_skipped") {
+                code("reason", if (readiness == null) "no_probe_version" else "bluetooth_not_ready")
+                choice("bluetooth", readiness)
+            }
             settleForeground()
             return START_NOT_STICKY
         }
         try {
-            trace.log(this, "restore.foreground_promotion_started")
+            trace.event("restore.foreground_promotion_started")
             promote(volumeOnly = savingPause && volumeRunning, pauseAvailable = !savingPause)
-            trace.log(this, "restore.foreground_promoted")
+            trace.event("restore.foreground_promoted")
         } catch (error: RuntimeException) {
-            trace.failure(this, "restore.foreground_failed", error)
-            profiles.backgroundError("Foreground promotion failed: $error")
+            trace.failure("restore.foreground_failed", error)
             settleForeground()
             return START_NOT_STICKY
         }
         val receiptDeadline = intent?.getLongExtra(ReceiptDeadline, Long.MAX_VALUE) ?: Long.MAX_VALUE
         if (savingPause || !canReceiveCodec(queuedProbeVersion, receiptDeadline)) {
-            trace.log(this, "restore.handler_skipped", "savingPause=$savingPause receipt_checked=true")
+            trace.event("restore.handler_skipped") {
+                code("reason", if (savingPause) "pause_pending" else "receipt_expired_or_probe_changed")
+            }
             settleForeground()
             return START_NOT_STICKY
         }
@@ -92,25 +102,22 @@ class RestoreService : Service() {
             if (bluetoothLease == null) {
                 associations = CompanionAssociations(this)
                 bluetoothLease = BluetoothRuntime.acquire(this) {
-                    (activeTrace ?: lastTrace).log(this, "bluetooth.changed",
-                        "generation=${bluetoothLease?.repository()?.connectionGeneration}")
+                    serviceTrace.event("bluetooth.changed",
+                    ) { number("generation", bluetoothLease?.repository()?.connectionGeneration) }
                 }
-                trace.log(this, "bluetooth.bind_requested")
+                trace.event("bluetooth.bind_requested")
                 bluetooth.bind()
-                trace.log(this, "bluetooth.bind_returned", "readiness_not_confirmed=true")
+                trace.event("bluetooth.bind_returned")
             }
         } catch (error: RuntimeException) {
-            trace.failure(this, "bluetooth.bind_failed", error)
-            profiles.backgroundError("Cannot bind Bluetooth service: $error")
+            trace.failure("bluetooth.bind_failed", error)
             settleForeground()
             return START_NOT_STICKY
         } catch (error: LinkageError) {
-            trace.failure(this, "bluetooth.bind_failed", error)
-            profiles.backgroundError("Cannot bind Bluetooth service: $error")
+            trace.failure("bluetooth.bind_failed", error)
             settleForeground()
             return START_NOT_STICKY
         }
-        val address = ProfileStore.address(intent?.getStringExtra("address"))
         val session = intent?.getLongExtra("session", 0) ?: 0
         val previous = codec.batch
         val batch = codec.enqueue(CodecJob(address, session, queuedProbeVersion, trace, receiptDeadline))
@@ -118,7 +125,7 @@ class RestoreService : Service() {
             watchdog = Runnable { if (codec.batch === batch) timeout() }
                 .also { main.postDelayed(it, 60_000) }
         }
-        trace.log(this, "restore.queued", "pending=${codec.pending} device=$address session=$session")
+        trace.event("restore.queued") { number("pending", codec.pending); number("session", session) }
         runNextCodec()
         hostVolume()
         return START_NOT_STICKY
@@ -147,47 +154,51 @@ class RestoreService : Service() {
 
     private fun runCodec(run: RestoreCodecQueue.Run<CodecJob>) {
         val job = run.request
-        val (address, session, probeVersion, trace) = job
+        val (address, session, _, trace) = job
         val batch = run.batch
-        if (!job.canStart(batch)) return
-        activeTrace = trace
-        trace.log(this, "restore.job_started")
+        if (!job.canStart(batch)) {
+            trace.event("restore.job_skipped") { flag("batch_cancelled", batch.cancelled) }
+            return
+        }
+        trace.event("restore.job_started")
         try {
-            if (!profiles.active()) {
-                trace.log(this, "restore.handler_skipped", "reason=profiles_inactive")
+            val availability = profiles.restoreAvailability()
+            if (availability != RestoreAvailability.ACTIVE) {
+                trace.event("restore.job_skipped") { choice("availability", availability) }
                 return
             }
             if (address != null) restore(address, session, job, batch) else scan(job, batch)
         } catch (error: Exception) {
-            codecFailed(trace, error, batch, probeVersion)
+            trace.failure("restore.job_failed", error)
         } catch (error: LinkageError) {
-            codecFailed(trace, error, batch, probeVersion)
+            trace.failure("restore.job_failed", error)
         } finally {
-            trace.log(this, "restore.job_finished", "cancelled=${batch.cancelled}")
-            activeTrace = null
+            trace.event("restore.job_finished") { flag("cancelled", batch.cancelled) }
         }
     }
 
-    private fun codecFailed(trace: Trace, error: Throwable, batch: RestoreCodecQueue.Batch<CodecJob>, probeVersion: Long) {
-        trace.failure(this, "restore.failed", error)
-        profiles.backgroundError("Restore incomplete: $error") { batch.eligible(WriteArbiter.SHARED, probeVersion) }
-    }
-
-    private fun pauseCodec(trace: Trace) {
-        val pause = beginCodecPause() ?: return
-        trace.log(this, "restore.pause_requested", "codec_work_stopped=true")
+    private fun pauseCodec(trace: DiagnosticOperation) {
+        trace.event("restore.pause_requested") { flag("paused", true) }
+        val pause = beginCodecPause() ?: run {
+            trace.pauseRejected(true, "pause_in_progress")
+            return
+        }
         val accepted = profiles.execute {
             try {
-                profiles.setPaused(true)
-                DevicePresence.sync(this)
-            } catch (error: RuntimeException) {
-                profiles.backgroundError("Task stopped but pause state could not be saved completely; check the app: $error")
+                profiles.setPaused(true, trace)
+                try {
+                    DevicePresence.sync(this)
+                } catch (error: RuntimeException) {
+                    trace.failure("restore.pause_followup_failed", error)
+                }
+            } catch (_: RuntimeException) {
+                // The store recorded the persistence failure.
             } finally {
                 main.post { pause.close() }
             }
         }
         if (!accepted) {
-            trace.log(this, "restore.pause_not_persisted", "reason=storage_queue_full")
+            trace.pauseRejected(true, "storage_queue_full")
             pause.close()
         }
     }
@@ -197,21 +208,19 @@ class RestoreService : Service() {
             volumeHost = AbsoluteVolumeControl.get(this).host { main.post(::settleForeground) }
     }
 
-    private fun startVolume() {
+    private fun startVolume(trace: DiagnosticOperation) {
         try {
             promote(volumeOnly = !codecRunning)
+            trace.event("volume.foreground_promoted")
             hostVolume()
             settleForeground()
         } catch (error: RuntimeException) {
-            volumeFailed(error)
+            trace.failure("volume.handler_failed", error)
+            settleForeground()
         } catch (error: LinkageError) {
-            volumeFailed(error)
+            trace.failure("volume.handler_failed", error)
+            settleForeground()
         }
-    }
-
-    private fun volumeFailed(error: Throwable) {
-        RestoreTrace.failure(this, "", "absolute_volume", "volume.foreground_failed", error)
-        settleForeground()
     }
 
     private fun promote(volumeOnly: Boolean, pauseAvailable: Boolean = !volumeOnly && !savingPause) {
@@ -238,49 +247,74 @@ class RestoreService : Service() {
             getSystemService(NotificationManager::class.java).notify(NotificationId,
                 RestoreNotification.build(this, volumeOnly = !codecRunning && volumeRunning, pauseAvailable = codecRunning))
         } catch (error: RuntimeException) {
-            lastTrace.failure(this, "notification.refresh_failed", error)
+            serviceTrace.failure("notification.refresh_failed", error)
         }
     }
 
     private fun scan(job: CodecJob, batch: RestoreCodecQueue.Batch<CodecJob>) {
         val trace = job.trace
         var found = emptyList<BluetoothRepository.DeviceInfo>()
-        for (i in 1..20) {
-            if (!job.canStart(batch) || !profiles.active()) break
-            trace.log(this, "restore.devices_read_started", "n=$i")
-            try {
-                found = bluetooth.devices()
-                trace.log(this, "restore.devices_read_finished", "count=${found.size}")
-                break
-            } catch (error: SecurityException) {
-                trace.failure(this, "restore.devices_read_failed", error)
-                throw error
-            } catch (error: Exception) {
-                trace.failure(this, "restore.devices_waiting", error)
-                if (i == 20) throw error
-                Thread.sleep(500)
+        var attempts = 0
+        val started = SystemClock.elapsedRealtime()
+        trace.event("restore.devices_wait_started")
+        try {
+            for (i in 1..20) {
+                if (!job.canStart(batch)) break
+                val availability = profiles.restoreAvailability()
+                if (availability != RestoreAvailability.ACTIVE) {
+                    trace.event("restore.devices_wait_stopped") { choice("availability", availability) }
+                    break
+                }
+                attempts++
+                try {
+                    found = bluetooth.devices()
+                    break
+                } catch (error: SecurityException) {
+                    throw error
+                } catch (error: Exception) {
+                    if (i == 1 || i == 20) trace.failure("restore.devices_not_ready", error)
+                    if (i == 20) throw error
+                    Thread.sleep(500)
+                }
+            }
+        } finally {
+            trace.event("restore.devices_wait_ended") {
+                number("polls", attempts); number("count", found.size)
+                number("duration_ms", SystemClock.elapsedRealtime() - started)
             }
         }
         for (device in found) {
             if (!job.canStart(batch)) {
-                trace.log(this, "restore.scan_cancelled", "reason=job_ineligible")
+                trace.event("restore.scan_cancelled")
                 return
             }
-            val session = profiles.pendingRestoreSession(device.address)
-            if (session != 0L) restore(device.address, session, job, batch)
+            val selected = profiles.restoreCandidate(device.address)
+            if (selected.pendingSession != 0L) restore(device.address, selected.pendingSession, job, batch)
+            else trace.forDevice(device.address).event("restore.scan_candidate_skipped") { candidate(selected) }
         }
     }
 
     private fun restore(
         address: String, session: Long, job: CodecJob, batch: RestoreCodecQueue.Batch<CodecJob>,
     ) {
-        val (_, _, probeVersion, trace) = job
-        if (!job.canStart(batch)) return
-        val profile = profiles.get(address) ?: return
-        if (!profile.enabled) return
+        val trace = job.trace.forDevice(address)
+        val probeVersion = job.probeVersion
+        if (!job.canStart(batch)) {
+            trace.event("restore.device_skipped") { number("session", session); code("reason", "job_ineligible") }
+            return
+        }
+        val profile = profiles.get(address)
+        if (profile == null || !profile.enabled) {
+            trace.event("restore.device_skipped") {
+                number("session", session); code("reason", if (profile == null) "no_profile" else "disabled")
+            }
+            return
+        }
         val lease = batch.acquire(WriteArbiter.SHARED, probeVersion)
         if (lease == null) {
-            trace.log(this, "restore.write_lease_unavailable", "device=$address session=$session revision=${profile.revision}")
+            trace.event("restore.write_lease_unavailable") {
+                number("session", session); number("revision", profile.revision)
+            }
             return
         }
         try {
@@ -294,11 +328,11 @@ class RestoreService : Service() {
         profile: DeviceProfile, session: Long, job: CodecJob,
         batch: RestoreCodecQueue.Batch<CodecJob>, lease: WriteArbiter.Lease,
     ) {
-        val (_, _, probeVersion, trace) = job
+        val probeVersion = job.probeVersion
         val address = profile.address
         val revision = profile.revision
-        val attempt = "device=$address session=$session revision=$revision"
         val generation = bluetooth.connectionGeneration
+        val trace = DiagnosticOperation(this, job.trace.source, address)
         val worker = Thread.currentThread()
         val mode = getSharedPreferences("mode", MODE_PRIVATE)
         val requestedMode = mode.getBoolean("shizuku", false)
@@ -307,21 +341,30 @@ class RestoreService : Service() {
             !lease.current() -> "write_lease_invalid"
             worker.isInterrupted -> "worker_interrupted"
             bluetooth.connectionGeneration != generation ->
-                "connection_generation_changed previous=$generation -> ${bluetooth.connectionGeneration}"
+                "connection_generation_changed"
             mode.getBoolean("shizuku", false) != requestedMode -> "mode_changed"
             else -> null
         }
         // The receipt limits when preparation can start, not how long an admitted job can run.
-        if (!profiles.pendingRestore(address, session, revision) || !job.canStart(batch) || runtimeInvalidation() != null) {
-            trace.log(this, "restore.device_skipped", "$attempt reason=no_pending_restore_or_ineligible")
+        trace.event("restore.attempt_started") {
+            reference("request", job.trace.id)
+            number("session", session); number("revision", revision); number("generation", generation)
+            flag("shizuku_requested", requestedMode); target(profile.request)
+        }
+        val exclusion = when {
+            !profiles.pendingRestore(address, session, revision) -> "no_pending_session"
+            !job.canStart(batch) -> "job_ineligible"
+            else -> runtimeInvalidation()
+        }
+        if (exclusion != null) {
+            trace.event("restore.attempt_skipped") { code("reason", exclusion) }
             return
         }
-        trace.log(this, "restore.check", "$attempt generation=$generation shizuku=$requestedMode")
         val runtimeCurrent = BooleanSupplier { runtimeInvalidation() == null }
         fun checkPersistedEligibility(check: () -> Boolean): Boolean = try {
             check()
         } catch (error: RuntimeException) {
-            if (runtimeCurrent.asBoolean) codecFailed(trace, error, batch, probeVersion)
+            if (runtimeCurrent.asBoolean) trace.failure("restore.eligibility_read_failed", error)
             false
         }
         val invalidLogged = AtomicBoolean()
@@ -330,79 +373,76 @@ class RestoreService : Service() {
                 runtimeInvalidation()
             } else "session_or_profile_invalid"
             if (reason != null && invalidLogged.compareAndSet(false, true))
-                trace.log(this, "restore.invalidated", "$attempt reason=$reason")
+                trace.event("restore.invalidated") { code("reason", reason) }
             reason == null
         }
         val claim = BooleanSupplier {
-            trace.log(this, "restore.claim_started", attempt)
             val claimed = checkPersistedEligibility { profiles.claim(address, session, revision, runtimeCurrent) }
-            trace.log(this, if (claimed) "restore.claimed" else "restore.claim_skipped", attempt)
+            trace.event(if (claimed) "restore.claimed" else "restore.claim_skipped")
             claimed
         }
         val host = object : RestoreEngine.Host {
-            private var snapshots = 0
             override fun associated(): Boolean {
-                trace.log(this@RestoreService, "restore.association_check_started", attempt)
-                return associations.associated(address).also {
-                    trace.log(this@RestoreService, "restore.association_check_finished", "associated=$it")
-                }
+                val observed = associations.association(address)
+                trace.event("restore.association_checked") { choice("result", observed) }
+                return observed == CompanionAssociations.Observation.ASSOCIATED
             }
-            override fun snapshot() = observed(trace, "snapshot_read", "n=${++snapshots} $attempt",
-                { "actual=${it.actual} capabilities=${it.capabilities.size}" }) {
+            override fun snapshot(): RestoreEngine.Ready {
                 val snapshot = bluetooth.read(address)
-                RestoreEngine.Ready(snapshot.actual, snapshot.capabilities)
+                return RestoreEngine.Ready(snapshot.actual, snapshot.capabilities)
             }
-            override fun operation(authorize: () -> Boolean, onWriteDisconnected: () -> Unit): ApplyEngine.Device {
-                val operation = bluetooth.operation(address, authorized = authorize,
-                    admitSetter = { batch.admitSetter(lease) }, onWriteDisconnected = onWriteDisconnected,
-                    setterReturned = lease::finishAutomaticSetter, current = runtimeCurrent)
-                return object : ApplyEngine.Device by operation {
-                    override fun connected() = observed(trace, "connection_check", attempt, { "connected=$it" }) {
-                        operation.connected()
-                    }
-                    override fun write(request: CodecRequest) = observed(trace, "write", "$attempt target=$request",
-                        { "verification_pending=${it != null}" }, "returned") { operation.write(request) }
-                }
+            override fun readinessStarted() = trace.event("restore.readiness_started")
+
+            override fun readinessFinished(evidence: RestoreEngine.Readiness) = trace.event("restore.readiness_finished") {
+                number("polls", evidence.polls); number("disconnected", evidence.disconnected)
+                number("incomplete", evidence.incomplete); number("read_failures", evidence.failures)
+                number("duration_ms", TimeUnit.NANOSECONDS.toMillis(evidence.durationNanos))
+                flag("ready", evidence.ready != null); number("capabilities", evidence.ready?.capabilities?.size)
+                actual(evidence.ready?.actual)
+                evidence.lastFailure?.let { code("last_read_exception", it.javaClass.name) }
             }
+
+            override fun failed(error: Throwable) = trace.failure("restore.execution_failed", error)
+
+            override fun operation(authorize: () -> Boolean, onWriteDisconnected: () -> Unit): ApplyEngine.Device =
+                bluetooth.operation(address, authorized = authorize,
+                    admitSetter = { batch.admitSetter(lease) }, onWriteDisconnected = {
+                        onWriteDisconnected()
+                        trace.event("restore.target_disconnected")
+                    }, setterReturned = lease::finishAutomaticSetter, diagnostic = trace, current = runtimeCurrent)
         }
         val result = RestoreEngine({ Thread.sleep(500) }, ApplyEngine())
             .restore(profile.request, host, claim, runtimeCurrent, current)
-        trace.log(this, "restore.finished", "$attempt status=${result.status} actual=${result.actual}")
+        trace.event("restore.finished") { restoreResult(result) }
         if (result.status == RestoreEngine.Status.CANCELLED) return
-        val resultText = "${result.status} · ${result.detail}\nTarget: ${profile.request}\nLast observed output: ${result.actual ?: "Unavailable"}"
-        if (!profiles.recordResult(address, session, revision, resultText, result.actual, runtimeCurrent)) return
-        if (runtimeCurrent.asBoolean) bluetooth.refreshAfterRestore(generation)
-        profiles.backgroundError("") { batch.eligible(WriteArbiter.SHARED, probeVersion) }
-    }
-
-    private inline fun <T> observed(
-        trace: Trace, step: String, detail: String, summary: (T) -> String,
-        completed: String = "finished", action: () -> T,
-    ): T {
-        trace.log(this, "restore.${step}_started", detail)
-        return try {
-            action().also { trace.log(this, "restore.${step}_$completed", summary(it)) }
-        } catch (error: Exception) {
-            trace.failure(this, "restore.${step}_failed", error)
-            throw error
-        } catch (error: LinkageError) {
-            trace.failure(this, "restore.${step}_failed", error)
+        val finalization = try {
+            profiles.finishRestore(address, session, revision, result.qualityObservation, runtimeCurrent)
+        } catch (error: RuntimeException) {
+            trace.failure("restore.finalization_failed", error)
             throw error
         }
+        trace.event("restore.finalized") { choice("status", finalization) }
+        if (finalization == RestoreFinalization.NO_LONGER_CURRENT) return
+        if (runtimeCurrent.asBoolean) bluetooth.refreshAfterRestore(generation)
     }
 
     private fun timeout() {
         if (!codecRunning) return
-        (activeTrace ?: lastTrace).log(this, "restore.watchdog_timeout",
-            "pending=${codec.pending} inflight_binder_cannot_be_interrupted=true")
-        stopCodecBatch()
-        profiles.backgroundError("Restore timed out; stale codec work will not continue when the system call returns")
+        serviceTrace.event("restore.watchdog_timeout") { number("pending", codec.pending) }
+        stopCodecBatch("watchdog_timeout")
         settleForeground()
     }
 
-    private fun stopCodecBatch() {
-        codec.cancel()
+    private fun stopCodecBatch(reason: String) {
+        val pending = codec.pending
+        val waiting = codec.cancel()
         clearWatchdog()
+        for (job in waiting) job.trace.event("restore.queue_cancelled") {
+            code("reason", reason); number("session", job.session.takeIf { it > 0 })
+        }
+        if (pending != 0) serviceTrace.event("restore.batch_cancelled") {
+            code("reason", reason); number("pending", pending)
+        }
     }
 
     private fun clearWatchdog() {
@@ -418,10 +458,10 @@ class RestoreService : Service() {
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onDestroy() {
-        lastTrace.log(this, "restore.handler_destroyed", "pending=${codec.pending}")
+        serviceTrace.event("restore.handler_destroyed") { number("pending", codec.pending) }
         destroyed = true
         activeService = null
-        stopCodecBatch()
+        stopCodecBatch("handler_destroyed")
         volumeHost?.close()
         volumeHost = null
         submitted?.let { CodecWorker.remove(it) }
@@ -431,15 +471,10 @@ class RestoreService : Service() {
     }
 
     private data class CodecJob(
-        val address: String?, val session: Long, val probeVersion: Long, val trace: Trace, val receiptDeadline: Long,
+        val address: String?, val session: Long, val probeVersion: Long, val trace: DiagnosticOperation, val receiptDeadline: Long,
     ) {
         fun canStart(batch: RestoreCodecQueue.Batch<CodecJob>) =
             !batch.cancelled && canReceiveCodec(probeVersion, receiptDeadline)
-    }
-
-    private data class Trace(val id: String, val source: String) {
-        fun log(context: Context, stage: String, detail: String = "") = RestoreTrace.event(context, id, source, stage, detail)
-        fun failure(context: Context, stage: String, error: Throwable) = RestoreTrace.failure(context, id, source, stage, error)
     }
 
     companion object {
@@ -458,7 +493,7 @@ class RestoreService : Service() {
             if (pendingPause != null) return null
             val token = Any()
             pendingPause = token
-            cancelCodecWork()
+            cancelCodecWork("pause_requested")
             return AutoCloseable {
                 if (pendingPause === token) {
                     pendingPause = null
@@ -467,9 +502,9 @@ class RestoreService : Service() {
             }
         }
 
-        internal fun cancelCodecWork() {
+        internal fun cancelCodecWork(reason: String) {
             activeService?.let {
-                it.stopCodecBatch()
+                it.stopCodecBatch(reason)
                 it.settleForeground()
             }
         }
@@ -487,66 +522,89 @@ class RestoreService : Service() {
 
         fun requestCheck(
             context: Context, address: String?, source: String, id: String, expectedSession: Long,
-            queuedProbeVersion: Long, receiptDeadline: Long = Long.MAX_VALUE, eligible: BooleanSupplier,
+            queuedProbeVersion: Long, receiptDeadline: Long = Long.MAX_VALUE, parentReceipt: String? = null,
+            eligible: BooleanSupplier,
         ): CompletableFuture<Boolean> {
             val handoff = CompletableFuture<Boolean>()
-            val trace = Trace(id, source)
+            val trace = DiagnosticOperation(context, source, address, id)
             fun canDispatch(): Boolean {
-                if (eligible.asBoolean && canReceiveCodec(queuedProbeVersion, receiptDeadline)) return true
-                trace.log(context, "restore.skipped", "reason=receipt_expired_or_probe_changed")
+                val callerCurrent = eligible.asBoolean
+                if (callerCurrent && canReceiveCodec(queuedProbeVersion, receiptDeadline)) return true
+                trace.event("restore.dispatch_skipped") {
+                    code("reason", if (callerCurrent) "receipt_expired_or_probe_changed" else "caller_ineligible")
+                }
                 return false
             }
-            trace.log(context, "restore.requested", "device=$address")
+            trace.event("restore.requested") {
+                if (parentReceipt != null) reference("receipt", parentReceipt)
+                number("expected_session", expectedSession.takeIf { it >= 0 })
+            }
             val store = ProfileStore(context)
             val accepted = store.execute {
                 var dispatched = false
+                var sessionAtDispatch: Long? = null
                 try {
                     if (!canDispatch()) return@execute
-                    if (address == null && !store.hasPendingRestore()) {
-                        trace.log(context, "restore.skipped", "reason=no_pending_session")
-                        return@execute
+                    if (address == null) {
+                        val pending = store.anyPendingRestore()
+                        if (pending != RestoreEligibility.PENDING) {
+                            trace.event("restore.dispatch_skipped") { choice("eligibility", pending) }
+                            return@execute
+                        }
                     }
-                    if (!BackgroundStatus.bluetoothReady(context)) {
-                        trace.log(context, "restore.skipped", "reason=bluetooth_or_permission_not_ready")
-                        store.backgroundError("Not started: check Nearby devices permission and Bluetooth")
+                    val readiness = BackgroundStatus.bluetoothReadiness(context)
+                    if (readiness != BackgroundStatus.BluetoothReadiness.READY) {
+                        trace.event("restore.dispatch_skipped") { choice("bluetooth", readiness) }
                         return@execute
                     }
                     val intent = Intent(context, RestoreService::class.java)
                         .putExtra("trace.id", id).putExtra("trace.source", source).putExtra(ProbeVersion, queuedProbeVersion)
                         .putExtra(ReceiptDeadline, receiptDeadline)
                     if (address != null) {
-                        val session = store.pendingRestoreSession(address)
+                        val selected = store.restoreCandidate(address)
+                        val session = selected.pendingSession
                         if (session == 0L || expectedSession >= 0 && session != expectedSession) {
-                            trace.log(context, "restore.skipped", "reason=no_pending_session_or_session_changed")
+                            trace.event("restore.dispatch_skipped") {
+                                candidate(selected)
+                                if (session != 0L) code("reason", "session_changed")
+                            }
                             return@execute
                         }
                         intent.putExtra("address", address).putExtra("session", session)
                     }
                     if (!canDispatch()) return@execute
-                    trace.log(context, "restore.dispatch_started", "device=$address session=${intent.getLongExtra("session", 0)}")
+                    sessionAtDispatch = intent.getLongExtra("session", 0).takeIf { it > 0 }
+                    trace.event("restore.dispatch_started") { number("session", sessionAtDispatch) }
                     context.startForegroundService(intent)
                     dispatched = true
-                    trace.log(context, "restore.dispatch_returned", "awaiting_handler=true")
+                    trace.event("restore.dispatch_returned") { number("session", sessionAtDispatch) }
                 } catch (error: RuntimeException) {
-                    trace.failure(context, "restore.dispatch_failed", error)
-                    store.backgroundError("Cannot start restore service: ${error.javaClass.simpleName}: ${error.message}")
+                    trace.failure(if (error is ForegroundServiceStartNotAllowedException)
+                        "restore.background_start_denied" else "restore.dispatch_failed", error) { number("session", sessionAtDispatch) }
                 } finally {
                     handoff.complete(dispatched)
                 }
             }
             if (!accepted) {
-                trace.log(context, "restore.dispatch_rejected", "reason=storage_queue_full")
+                trace.event("restore.dispatch_rejected") { code("reason", "storage_queue_full") }
                 handoff.complete(false)
             }
             return handoff
         }
 
-        internal fun requestVolumeCheck(context: Context): Boolean = try {
-            context.startForegroundService(Intent(context, RestoreService::class.java).setAction(VolumeAction))
-            true
-        } catch (error: RuntimeException) {
-            RestoreTrace.failure(context, "", "absolute_volume", "volume.dispatch_failed", error)
-            false
+        internal fun requestVolumeCheck(context: Context): Boolean {
+            val trace = DiagnosticOperation(context, "absolute_volume", null)
+            trace.event("volume.dispatch_started")
+            return try {
+                context.startForegroundService(Intent(context, RestoreService::class.java).setAction(VolumeAction)
+                    .putExtra("trace.id", trace.id))
+                trace.event("volume.dispatch_returned")
+                true
+            } catch (error: RuntimeException) {
+                trace.failure(if (error is ForegroundServiceStartNotAllowedException)
+                    "volume.background_start_denied" else "volume.dispatch_failed", error)
+                false
+            }
         }
     }
 }

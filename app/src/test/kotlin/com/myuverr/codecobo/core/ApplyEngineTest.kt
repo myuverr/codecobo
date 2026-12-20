@@ -83,6 +83,14 @@ class ApplyEngineTest {
         assertEquals(aac44State, result.actual)
         assertEquals(setOf(aac44State, aac48State), result.stages.single().observations)
         assertNull(result.stages.single().deadlineDirect)
+        val evidence = requireNotNull(device.pending.verification)
+        assertEquals(listOf(aac44State to ApplyEngine.ObservationSource.DIRECT_READ), device.pending.outputObservations)
+        assertEquals(ApplyEngine.Status.DIFFERENT, evidence.status)
+        assertEquals(4, evidence.reads)
+        assertEquals(1, evidence.reports)
+        assertEquals(2, evidence.distinct)
+        assertEquals(1, evidence.outputObservations)
+        assertEquals(3_000_000_000L, evidence.durationNanos)
     }
 
     @Test
@@ -103,6 +111,7 @@ class ApplyEngineTest {
         assertEquals(ApplyEngine.Status.VERIFIED, result.status)
         assertEquals(listOf(0L, 100L), device.pending.reads)
         assertEquals(setOf(aac44State, other, aac48State), result.stages.single().observations)
+        assertEquals(listOf(aac44State, aac48State), device.pending.outputObservations.map { it.first })
     }
 
     @Test
@@ -310,6 +319,7 @@ class ApplyEngineTest {
         assertEquals(listOf(null, 0x8000L), device.tags)
         assertEquals(ApplyEngine.Status.UNVERIFIED, result.status)
         assertEquals(switched, result.actual)
+        assertNull(result.stageOutput)
         assertFalse(result.continuationFailed)
         val (bootstrap, quality) = result.stages
         assertNull(bootstrap.submitted.lhdcQuality)
@@ -333,6 +343,9 @@ class ApplyEngineTest {
         assertEquals(switched, result.actual)
         assertEquals(failure.toString(), result.detail)
         assertTrue(result.continuationFailed)
+        assertEquals(ApplyEngine.Issue.CONTINUATION_EXCEPTION, result.issue)
+        assertEquals(failure, result.stageError)
+        assertNull(result.stageOutput)
     }
 
     @Test
@@ -371,6 +384,21 @@ class ApplyEngineTest {
         assertTrue(device.tags.isEmpty())
     }
 
+    @Test
+    fun earlierOutputKeepsItsTimestampWhenFinalReadFails() {
+        val device = Simulated(aac44State) { aac44State }
+        val error = IllegalStateException("not exported")
+        device.clock.afterWait = {
+            if (device.clock.millisSince(device.pending.startedAtNanos) == 3000L) device.readError = error
+        }
+        val result = apply(device, aac48Request)
+        val evidence = requireNotNull(device.pending.verification)
+        assertEquals(ApplyEngine.Status.DIFFERENT, result.status)
+        assertEquals(ApplyEngine.DirectRead.FAILED, evidence.lastDirectRead)
+        assertEquals(error, evidence.lastReadFailure)
+        assertEquals(2_000_000_000L, evidence.outputOffsetNanos)
+    }
+
     private fun apply(
         device: Simulated,
         request: CodecRequest = target,
@@ -392,7 +420,11 @@ class ApplyEngineTest {
         var afterWrite: (TestPendingWrite) -> Unit = {}
         val tags = mutableListOf<Long?>()
         val requests = mutableListOf<CodecRequest>()
-        fun read() = reportDirect
+        var readError: Exception? = null
+        fun read(): CodecState? {
+            readError?.let { throw it }
+            return reportDirect
+        }
         override fun connected() = true
         override fun sessionLhdcTag(id: CodecId) = sessionTag
         override fun write(request: CodecRequest): ApplyEngine.PendingWrite? {

@@ -5,6 +5,11 @@
     <string name="access_mode_shizuku" translatable="false">Shizuku</string>
     <string name="saved_profiles_section">Saved configurations</string>
     <string name="profile_delete">Delete codec configuration</string>
-    <string name="restore_diagnostics_copy">Copy log</string>
-    <string name="restore_diagnostics_clear">Clear log</string>
+    <string name="diagnostics_export">Export logs</string>
+    <string name="diagnostics_clear">Clear logs</string>
+    <string name="diagnostics_clear_title">Clear all logs?</string>
+    <string name="diagnostics_export_failed">Couldn’t export logs. Try again.</string>
+    <string name="diagnostics_clear_failed">Couldn’t clear logs. Try again.</string>
+    <string name="diagnostics_clear_pending">Still clearing logs…</string>
+    <string name="diagnostics_exporting">Exporting…</string>
 </resources>

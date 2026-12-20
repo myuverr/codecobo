@@ -2,6 +2,7 @@
 
 package com.myuverr.codecobo.core
 
+import android.bluetooth.BluetoothCodecType.CODEC_ID_OPUS
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -43,6 +44,19 @@ class LhdcQualityTest {
         for (id in listOf(aac48Request.id, CodecId.Legacy(4), CodecId.Extended(2), CodecId.SONY_LDAC)) {
             assertNull(LhdcCodec.identify(id, "LHDC V5"))
         }
+    }
+
+    @Test
+    fun onlyEligibleIdentitiesCanUseNameFallback() {
+        val opus = CodecId.Extended(CODEC_ID_OPUS)
+        assertNull(LhdcCodec.identify(opus, "LHDC V5"))
+        assertFalse(LhdcCodec.canBe(opus, LhdcCodec.V5))
+        assertEquals(LhdcCodec.V5, LhdcCodec.identify(v5, null))
+        assertEquals(LhdcCodec.V5, LhdcCodec.identify(v5, "LHDC V3"))
+        assertEquals(LhdcCodec.V34, LhdcCodec.identify(oem, "LHDC V3"))
+        assertEquals(LhdcCodec.UNKNOWN, LhdcCodec.identify(oem, "LHDC"))
+        assertNull(LhdcCodec.identify(oem, null))
+        assertNull(LhdcCodec.identify(null, "LHDC V5"))
     }
 
     @Test

@@ -103,7 +103,9 @@ class RestoreEngineTest {
     fun missingAssociationDoesNotAuthorizeBackgroundWrites() {
         device.isAssociated = false
 
-        assertEquals(RestoreEngine.Status.FAILED, restore().status)
+        val result = restore()
+        assertEquals(RestoreEngine.Status.FAILED, result.status)
+        assertEquals(RestoreEngine.Reason.ASSOCIATION_MISSING, result.reason)
         assertFalse(session.pending(revision))
         assertTrue(device.writes.isEmpty())
     }
@@ -122,11 +124,18 @@ class RestoreEngineTest {
         device.actual = null
         var waits = 0
 
-        val result = restore {
-            assertTrue("Restore must stop waiting", ++waits <= 20)
+        var readiness: RestoreEngine.Readiness? = null
+        val host = object : RestoreEngine.Host by device {
+            override fun readinessFinished(evidence: RestoreEngine.Readiness) { readiness = evidence }
         }
+        val result = RestoreEngine({ assertTrue("Restore must stop waiting", ++waits <= 20) }, device.clock.engine)
+            .restore(aac48Request, host, ::claim, runtimeCurrent) { current }
 
         assertEquals(RestoreEngine.Status.FAILED, result.status)
+        assertEquals(RestoreEngine.Reason.READINESS_TIMEOUT, result.reason)
+        assertEquals(20, readiness?.polls)
+        assertEquals(20, readiness?.incomplete)
+        assertEquals(19, waits)
         assertFalse(session.pending(revision))
         assertTrue(device.writes.isEmpty())
     }
@@ -272,6 +281,24 @@ class RestoreEngineTest {
 
         assertEquals(RestoreEngine.Status.CANCELLED, result.status)
         assertEquals(listOf(0x4000L), device.writes.map { it.lhdcQuality?.tag })
+        assertFalse(session.pending(revision))
+    }
+
+    @Test
+    fun missingV5TagIsNotAWriteOrAVerificationObservation() {
+        val id = CodecId.Legacy(19)
+        val ready = CodecState(id, 2, 1, 2, systemName = "LHDC V5")
+        device.actual = ready
+        device.capabilities = listOf(CodecCapability(id, 2, 1, 2, systemName = "LHDC V5"))
+        val target = CodecRequest(id, 2, 1, 2, lhdcQuality = LhdcQuality(LhdcCodec.V5, 6))
+
+        val result = RestoreEngine({}, device.clock.engine).restore(target, device, ::claim, runtimeCurrent) { current }
+
+        assertEquals(RestoreEngine.Reason.LHDC_TAG_UNAVAILABLE, result.reason)
+        assertEquals(RestoreEngine.Status.UNVERIFIED, result.status)
+        assertEquals(null, result.actual)
+        assertEquals(ready, result.qualityObservation)
+        assertTrue(device.writes.isEmpty())
         assertFalse(session.pending(revision))
     }
 

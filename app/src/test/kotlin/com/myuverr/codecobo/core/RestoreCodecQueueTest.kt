@@ -52,7 +52,7 @@ class RestoreCodecQueueTest {
         val inFlight = checkNotNull(queue.take())
         assertEquals(2, queue.pending)
 
-        queue.cancel()
+        assertEquals(listOf("discarded on pause"), queue.cancel())
         assertTrue(first.cancelled)
         assertEquals(0, queue.pending)
         val resumed = queue.enqueue("new request after resume")

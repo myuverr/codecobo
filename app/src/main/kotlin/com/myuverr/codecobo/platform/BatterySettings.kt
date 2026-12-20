@@ -10,8 +10,11 @@ import android.provider.Settings
 import androidx.core.net.toUri
 
 object BatterySettings {
-    fun alreadyExempt(context: Context): Boolean? = try {
+    internal fun readExemption(context: Context): Boolean? =
         context.getSystemService(PowerManager::class.java)?.isIgnoringBatteryOptimizations(context.packageName)
+
+    fun alreadyExempt(context: Context): Boolean? = try {
+        readExemption(context)
     } catch (_: RuntimeException) {
         null
     }

@@ -168,7 +168,6 @@
     <string name="notice_access_request_failed">Shizuku の権限が許可されませんでした。Shizuku の管理アプリで許可できます。</string>
     <string name="notice_version_unknown">バージョン不明</string>
     <string name="notice_association_read_failed">デバイスの関連付けを読み取れませんでした。更新して再試行してください。</string>
-    <string name="notice_read_failed">記録を読み取れませんでした。更新して再試行してください。</string>
     <string name="notice_pending_codec">コーデック %1$s</string>
     <string name="notice_pending_rate">サンプルレート %1$s</string>
     <string name="notice_pending_bits">ビット深度 %1$s</string>
@@ -202,7 +201,7 @@
     <string name="settings_access">権限とアクセス</string>
     <string name="settings_background_section">バックグラウンドと通知</string>
     <string name="settings_status">状態通知を常時表示</string>
-    <string name="settings_diagnostics">アクティビティログ</string>
+    <string name="settings_diagnostics">診断</string>
     <string name="settings_appearance_section">外観</string>
     <string name="settings_theme">テーマ</string>
     <string name="settings_language">言語</string>
@@ -228,10 +227,6 @@
     <string name="settings_battery_on">最適化の対象外</string>
     <string name="settings_battery_off">最適化の対象</string>
     <string name="settings_unreadable">取得できません</string>
-    <string name="settings_trace_clear_title">ログを消去しますか？</string>
-    <string name="settings_trace_clear_hint">ログのみを消去します。保存済みの設定、環境設定、復元結果は保持されます。</string>
-    <string name="settings_trace_clear_pending">ログの消去に時間がかかっています。もうしばらくお待ちください。</string>
-    <string name="settings_trace_clear_failed">ログを消去できませんでした。もう一度お試しください。</string>
     <string name="settings_tool">Bluetooth オーディオのコーデックを設定し、デバイスごとに設定を保存・自動復元</string>
     <string name="settings_version">バージョン %1$s</string>
     <string name="settings_licenses">オープンソースライセンス</string>
@@ -243,7 +238,12 @@
     <string name="access_mode_system">システム経由</string>
     <string name="saved_profiles_section">保存済みの設定</string>
     <string name="profile_delete">コーデック設定を削除</string>
-    <string name="restore_diagnostics_copy">ログをコピー</string>
-    <string name="restore_diagnostics_clear">ログを消去</string>
+    <string name="diagnostics_export">ログをエクスポート</string>
+    <string name="diagnostics_clear">ログを消去</string>
+    <string name="diagnostics_clear_title">すべてのログを消去しますか？</string>
+    <string name="diagnostics_export_failed">ログをエクスポートできませんでした。もう一度お試しください。</string>
+    <string name="diagnostics_clear_failed">ログを消去できませんでした。もう一度お試しください。</string>
+    <string name="diagnostics_clear_pending">ログを消去しています…</string>
+    <string name="diagnostics_exporting">エクスポート中…</string>
     <string name="notice_status_nearby_required">付近のデバイスへのアクセスを許可してから、状態通知をオンにしてください。</string>
 </resources>

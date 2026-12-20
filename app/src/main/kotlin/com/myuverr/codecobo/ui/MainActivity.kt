@@ -5,14 +5,10 @@ package com.myuverr.codecobo.ui
 import android.Manifest
 import android.app.AlertDialog
 import android.content.ActivityNotFoundException
-import android.content.ClipData
-import android.content.ClipDescription
-import android.content.ClipboardManager
 import android.content.Intent
 import android.content.IntentSender
 import android.content.pm.PackageManager
 import android.os.Bundle
-import android.os.PersistableBundle
 import android.provider.Settings
 import android.widget.Toast
 import androidx.activity.ComponentActivity
@@ -24,6 +20,7 @@ import androidx.core.net.toUri
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
+import androidx.lifecycle.viewModelScope
 import com.myuverr.codecobo.R
 import com.myuverr.codecobo.controller.CodecController
 import com.myuverr.codecobo.controller.LhdcProbeViewModel
@@ -40,7 +37,12 @@ import com.myuverr.codecobo.ui.home.HomeSubmission
 import com.myuverr.codecobo.ui.home.HomeViewModel
 import com.myuverr.codecobo.ui.management.ManagementLoader
 import com.myuverr.codecobo.ui.management.ManagementReader
+import com.myuverr.codecobo.ui.settings.DiagnosticsReader
+import com.myuverr.codecobo.ui.settings.DiagnosticsViewModel
 import com.myuverr.codecobo.ui.theme.prepareWindowTheme
+import java.time.LocalDateTime
+import java.time.format.DateTimeFormatter
+import java.util.Locale
 import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
@@ -50,6 +52,7 @@ internal class MainActivity : ComponentActivity(), LibraryPanel.Actions, Setting
     // AndroidX eagerly restores the old handle; a new field key cannot bypass an incompatible HomeEditor.
     private val home by lazy { ViewModelProvider(this)["codecobo.home.v3", HomeViewModel::class] }
     private val probe by lazy { ViewModelProvider(this)[LhdcProbeViewModel::class] }
+    private val diagnostics by lazy { ViewModelProvider(this)[DiagnosticsViewModel::class] }
     private lateinit var library: LibraryPanel
     private lateinit var settings: SettingsPanel
     private lateinit var controller: CodecController
@@ -68,6 +71,13 @@ internal class MainActivity : ComponentActivity(), LibraryPanel.Actions, Setting
         notificationControl.permissionResult()
         controller.refresh()
     }
+    private val createLogsDocument = registerForActivityResult(ActivityResultContracts.CreateDocument("application/zip")) { uri ->
+        val owner = diagnostics
+        if (owner.pickerReturned(hasTarget = uri != null) && uri != null) {
+            val reader = DiagnosticsReader(applicationContext)
+            owner.viewModelScope.launch { owner.exportFinished(reader.export(uri)) }
+        }
+    }
     private lateinit var profileFacts: StateFlow<ProfileObservation>
     private var associationCode = 0
     private var closed = false
@@ -76,10 +86,10 @@ internal class MainActivity : ComponentActivity(), LibraryPanel.Actions, Setting
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         prepareWindowTheme(this)
-        RestoreTrace.event(this, uiTraceId, "activity", "activity.created", "")
+        RestoreTrace.event(this, uiTraceId, "activity", "activity.created")
         profileFacts = ProfileStore(this).facts()
         library = LibraryPanel(this, this, profileFacts)
-        settings = SettingsPanel(this, this, profileFacts)
+        settings = SettingsPanel(this, this, profileFacts, diagnostics)
         home.attachController()
         controller = CodecController(this, savedInstanceState?.getString("selectedDevice"), ::render)
         reportClearListener = LhdcProbeViewModel.observeClears(controller::probeReportCleared)
@@ -194,8 +204,19 @@ internal class MainActivity : ComponentActivity(), LibraryPanel.Actions, Setting
     override fun batterySettings() {
         val error = BatterySettings.open(this)
         if (error.isNotEmpty()) {
-            RestoreTrace.event(this, uiTraceId, "system_ui", "system.battery_settings_failed", "reason=system_ui_unavailable")
+            RestoreTrace.event(this, uiTraceId, "system_ui", "system.battery_settings_unavailable")
             showError(getString(R.string.notice_battery_settings_unavailable), getString(R.string.notice_battery_settings_manual))
+        }
+    }
+
+    override fun exportLogs() {
+        if (!lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) || !diagnostics.requestPicker()) return
+        try {
+            createLogsDocument.launch(EXPORT_FILENAME.format(LocalDateTime.now()))
+        } catch (_: ActivityNotFoundException) {
+            diagnostics.pickerUnavailable()
+        } catch (_: SecurityException) {
+            diagnostics.pickerUnavailable()
         }
     }
 
@@ -216,17 +237,10 @@ internal class MainActivity : ComponentActivity(), LibraryPanel.Actions, Setting
     private fun showProjectLinkError(url: String) =
         showError(getString(R.string.about_link_error_title), getString(R.string.about_link_error_message, url))
 
-    override fun copy(title: String, text: String) {
-        val clip = ClipData.newPlainText(title, text)
-        clip.description.extras = PersistableBundle().apply { putBoolean(ClipDescription.EXTRA_IS_SENSITIVE, true) }
-        getSystemService(ClipboardManager::class.java).setPrimaryClip(clip)
-    }
-
     private fun openBluetooth() = openSettings(Intent(Settings.ACTION_BLUETOOTH_SETTINGS))
 
     override fun onResume() {
         super.onResume()
-        RestoreTrace.event(this, uiTraceId, "activity", "activity.resumed", "")
         controller.refreshAccess()
         controller.refresh()
         RestoreService.requestCheck(this, null, "activity_resumed")
@@ -235,11 +249,6 @@ internal class MainActivity : ComponentActivity(), LibraryPanel.Actions, Setting
         notificationControl.resume()
         refreshManagement()
         DevicePresence.sync(this)
-    }
-
-    override fun onPause() {
-        RestoreTrace.event(this, uiTraceId, "activity", "activity.paused", "")
-        super.onPause()
     }
 
     override fun onStop() {
@@ -334,6 +343,7 @@ internal class MainActivity : ComponentActivity(), LibraryPanel.Actions, Setting
     }
 
     private companion object {
+        val EXPORT_FILENAME: DateTimeFormatter = DateTimeFormatter.ofPattern("'Codecobo-logs-'yyyyMMdd-HHmmss'.zip'", Locale.ROOT)
         val ASSOCIATION_CODES = AtomicInteger(1000)
     }
 }

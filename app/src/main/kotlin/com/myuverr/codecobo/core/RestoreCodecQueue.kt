@@ -11,10 +11,6 @@ internal class RestoreCodecQueue<T> {
         private var lease: WriteArbiter.Lease? = null
 
         @Synchronized
-        fun eligible(arbiter: WriteArbiter, probeVersion: Long) =
-            !cancelled && arbiter.automaticEligible(probeVersion)
-
-        @Synchronized
         fun acquire(arbiter: WriteArbiter, probeVersion: Long): WriteArbiter.Lease? {
             if (cancelled) return null
             check(lease == null)
@@ -67,11 +63,10 @@ internal class RestoreCodecQueue<T> {
         if (batch === run.batch && run.batch.waiting.isEmpty()) batch = null
     }
 
-    fun cancel() {
-        batch?.let {
-            it.revoke()
-            it.waiting.clear()
-        }
+    fun cancel(): List<T> {
+        val cancelled = batch ?: return emptyList()
+        cancelled.revoke()
         batch = null
+        return cancelled.waiting.toList().also { cancelled.waiting.clear() }
     }
 }

@@ -7,6 +7,7 @@ import com.myuverr.codecobo.core.CodecRequest
 import com.myuverr.codecobo.core.LhdcReportRevision
 import com.myuverr.codecobo.core.SubmissionIntent
 import com.myuverr.codecobo.core.WriteArbiter
+import com.myuverr.codecobo.platform.DiagnosticOperation
 import java.util.function.Consumer
 
 internal sealed interface SaveAction {
@@ -28,6 +29,7 @@ internal class SaveTransaction(
     val action: SaveAction,
     val connectionGeneration: Long?,
     val lease: WriteArbiter.Lease?,
+    val diagnostic: DiagnosticOperation,
     private var pending: Consumer<IntentSender>?,
     private var notice: Consumer<String>?,
 ) {

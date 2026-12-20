@@ -6,6 +6,7 @@ import android.annotation.SuppressLint
 import android.companion.AssociationInfo
 import android.companion.CompanionDeviceService
 import android.companion.DevicePresenceEvent
+import android.content.Context
 import android.content.SharedPreferences
 import android.os.Build
 import android.os.Handler
@@ -27,6 +28,7 @@ class DevicePresenceService : CompanionDeviceService() {
     private val events = CoroutineScope(Dispatchers.Main.immediate + SupervisorJob())
     private val associationRead = Dispatchers.IO.limitedParallelism(1)
     private val presence = CompanionPresence()
+    private val repeatedEdges = mutableMapOf<Pair<Int, Transport>, Int>()
     private class PresentAssociation(val id: Int) {
         var address: String? = null
         @Volatile var present = true
@@ -50,7 +52,7 @@ class DevicePresenceService : CompanionDeviceService() {
         volumeObservation = AbsoluteVolumeControl.get(this).observeInCompanion()
         statusPreferences.registerOnSharedPreferenceChangeListener(statusChanged)
         events.launch { profileFacts.collect { reconcileCodec() } }
-        ServiceDiagnostics.record(this, "companion_presence", "connection.presence_handler_created")
+        RestoreTrace.event(this, null, "companion_presence", "connection.presence_handler_created")
     }
 
     private fun reconcileCodec(recheck: Boolean = true) {
@@ -73,7 +75,12 @@ class DevicePresenceService : CompanionDeviceService() {
 
     private fun checkAssociation(target: PresentAssociation, receipt: DeviceConnectionChecks.Completion, session: Long = 0) {
         val address = target.address ?: return
-        if (closed || !target.present || receipt.isExpired) return
+        if (closed || !target.present || receipt.isExpired) {
+            RestoreTrace.event(this, receipt.id, "companion_presence", "connection.presence_check_skipped", address) {
+                flag("present", target.present); flag("receipt_expired", receipt.isExpired); flag("service_closed", closed)
+            }
+            return
+        }
         DeviceConnectionChecks.associated(applicationContext, target.id, address, true, receipt, session) { target.present }
     }
 
@@ -115,20 +122,48 @@ class DevicePresenceService : CompanionDeviceService() {
 
     private fun event(id: Int, address: String?, appeared: Boolean, transport: Transport) {
         if (closed || id < 0) return
-        val edge = presence.record(id, transport, appeared) ?: return
+        val key = id to transport
+        val edge = presence.record(id, transport, appeared)
+        if (edge == null) {
+            val repeats = (repeatedEdges[key] ?: 0) + 1
+            repeatedEdges[key] = repeats
+            if (repeats == 1) RestoreTrace.event(this, null, "companion_presence", "connection.presence_duplicate", address) {
+                number("association", id); choice("transport", transport); flag("appeared", appeared)
+            }
+            return
+        }
+        val previousRepeats = repeatedEdges.remove(key)
         val app = applicationContext
         val target = if (edge.present) associations.getOrPut(id) { PresentAssociation(id) }
             else associations.remove(id)?.also { it.present = false }
         if (!edge.present) reconcileCodec()
 
         val receipt = if (edge.checkCodec) DeviceConnectionChecks.Completion(app, null) else null
-        RestoreTrace.event(this, receipt?.id.orEmpty(), "companion_presence", "connection.presence_received",
-            "association=$id device=$address appeared=$appeared transport=$transport")
+        RestoreTrace.event(this, receipt?.id, "companion_presence", "connection.presence_received", address) {
+            number("association", id)
+            flag("appeared", appeared)
+            choice("transport", transport)
+            flag("codec_check", edge.checkCodec)
+            if (previousRepeats != null) number("previous_edge_repeats", previousRepeats)
+        }
         AbsoluteVolumeControl.get(app).presenceEvent(address)
         if (receipt == null) return
         events.launch {
-            val resolved = target?.address ?: withContext(associationRead) {
+            val cached = target?.address
+            val lookup = if (cached != null) Result.success(cached) else withContext(associationRead) {
                 if (receipt.isExpired) null else DevicePresence.resolve(app, id)
+            }
+            val resolved = lookup?.getOrNull()
+            RestoreTrace.event(app, receipt.id, "companion_presence", "connection.presence_resolved", resolved) {
+                number("association", id)
+                code("result", when {
+                    cached != null -> "cached"
+                    lookup == null -> "receipt_expired"
+                    lookup.isFailure -> "query_failed"
+                    resolved == null -> "no_normal_match"
+                    else -> "matched"
+                })
+                lookup?.exceptionOrNull()?.let(::failure)
             }
             if (resolved == null) return@launch
             if (appeared) {
@@ -136,8 +171,11 @@ class DevicePresenceService : CompanionDeviceService() {
                 target.address = resolved
                 reconcileCodec(recheck = false)
                 if (target in codecDevices) checkAssociation(target, receipt)
+                else RestoreTrace.event(app, receipt.id, "companion_presence", "connection.presence_no_codec_demand", resolved)
             } else if (!receipt.isExpired) {
                 DeviceConnectionChecks.associated(app, id, resolved, false, receipt, 0) { true }
+            } else RestoreTrace.event(app, receipt.id, "companion_presence", "connection.presence_check_skipped", resolved) {
+                code("reason", "receipt_expired")
             }
         }
     }
@@ -174,7 +212,7 @@ class DevicePresenceService : CompanionDeviceService() {
         events.cancel()
         volumeObservation?.close()
         lease?.close()
-        ServiceDiagnostics.record(this, "companion_presence", "connection.presence_handler_destroyed")
+        RestoreTrace.event(this, null, "companion_presence", "connection.presence_handler_destroyed")
         super.onDestroy()
     }
 
@@ -182,13 +220,28 @@ class DevicePresenceService : CompanionDeviceService() {
         @SuppressLint("StaticFieldLeak") // The bound instance clears this identity in onDestroy.
         @Volatile private var active: DevicePresenceService? = null
 
-        internal fun connectionCommitted(address: String, session: Long, probeVersion: Long) {
-            val service = active ?: return
+        internal fun connectionCommitted(
+            context: Context, address: String, session: Long, probeVersion: Long, request: String,
+        ) {
+            val service = active
+            if (service == null) {
+                RestoreTrace.event(context, request, "companion_presence", "connection.committed_recheck_skipped", address) {
+                    code("reason", "no_service"); number("session", session)
+                }
+                return
+            }
             val receipt = DeviceConnectionChecks.Completion(service.applicationContext, null, probeVersion)
             service.main.post {
                 val target = service.codecDevices.firstOrNull { it.address == address }
-                if (active === service && target != null && receipt.canRestore())
+                if (active === service && target != null && receipt.canRestore()) {
+                    RestoreTrace.event(context, receipt.id, "companion_presence", "connection.committed_recheck_accepted", address) {
+                        reference("request", request); number("session", session)
+                    }
                     service.checkAssociation(target, receipt, session)
+                } else RestoreTrace.event(context, request, "companion_presence", "connection.committed_recheck_skipped", address) {
+                    flag("same_service", active === service); flag("target_present", target != null)
+                    flag("receipt_expired", receipt.isExpired); number("session", session)
+                }
             }
         }
     }

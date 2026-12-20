@@ -20,7 +20,6 @@
     <string name="notice_access_request_failed">Shizuku permission was not granted. You can grant it in the Shizuku manager.</string>
     <string name="notice_version_unknown">Unknown version</string>
     <string name="notice_association_read_failed">Could not read device associations. Refresh to try again.</string>
-    <string name="notice_read_failed">Could not read records. Refresh to try again.</string>
     <string name="notice_pending_codec">Codec %1$s</string>
     <string name="notice_pending_rate">Sample rate %1$s</string>
     <string name="notice_pending_bits">Bit depth %1$s</string>

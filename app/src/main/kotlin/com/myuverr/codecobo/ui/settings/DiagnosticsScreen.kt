@@ -2,60 +2,50 @@
 
 package com.myuverr.codecobo.ui.settings
 
-import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.text.selection.SelectionContainer
-import androidx.compose.material3.*
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.myuverr.codecobo.R
-import com.myuverr.codecobo.ui.components.*
+import com.myuverr.codecobo.ui.components.PageLayout
+import com.myuverr.codecobo.ui.components.PageNote
 
 @Composable
 internal fun DiagnosticsScreen(
-    page: DiagnosticsPage,
+    export: DiagnosticExportState,
+    clear: DiagnosticClearStatus,
     onBack: () -> Unit,
-    onRefresh: () -> Unit,
-    onCopy: (DiagnosticReport.Ready) -> Unit,
+    onExport: () -> Unit,
     onClear: () -> Unit,
 ) {
-    val report = page.report
-    val ready = report as? DiagnosticReport.Ready
-    PageLayout(stringResource(R.string.settings_diagnostics), onBack, onRefresh) {
+    val exporting = export == DiagnosticExportState.WRITING
+    PageLayout(stringResource(R.string.settings_diagnostics), onBack) {
         SettingsGroup(
             listOf(
                 SettingsItem(
-                    title = stringResource(R.string.restore_diagnostics_copy),
-                    icon = R.drawable.ic_settings_info,
-                    enabled = ready != null,
-                    onClick = { ready?.let(onCopy) },
+                    title = stringResource(if (exporting) R.string.diagnostics_exporting else R.string.diagnostics_export),
+                    icon = R.drawable.ic_action_export_file,
+                    enabled = !export.busy,
+                    onClick = onExport,
+                    trailing = if (exporting) ({ CircularProgressIndicator(Modifier.size(20.dp)) }) else null,
                 ),
                 SettingsItem(
-                    title = stringResource(R.string.restore_diagnostics_clear),
-                    icon = R.drawable.ic_settings_info,
-                    enabled = page.canClear,
+                    title = stringResource(if (clear == DiagnosticClearStatus.PENDING) R.string.diagnostics_clear_pending else R.string.diagnostics_clear),
+                    icon = R.drawable.ic_action_delete,
+                    enabled = !clear.busy,
                     onClick = onClear,
+                    trailing = if (clear.busy) ({ CircularProgressIndicator(Modifier.size(20.dp)) }) else null,
                 ),
             ),
         )
-        Spacer(Modifier.height(20.dp))
-        if (page.clearFailed) PageNote(stringResource(R.string.settings_trace_clear_failed))
-        if (report == DiagnosticReport.ClearPending) PageNote(stringResource(R.string.settings_trace_clear_pending))
-        if (report == DiagnosticReport.Failed || ready?.incomplete == true) {
-            PageNote(stringResource(R.string.notice_read_failed))
-        }
-        if (report == DiagnosticReport.Loading) LinearProgressIndicator(Modifier.fillMaxWidth())
-        else if (ready != null) SelectionContainer {
-            Text(
-                ready.text,
-                Modifier.testTag("diagnostics-text"),
-                fontFamily = FontFamily.Monospace,
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
+        val feedback = Modifier.padding(top = 12.dp).semantics { liveRegion = LiveRegionMode.Polite }
+        if (export == DiagnosticExportState.FAILED) PageNote(stringResource(R.string.diagnostics_export_failed), feedback)
+        if (clear == DiagnosticClearStatus.FAILED) PageNote(stringResource(R.string.diagnostics_clear_failed), feedback)
     }
 }

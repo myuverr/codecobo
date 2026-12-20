@@ -18,6 +18,8 @@ internal class FakeDevice(var actual: CodecState? = aac44State) : RestoreEngine.
     var beforeAuthorization: () -> Unit = {}
     var afterDispatch: () -> Unit = {}
     val writes = mutableListOf<CodecRequest>()
+    var lastPending: TestPendingWrite? = null
+        private set
     val clock = VerificationClock()
 
     override fun connected() = isConnected
@@ -37,7 +39,7 @@ internal class FakeDevice(var actual: CodecState? = aac44State) : RestoreEngine.
     override fun write(request: CodecRequest): ApplyEngine.PendingWrite {
         writes += request
         afterDispatch()
-        return TestPendingWrite(request, actual, clock, ::read)
+        return TestPendingWrite(request, actual, clock, ::read).also { lastPending = it }
     }
 }
 
@@ -56,6 +58,9 @@ internal class TestPendingWrite(
 ) : ApplyEngine.PendingWrite {
     override val startedAtNanos = clock.now
     val reads = mutableListOf<Long>()
+    var verification: ApplyEngine.Verification? = null
+        private set
+    val outputObservations = mutableListOf<Pair<CodecState, ApplyEngine.ObservationSource>>()
     private val reports = mutableListOf<ApplyEngine.Report>()
     private var closed = false
 
@@ -78,6 +83,12 @@ internal class TestPendingWrite(
         }
         return reports.isNotEmpty()
     }
+
+    override fun outputObserved(actual: CodecState, source: ApplyEngine.ObservationSource, index: Int) {
+        outputObservations += actual to source
+    }
+
+    override fun verificationFinished(evidence: ApplyEngine.Verification) { verification = evidence }
 
     override fun close() {
         closed = true

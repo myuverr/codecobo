@@ -28,6 +28,8 @@ import com.myuverr.codecobo.platform.BluetoothRuntime
 import com.myuverr.codecobo.platform.CodecNames
 import com.myuverr.codecobo.platform.CompanionAssociations
 import com.myuverr.codecobo.platform.DevicePresence
+import com.myuverr.codecobo.platform.DiagnosticFields
+import com.myuverr.codecobo.platform.DiagnosticOperation
 import com.myuverr.codecobo.platform.LhdcProbeReportStore
 import com.myuverr.codecobo.platform.ProfileStore
 import com.myuverr.codecobo.platform.RestoreService
@@ -35,6 +37,7 @@ import com.myuverr.codecobo.platform.RestoreTrace
 import com.myuverr.codecobo.platform.ShizukuBridge
 import com.myuverr.codecobo.platform.ShizukuBridge.AssociationAttempt
 import com.myuverr.codecobo.platform.ShizukuBridge.PermissionResult
+import com.myuverr.codecobo.platform.pauseRejected
 import com.myuverr.codecobo.platform.ShizukuSelection
 import java.util.concurrent.Executors
 import java.util.function.Consumer
@@ -84,7 +87,7 @@ internal class CodecController(
         val transaction = saving
         if (transaction != null && transaction.connectionBound &&
             bluetooth.connectionGeneration != transaction.connectionGeneration) {
-            failSave(transaction, R.string.controller_connection_changed, "")
+            failSave(transaction, SaveStop.CONNECTION_CHANGED, "")
         }
         if (saving == null) refresh()
     }
@@ -140,7 +143,8 @@ internal class CodecController(
         }
     }
 
-    private fun invalidateSave() {
+    private fun invalidateSave(reason: String? = null) {
+        if (reason != null) saving?.diagnostic?.event("submission.invalidated") { code("reason", reason) }
         submissionFeedback = null
         operations.invalidate()
         if (saving?.writeStarted == true) {
@@ -152,7 +156,7 @@ internal class CodecController(
 
     fun select(address: String) {
         if (probeBusy || selected == address) return
-        invalidateSave()
+        invalidateSave("selected_device_changed")
         reads.invalidate()
         selected = address
         snapshot = null
@@ -178,8 +182,11 @@ internal class CodecController(
         }
         if (authorization == Authorization.REQUESTING || requested && shizuku.ready()) return
         authorization = Authorization.REQUESTING
+        val diagnostic = DiagnosticOperation(app, "shizuku", null)
+        diagnostic.event("shizuku.permission_requested") { flag("already_selected", requested) }
         emit()
         shizuku.requestPermission { result ->
+            diagnostic.event("shizuku.permission_returned") { choice("result", result) }
             if (closed || authorization != Authorization.REQUESTING) return@requestPermission
             authorization = when (result) {
                 PermissionResult.GRANTED -> {
@@ -197,7 +204,7 @@ internal class CodecController(
     }
 
     private fun commitAccessMode(shizuku: Boolean) {
-        invalidateSave()
+        invalidateSave("access_mode_changed")
         reads.invalidate()
         WriteArbiter.SHARED.cancelAutomatic()
         shizukuSelection.requested = shizuku
@@ -299,7 +306,7 @@ internal class CodecController(
     private fun showConnection(result: ConnectionRead) {
         if (result.devicesKnown) {
             if (selected != result.address) {
-                invalidateSave()
+                invalidateSave("connection_selection_changed")
                 retainOutcome = false
                 messageId = R.string.controller_reading
                 detail = ""
@@ -341,6 +348,10 @@ internal class CodecController(
         probeSource: LhdcReportRevision?, pending: Consumer<IntentSender>, completed: Consumer<String>) {
         val current = state()
         if (!current.canEdit || !CodecRules.valid(request, current.snapshot?.capabilities.orEmpty())) {
+            RestoreTrace.event(app, null, "manual", "submission.not_admitted", current.selectedAddress) {
+                code("reason", if (!current.canEdit) "editing_unavailable" else "invalid_target")
+                target(request)
+            }
             messageId = R.string.controller_submit_unavailable
             emit()
             completed.accept(app.getString(messageId))
@@ -401,16 +412,36 @@ internal class CodecController(
 
     private fun beginSave(address: String, action: SaveAction,
         pending: Consumer<IntentSender>, completed: Consumer<String>): Boolean {
-        if (closed || saving != null || profileChanging || selectingShizuku || probeBusy) return false
+        val diagnostic = DiagnosticOperation(app, "manual", address)
+        if (closed || saving != null || profileChanging || selectingShizuku || probeBusy) {
+            diagnostic.event("submission.not_admitted") { code("reason", if (closed) "controller_closed" else "busy") }
+            return false
+        }
         val connectionBound = action !is SaveAction.RestorePreference
-        val lease = if (connectionBound) WriteArbiter.SHARED.manual() ?: return false else null
+        val lease = if (connectionBound) WriteArbiter.SHARED.manual() ?: run {
+            diagnostic.event("submission.not_admitted") { code("reason", "write_lease_unavailable") }
+            return false
+        } else null
         reads.invalidate()
         val transaction = SaveTransaction(
             operations.issue(), address, action,
             bluetooth.connectionGeneration.takeIf { connectionBound },
-            lease, pending, completed,
+            lease, diagnostic, pending, completed,
         )
         saving = transaction
+        diagnostic.event("submission.accepted") {
+            number("controller_transaction", transaction.id); number("generation", transaction.connectionGeneration)
+            when (action) {
+                is SaveAction.Configure -> {
+                    code("type", "configure"); target(action.request)
+                    flag("apply", action.intent.applies); choice("profile_update", action.intent.profile)
+                    number("probe_revision_ms", action.probeSource?.completedAtMillis)
+                }
+                is SaveAction.RestorePreference -> { code("type", "restore_preference"); flag("enabled", action.enabled) }
+                is SaveAction.AuthorizeProbe -> code("type", "authorize_probe")
+                SaveAction.Prepare -> code("type", "prepare_edit")
+            }
+        }
         operationFailure = OperationFailure.NONE
         submissionFeedback = (action as? SaveAction.Configure)?.let {
             SubmissionFeedback(transaction.id, address, it.request, it.intent, SubmissionFeedback.Status.RUNNING)
@@ -425,7 +456,7 @@ internal class CodecController(
         emit()
         val timeout = Runnable {
             if (!closed && saving == transaction && operations.isCurrent(transaction.id)) {
-                failSave(transaction, R.string.controller_save_timeout, "")
+                failSave(transaction, SaveStop.TIMED_OUT, "")
             }
         }
         transaction.timeout = timeout
@@ -434,7 +465,7 @@ internal class CodecController(
             override fun inspect(result: (Boolean) -> Unit) = inspectAssociation(transaction, result)
             override fun associate(verify: () -> Unit) = requestAssociation(transaction, verify)
             override fun authorized() = completeAuthorized(transaction)
-            override fun failed() = failSave(transaction, R.string.controller_association_missing, detail)
+            override fun failed() = failSave(transaction, SaveStop.ASSOCIATION_MISSING, detail)
         }).start()
         return true
     }
@@ -442,6 +473,7 @@ internal class CodecController(
     private fun completeAuthorized(transaction: SaveTransaction) {
         when (val action = transaction.action) {
             SaveAction.Prepare, is SaveAction.AuthorizeProbe -> {
+                transaction.diagnostic.event("submission.association_authorized")
                 val notice = transaction.takeNotice()
                 operations.invalidate()
                 releaseSave()
@@ -462,24 +494,36 @@ internal class CodecController(
 
     private fun inspectAssociation(transaction: SaveTransaction, result: (Boolean) -> Unit) {
         if (!current(transaction)) return
+        val diagnostic = transaction.diagnostic
+        diagnostic.event("association.check_started")
         worker.execute {
             var linked = false
             val failure = try {
-                check(bluetooth.hasPermission()) { "Nearby devices permission required" }
+                val nearby = bluetooth.hasPermission()
+                diagnostic.event("association.permission_checked") { flag("nearby", nearby) }
+                check(nearby) { "Nearby devices permission required" }
                 if (transaction.connectionBound) {
-                    check(bluetooth.connected(transaction.address) &&
-                        bluetooth.connectionGeneration == transaction.connectionGeneration) { "Device connection changed" }
+                    val connected = bluetooth.connected(transaction.address)
+                    val sameGeneration = connected && bluetooth.connectionGeneration == transaction.connectionGeneration
+                    diagnostic.event("association.connection_checked") {
+                        flag("connected", connected); flag("same_generation", sameGeneration.takeIf { connected })
+                    }
+                    check(connected && sameGeneration) { "Device connection changed" }
                 }
-                linked = associations.associated(transaction.address)
+                val observed = associations.association(transaction.address)
+                linked = observed == CompanionAssociations.Observation.ASSOCIATED
+                diagnostic.event("association.check_returned") { choice("result", observed) }
                 null
             } catch (error: Exception) {
+                diagnostic.failure("association.check_failed", error)
                 describe(error)
             } catch (error: LinkageError) {
+                diagnostic.failure("association.check_failed", error)
                 describe(error)
             }
             main.post {
                 if (!current(transaction)) return@post
-                if (failure != null) failSave(transaction, R.string.controller_preflight_failed, failure)
+                if (failure != null) failSave(transaction, SaveStop.PREFLIGHT_FAILED, failure)
                 else result(linked)
             }
         }
@@ -487,13 +531,18 @@ internal class CodecController(
 
     private fun requestAssociation(transaction: SaveTransaction, verify: () -> Unit) {
         if (!current(transaction)) return
+        val diagnostic = transaction.diagnostic
         if (shizukuSelection.requested) {
+            diagnostic.event("association.shizuku_requested")
             messageId = R.string.controller_associating_privileged
             emit()
-            shizuku.associate(Process.myUid() / 100000, transaction.address) { attempt ->
+            shizuku.associate(Process.myUid() / 100000, transaction.address, diagnostic) { attempt ->
                 if (!current(transaction)) return@associate
+                diagnostic.event("association.shizuku_returned") {
+                    flag("needs_verification", attempt is AssociationAttempt.NeedsVerification)
+                }
                 when (attempt) {
-                    AssociationAttempt.Unavailable -> failSave(transaction, R.string.notice_shizuku_unavailable, "")
+                    AssociationAttempt.Unavailable -> failSave(transaction, SaveStop.SHIZUKU_UNAVAILABLE, "")
                     is AssociationAttempt.NeedsVerification -> {
                         detail = attempt.diagnostic
                         verify()
@@ -503,24 +552,29 @@ internal class CodecController(
         } else {
             messageId = R.string.controller_association_consent
             transaction.waitingSystem = true
+            diagnostic.event("association.system_requested")
             emit()
             try {
                 associations.request(transaction.address,
                     { sender ->
-                        if (current(transaction) && transaction.waitingSystem) transaction.showPending(sender)
+                        if (current(transaction) && transaction.waitingSystem) {
+                            diagnostic.event("association.system_consent_ready")
+                            transaction.showPending(sender)
+                        }
                     },
                     {
                         if (current(transaction) && transaction.waitingSystem) {
                             transaction.waitingSystem = false
+                            diagnostic.event("association.system_created_callback")
                             verify()
                         }
                     },
                     { error ->
-                        if (current(transaction)) failSave(transaction, R.string.controller_association_failed, error)
+                        if (current(transaction)) failSave(transaction, SaveStop.ASSOCIATION_FAILED, error)
                     },
                 )
             } catch (error: RuntimeException) {
-                failSave(transaction, R.string.controller_association_start_failed, describe(error))
+                failSave(transaction, SaveStop.ASSOCIATION_START_FAILED, describe(error))
             }
         }
     }
@@ -535,12 +589,26 @@ internal class CodecController(
     fun associationActivityResult(ok: Boolean) {
         val transaction = saving
         if (!closed && transaction != null && transaction.waitingSystem && !ok) {
-            failSave(transaction, R.string.controller_association_cancelled, "")
+            failSave(transaction, SaveStop.ASSOCIATION_CANCELLED, "")
         }
     }
 
-    private fun failSave(transaction: SaveTransaction, text: Int, error: String) {
+    private enum class SaveStop(val message: Int) {
+        CONNECTION_CHANGED(R.string.controller_connection_changed),
+        TIMED_OUT(R.string.controller_save_timeout),
+        ASSOCIATION_MISSING(R.string.controller_association_missing),
+        PREFLIGHT_FAILED(R.string.controller_preflight_failed),
+        SHIZUKU_UNAVAILABLE(R.string.notice_shizuku_unavailable),
+        ASSOCIATION_FAILED(R.string.controller_association_failed),
+        ASSOCIATION_START_FAILED(R.string.controller_association_start_failed),
+        ASSOCIATION_CANCELLED(R.string.controller_association_cancelled),
+        RESTORE_PREFERENCE_FAILED(R.string.controller_restore_change_failed),
+    }
+
+    private fun failSave(transaction: SaveTransaction, stop: SaveStop, error: String) {
         val notice = transaction.takeNotice()
+        val text = stop.message
+        transaction.diagnostic.event("submission.stopped") { choice("reason", stop) }
         invalidateSave()
         if (transaction.action is SaveAction.RestorePreference) operationFailure = OperationFailure.RESTORE
         retainOutcome = true
@@ -564,69 +632,107 @@ internal class CodecController(
         }
     }
 
-    private data class SubmissionResult(
+    internal enum class ProfileCommit {
+        NOT_REQUESTED, NOT_CURRENT, EXECUTION_NOT_VERIFIED, NO_CONFIRMED_FINAL_OUTPUT, NOT_COMMITTED, UNCONFIRMED, COMMITTED,
+    }
+
+    internal data class SubmissionResult(
         val outcome: ApplyEngine.Result?,
         val readback: BluetoothRepository.Snapshot?,
         val readbackMatches: Boolean,
         val error: String?,
-        val profileUpdated: Boolean,
+        val profileCommit: ProfileCommit,
         val profileNote: String,
         val notAchieved: Boolean,
         val markedReport: LhdcReportRevision?,
-    )
+    ) {
+        val profileUpdated get() = profileCommit == ProfileCommit.COMMITTED
+        val verified get() = outcome?.status == ApplyEngine.Status.VERIFIED && readbackMatches
+
+        fun finishedFacts(intent: SubmissionIntent, fields: DiagnosticFields) = with(fields) {
+            choice("status", outcome?.status)
+            flag("final_output_confirmed", readbackMatches)
+            flag("target_verified", verified)
+            flag("apply_requested", intent.applies)
+            choice("requested_profile_update", intent.profile)
+            choice("profile_commit", profileCommit)
+        }
+    }
 
     private fun executeSubmission(
         transaction: SaveTransaction, action: SaveAction.Configure, deviceName: String,
     ): SubmissionResult {
         val address = transaction.address
         val (request, intent) = action
+        val diagnostic = transaction.diagnostic
         var error: String? = null
-        val outcome = try {
-            val device = bluetooth.operation(address) { current(transaction) }
+        val execution = try {
+            val device = bluetooth.operation(address, diagnostic = diagnostic) { current(transaction) }
             val saved = if (intent.applies && request.lhdcQuality?.codec?.negotiatesTag == true) {
                 profiles.get(address)?.request
             } else null
             ManualSubmission().execute(device, request, intent, saved) { current(transaction) }
         } catch (failure: Exception) {
+            diagnostic.failure("submission.execution_failed", failure)
             error = describe(failure)
             null
         } catch (failure: LinkageError) {
+            diagnostic.failure("submission.execution_failed", failure)
             error = describe(failure)
             null
         }
+        if (execution != null) diagnostic.event("submission.execution_returned") { manualExecution(execution) }
+        val outcome = execution?.outcome
         val fresh = try {
             if (current(transaction)) bluetooth.read(address) else null
         } catch (failure: Exception) {
+            diagnostic.failure("submission.final_read_failed", failure)
             if (error == null) error = describe(failure)
             null
         } catch (failure: LinkageError) {
+            diagnostic.failure("submission.final_read_failed", failure)
             if (error == null) error = describe(failure)
             null
         }
         val confirmed = fresh?.let { CodecRules.confirmedRequest(request, it.actual) }
+        diagnostic.event("submission.final_readback") {
+            flag("matches", confirmed != null); flag("last_known", fresh?.lastKnown); actual(fresh?.actual)
+        }
         var profileNote = ""
-        var profileUpdated = false
-        if (intent.profile != ProfileUpdate.NONE && current(transaction) && outcome?.status == ApplyEngine.Status.VERIFIED) {
-            if (confirmed != null) {
-                try {
-                    profileUpdated = if (intent.saves) {
-                        profiles.commitVerified(address, deviceName, CodecNames.actual(app.resources, fresh),
-                            confirmed) { current(transaction) }
-                    } else profiles.setEnabled(address, false) { current(transaction) }
-                    profileNote = when {
-                        !profileUpdated -> "\nProfile update not committed"
-                        intent.saves -> "\nConfiguration saved"
-                        else -> "\nAutomatic restore disabled; saved parameters unchanged"
-                    }
-                } catch (failure: RuntimeException) {
-                    profileNote = "\nProfile commit failed: ${describe(failure)}"
-                }
-            } else {
+        val profileCommit = when {
+            intent.profile == ProfileUpdate.NONE -> ProfileCommit.NOT_REQUESTED
+            !current(transaction) -> ProfileCommit.NOT_CURRENT
+            outcome?.status != ApplyEngine.Status.VERIFIED -> ProfileCommit.EXECUTION_NOT_VERIFIED
+            confirmed == null -> {
+                diagnostic.event("submission.profile_commit_skipped") { choice("reason", ProfileCommit.NO_CONFIRMED_FINAL_OUTPUT) }
                 profileNote = "\nFinal output unavailable or changed; previous profile retained"
+                ProfileCommit.NO_CONFIRMED_FINAL_OUTPUT
+            }
+            else -> try {
+                diagnostic.event("submission.profile_commit_started") { choice("update", intent.profile) }
+                var revision: Long? = null
+                val committed = if (intent.saves) {
+                    revision = profiles.commitVerified(address, deviceName, CodecNames.actual(app.resources, fresh),
+                        confirmed) { current(transaction) }
+                    revision != null
+                } else profiles.setEnabled(address, false) { current(transaction) }
+                diagnostic.event("submission.profile_commit_returned") {
+                    flag("committed", committed); number("revision", revision)
+                }
+                profileNote = when {
+                    !committed -> "\nProfile update not committed"
+                    intent.saves -> "\nConfiguration saved"
+                    else -> "\nAutomatic restore disabled; saved parameters unchanged"
+                }
+                if (committed) ProfileCommit.COMMITTED else ProfileCommit.NOT_COMMITTED
+            } catch (failure: RuntimeException) {
+                diagnostic.failure("submission.profile_commit_failed", failure)
+                profileNote = "\nProfile commit failed: ${describe(failure)}"
+                ProfileCommit.UNCONFIRMED
             }
         }
         val observed = fresh?.actual ?: outcome?.actual
-        if (!profileUpdated && observed != null && current(transaction)) {
+        if (profileCommit != ProfileCommit.COMMITTED && observed != null && current(transaction)) {
             try {
                 profiles.rememberQualityTag(address, observed) { current(transaction) }
             } catch (failure: RuntimeException) {
@@ -648,17 +754,23 @@ internal class CodecController(
                 null
             }
         } else null
-        return SubmissionResult(outcome, display, confirmed != null, error, profileUpdated, profileNote,
-            notAchieved, markedReport)
+        return SubmissionResult(outcome, display, confirmed != null, error, profileCommit, profileNote,
+            notAchieved, markedReport).also { result ->
+            diagnostic.event("submission.finished") { result.finishedFacts(intent, this) }
+        }
     }
 
     private fun finishSubmission(transaction: SaveTransaction, action: SaveAction.Configure, result: SubmissionResult) {
-        if (!current(transaction)) return
+        if (!current(transaction)) {
+            transaction.diagnostic.event("submission.ui_result_discarded")
+            return
+        }
         val (_, intent, explicitLhdcEdit) = action
-        val (outcome, fresh, readbackMatches, failure, profileUpdated, profileNote) = result
+        val (outcome, fresh, readbackMatches, failure) = result
+        val profileUpdated = result.profileUpdated
         val saved = intent.saves && profileUpdated
         val disablesRestore = intent.profile == ProfileUpdate.DISABLE_RESTORE
-        val verified = outcome?.status == ApplyEngine.Status.VERIFIED && readbackMatches
+        val verified = result.verified
         val notice = transaction.takeNotice()
         operations.invalidate()
         releaseSave()
@@ -687,7 +799,7 @@ internal class CodecController(
             }
         }
         detail = if (outcome == null) failure.orEmpty()
-            else outcome.detail + failure?.let { "\nCurrent state read: $it" }.orEmpty() + profileNote
+            else outcome.detail + failure?.let { "\nCurrent state read: $it" }.orEmpty() + result.profileNote
         val notAchieved = result.notAchieved
         val cached = reportRead
         val report = cached?.report
@@ -728,14 +840,16 @@ internal class CodecController(
                 check(profiles.setEnabled(transaction.address, enabled) { current(transaction) }) {
                     "No configuration for this device"
                 }
+                transaction.diagnostic.event("submission.restore_preference_committed") { flag("enabled", enabled) }
                 null
             } catch (error: RuntimeException) {
+                transaction.diagnostic.failure("submission.restore_preference_failed", error)
                 describe(error)
             }
             main.post {
                 if (!current(transaction)) return@post
                 if (failure != null) {
-                    failSave(transaction, R.string.controller_restore_change_failed, failure)
+                    failSave(transaction, SaveStop.RESTORE_PREFERENCE_FAILED, failure)
                     return@post
                 }
                 val notice = transaction.takeNotice()
@@ -756,10 +870,15 @@ internal class CodecController(
         complete: (OperationFailure) -> Unit,
         retryPendingRestores: Boolean = false,
         cancelRestores: Boolean = false,
+        onRejected: ((String) -> Unit)? = null,
         change: () -> Boolean,
     ) {
-        if (closed || saving != null || selectingShizuku || profileChanging || probeBusy) return
+        if (closed || saving != null || selectingShizuku || profileChanging || probeBusy) {
+            onRejected?.invoke(if (closed) "controller_closed" else "busy")
+            return
+        }
         val pause = if (cancelRestores) RestoreService.beginCodecPause() ?: run {
+            onRejected?.invoke("pause_in_progress")
             complete(OperationFailure.PROFILE)
             return
         } else null
@@ -788,15 +907,21 @@ internal class CodecController(
                 main.post { finish(result) }
             }
         }
-        if (!queued) finish(OperationFailure.PROFILE)
+        if (!queued) {
+            onRejected?.invoke("storage_queue_full")
+            finish(OperationFailure.PROFILE)
+        }
     }
 
     fun removeProfile(address: String, revision: Long, complete: (OperationFailure) -> Unit) =
         changeProfiles(complete) { profiles.remove(address, revision) }
 
     fun pauseRestore(paused: Boolean, complete: (OperationFailure) -> Unit) {
-        changeProfiles(complete, retryPendingRestores = !paused, cancelRestores = paused) {
-            profiles.setPaused(paused)
+        val diagnostic = DiagnosticOperation(app, "pause_page", null)
+        diagnostic.event("restore.pause_requested") { flag("paused", paused) }
+        changeProfiles(complete, retryPendingRestores = !paused, cancelRestores = paused,
+            onRejected = { diagnostic.pauseRejected(paused, it) }) {
+            profiles.setPaused(paused, diagnostic)
             true
         }
     }

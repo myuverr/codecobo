@@ -14,28 +14,18 @@ import com.myuverr.codecobo.core.LHDC_ADAPTIVE_LEVEL
 
 /** Resource-backed audio presentation shared by Compose and read-only notifications. */
 class AudioText(private val resources: Resources) {
-    fun rateValue(rate: Int): String = when (rate) {
-        SAMPLE_RATE_44100 -> "44.1"
-        SAMPLE_RATE_48000 -> "48"
-        SAMPLE_RATE_88200 -> "88.2"
-        SAMPLE_RATE_96000 -> "96"
-        SAMPLE_RATE_176400 -> "176.4"
-        SAMPLE_RATE_192000 -> "192"
-        SAMPLE_RATE_NONE -> resources.getString(R.string.audio_rate_not_reported)
-        else -> resources.getString(R.string.audio_rate_unknown, rate)
-    }
+    fun rateValue(rate: Int): String = AudioParameters.rateHz(rate)?.let { hz ->
+        java.math.BigDecimal.valueOf(hz.toLong(), 3).stripTrailingZeros().toPlainString()
+    } ?: if (rate == SAMPLE_RATE_NONE) resources.getString(R.string.audio_rate_not_reported)
+    else resources.getString(R.string.audio_rate_unknown, rate)
 
     fun rate(rate: Int): String {
         val value = rateValue(rate)
         return if (AudioParameters.isRate(rate)) resources.getString(R.string.audio_rate_format, value) else value
     }
 
-    internal fun bitsValue(bits: Int): String = when (bits) {
-        BITS_PER_SAMPLE_16 -> "16"
-        BITS_PER_SAMPLE_24 -> "24"
-        BITS_PER_SAMPLE_32 -> "32"
-        else -> resources.getString(R.string.audio_bits_unknown)
-    }
+    internal fun bitsValue(bits: Int): String =
+        AudioParameters.bitDepth(bits)?.toString() ?: resources.getString(R.string.audio_bits_unknown)
 
     fun bitsLabel(bits: Int): String {
         val value = bitsValue(bits)
@@ -44,9 +34,9 @@ class AudioText(private val resources: Resources) {
         else value
     }
 
-    fun channelLabel(channel: Int): String = resources.getString(when (channel) {
-        CHANNEL_MODE_MONO -> R.string.audio_channel_mono
-        CHANNEL_MODE_STEREO -> R.string.audio_channel_stereo
+    fun channelLabel(channel: Int): String = resources.getString(when (AudioParameters.channelCount(channel)) {
+        1 -> R.string.audio_channel_mono
+        2 -> R.string.audio_channel_stereo
         else -> R.string.audio_channel_unknown
     })
 

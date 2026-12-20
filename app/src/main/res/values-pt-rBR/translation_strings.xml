@@ -170,7 +170,6 @@
     <string name="notice_access_request_failed">A permissão do Shizuku não foi concedida. Você pode concedê-la no gerenciador do Shizuku.</string>
     <string name="notice_version_unknown">Versão desconhecida</string>
     <string name="notice_association_read_failed">Não foi possível ler as associações. Atualize para tentar novamente.</string>
-    <string name="notice_read_failed">Não foi possível ler os registros. Atualize para tentar novamente.</string>
     <string name="notice_pending_codec">Codec %1$s</string>
     <string name="notice_pending_rate">Taxa de amostragem %1$s</string>
     <string name="notice_pending_bits">Profundidade de bits %1$s</string>
@@ -204,7 +203,7 @@
     <string name="settings_access">Permissões e acesso</string>
     <string name="settings_background_section">Segundo plano e notificações</string>
     <string name="settings_status">Notificação permanente de status</string>
-    <string name="settings_diagnostics">Registro de atividades</string>
+    <string name="settings_diagnostics">Diagnóstico</string>
     <string name="settings_appearance_section">Aparência</string>
     <string name="settings_theme">Tema</string>
     <string name="settings_language">Idioma</string>
@@ -230,10 +229,6 @@
     <string name="settings_battery_on">Isento</string>
     <string name="settings_battery_off">Não isento</string>
     <string name="settings_unreadable">Indisponível</string>
-    <string name="settings_trace_clear_title">Limpar o registro?</string>
-    <string name="settings_trace_clear_hint">Somente o registro será apagado. As configurações salvas, preferências e resultados de restauração serão mantidos.</string>
-    <string name="settings_trace_clear_pending">A limpeza do registro está demorando mais do que o esperado. Aguarde um momento.</string>
-    <string name="settings_trace_clear_failed">Não foi possível apagar o registro. Tente novamente.</string>
     <string name="settings_tool">Configure o codec de áudio Bluetooth e salve ajustes por dispositivo para restauração automática</string>
     <string name="settings_version">Versão %1$s</string>
     <string name="settings_licenses">Licenças de código aberto</string>
@@ -245,7 +240,12 @@
     <string name="access_mode_system">Acesso pelo sistema</string>
     <string name="saved_profiles_section">Configurações salvas</string>
     <string name="profile_delete">Excluir configuração do codec</string>
-    <string name="restore_diagnostics_copy">Copiar registro</string>
-    <string name="restore_diagnostics_clear">Limpar registro</string>
+    <string name="diagnostics_export">Exportar registros</string>
+    <string name="diagnostics_clear">Limpar registros</string>
+    <string name="diagnostics_clear_title">Limpar todos os registros?</string>
+    <string name="diagnostics_export_failed">Não foi possível exportar os registros. Tente novamente.</string>
+    <string name="diagnostics_clear_failed">Não foi possível limpar os registros. Tente novamente.</string>
+    <string name="diagnostics_clear_pending">Limpando registros…</string>
+    <string name="diagnostics_exporting">Exportando…</string>
     <string name="notice_status_nearby_required">Permita o acesso a dispositivos por perto antes de ativar a notificação de status.</string>
 </resources>

@@ -87,14 +87,14 @@ internal object DevicePresence {
         }
     }
 
-    fun resolve(context: Context, id: Int): String? = try {
-        records(manager(context)).values.firstOrNull { it.id == id }?.address
+    fun resolve(context: Context, id: Int): Result<String?> = try {
+        Result.success(records(manager(context)).values.firstOrNull { it.id == id }?.address)
     } catch (error: RuntimeException) {
         note(context, "Association check failed: ${error.javaClass.simpleName}")
-        null
+        Result.failure(error)
     } catch (error: LinkageError) {
         note(context, "Association check failed: ${error.javaClass.simpleName}")
-        null
+        Result.failure(error)
     }
 
     private fun reconcile(context: Context, force: Boolean) {
@@ -118,7 +118,7 @@ internal object DevicePresence {
                             observe(manager, association, start = true)
                             registered.add(key)
                             RestoreTrace.event(context, "", "companion_observer",
-                                "connection.observation_registered", "id=${association.id} device=$address")
+                                "connection.observation_registered", address) { number("association", association.id) }
                         }
                     } else if (!nearby || !demand.unknown()) {
                         observe(manager, association, start = false)

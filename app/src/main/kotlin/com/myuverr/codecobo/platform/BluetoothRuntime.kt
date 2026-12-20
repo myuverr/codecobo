@@ -56,6 +56,9 @@ object BluetoothRuntime {
         }
     }
 
+    internal fun existing(context: Context): BluetoothRepository? =
+        synchronized(entries) { entries[context.applicationContext]?.repository }
+
     fun acquire(context: Context, changed: Runnable): Lease {
         val app = context.applicationContext
         return synchronized(entries) {

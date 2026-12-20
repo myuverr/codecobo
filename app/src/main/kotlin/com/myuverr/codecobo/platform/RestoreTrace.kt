@@ -3,98 +3,66 @@
 package com.myuverr.codecobo.platform
 
 import android.content.Context
-import android.content.pm.PackageManager
-import android.os.Build
-import android.os.Process
 import android.os.SystemClock
-import android.util.Log
-import com.myuverr.codecobo.R
-import java.time.Instant
-import java.time.ZoneOffset
-import java.time.format.DateTimeFormatter
-import java.util.Locale
 import java.util.UUID
 
-/** Bounded, best-effort observations; never a source of restore eligibility. */
+private val diagnosticId = Regex("[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}")
+
+internal fun isDiagnosticId(value: String): Boolean = diagnosticId.matches(value)
+
+/** Observes a decision at its source; diagnostic I/O never participates in the decision. */
 internal object RestoreTrace {
-    private const val MAX_LINE = DiagnosticJournal.MAX_LINE
-    private val utc = DateTimeFormatter.ofPattern("uuuu-MM-dd'T'HH:mm:ss.SSS'Z'", Locale.ROOT).withZone(ZoneOffset.UTC)
-    private val mac = Regex("(?i)[0-9a-f]{2}(?:[:-][0-9a-f]{2}){5}")
+    val process = id()
 
-    fun id(): String = UUID.randomUUID().toString().substring(0, 18)
+    fun id(): String = UUID.randomUUID().toString()
 
-    /** Escapes non-ASCII log fields and redacts Bluetooth addresses. */
-    fun safe(value: String?): String {
-        if (value == null) return "-"
-        val redacted = mac.replace(value.take(2048)) {
-            "**:**:**:**:" + it.value.substring(12).replace('-', ':').uppercase(Locale.ROOT)
-        }
-        return buildString {
-            for (char in redacted) {
-                if (char in ' '..'~') append(char)
-                else append(String.format(Locale.ROOT, "\\u%04X", char.code))
-            }
-            if (value.length > 2048) append(" [value truncated]")
-        }
-    }
-
-    private fun field(value: String?): String = safe(value).ifEmpty { "-" }.replace(' ', '_')
-
-    fun event(context: Context, id: String?, source: String?, event: String?, detail: String?) {
-        append(context, id, source, event, detail, "INFO")
-    }
-
-    fun failure(context: Context, id: String?, source: String?, event: String?, error: Throwable) {
+    fun event(
+        context: Context, id: String?, source: String, event: String, address: String? = null,
+        facts: DiagnosticFields.() -> Unit = {},
+    ) {
+        val wall = System.currentTimeMillis()
+        val elapsed = SystemClock.elapsedRealtime()
         try {
-            val detail = buildString {
-                append("exception=").append(error.javaClass.name)
-                var frames = 0
-                for (frame in error.stackTrace) {
-                    if (!frame.className.startsWith("com.myuverr.codecobo.")) continue
-                    append(" at=").append(frame.className).append('.')
-                        .append(frame.methodName).append(':').append(frame.lineNumber)
-                    if (++frames == 3) break
-                }
+            if (!eventName.matches(event) || !eventName.matches(source)) {
+                DiagnosticJournal.captureFailed()
+                return
             }
-            append(context, id, source, event, detail, "ERROR")
+            val operation = id?.takeIf(::isDiagnosticId)
+            DiagnosticJournal.append(context.applicationContext,
+                DiagnosticEvent(wall, elapsed, process, operation, null, source, event, diagnosticFields(facts).encode()), address)
         } catch (_: RuntimeException) {
-            Log.w("RestoreTrace", "Diagnostic event unavailable")
+            // This boundary takes observations only. Even capture failure cannot enter business recovery.
+            DiagnosticJournal.captureFailed()
         }
     }
 
-    private fun append(context: Context, id: String?, source: String?, event: String?, detail: String?, level: String) {
-        try {
-            val line = "${utc.format(Instant.now())} elapsed=${SystemClock.elapsedRealtime()}" +
-                " pid=${Process.myPid()} level=$level id=${field(id)}" +
-                " source=${field(source)} event=${field(event)} ${safe(detail)}"
-            val marker = " truncated=true"
-            DiagnosticJournal.append(context, if (line.length > MAX_LINE) line.take(MAX_LINE - marker.length) + marker else line)
-        } catch (_: RuntimeException) {
-            Log.w("RestoreTrace", "Diagnostic event unavailable")
-        }
+    fun failure(
+        context: Context, id: String?, source: String, event: String, error: Throwable, address: String? = null,
+        facts: DiagnosticFields.() -> Unit = {},
+    ) = event(context, id, source, event, address) {
+        facts()
+        failure(error)
     }
 
-    fun header(context: Context): String {
-        val info = try {
-            context.packageManager.getPackageInfo(context.packageName, PackageManager.PackageInfoFlags.of(0))
-        } catch (error: PackageManager.NameNotFoundException) {
-            throw IllegalStateException("Diagnostic package metadata unavailable", error)
-        }
-        return "${safe(context.getString(R.string.app_name))} diagnostics\n" +
-            "package=${safe(context.packageName)} version=${safe(info.versionName)}" +
-            " code=${info.longVersionCode} snapshot_utc=${utc.format(Instant.now())}\n" +
-            "manufacturer=${safe(Build.MANUFACTURER)} model=${safe(Build.MODEL)}" +
-            " sdk=${Build.VERSION.SDK_INT} build=${safe(Build.DISPLAY)}\n" +
-            "Observations are not proof of applied settings. Missing logs do not prove missing system events.\n" +
-            "Async persistence may lose the final events on abrupt process exit. Different pid means a different process.\n"
-    }
-
-    fun dumpJournal(context: Context): String {
-        val snapshot = DiagnosticJournal.snapshot(context)
-        return "retention_entries=${DiagnosticJournal.MAX_ENTRIES}" +
-            " max_line_chars=$MAX_LINE dropped_events=${snapshot.dropped}" +
-            " queue_dropped_events=${snapshot.queueDropped}" +
-            " storage_failures=${snapshot.failures}\n\n[Events]\n" +
-            if (snapshot.lines.isEmpty()) "No events.\n" else snapshot.lines.joinToString("\n", postfix = "\n")
-    }
+    private val eventName = Regex("[a-z][a-z0-9_.]{0,79}")
 }
+
+internal class DiagnosticOperation(
+    context: Context,
+    val source: String,
+    private val address: String?,
+    val id: String = RestoreTrace.id(),
+) {
+    private val context = context.applicationContext
+
+    fun forDevice(address: String) = DiagnosticOperation(context, source, address, id)
+
+    fun event(name: String, facts: DiagnosticFields.() -> Unit = {}) =
+        RestoreTrace.event(context, id, source, name, address, facts)
+
+    fun failure(name: String, error: Throwable, facts: DiagnosticFields.() -> Unit = {}) =
+        RestoreTrace.failure(context, id, source, name, error, address, facts)
+}
+
+internal fun DiagnosticOperation.pauseRejected(paused: Boolean, reason: String) =
+    event("restore.pause_not_persisted") { flag("paused", paused); code("reason", reason) }

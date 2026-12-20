@@ -10,6 +10,7 @@ import android.os.Binder
 import android.os.IBinder
 import android.os.Parcel
 import android.os.Parcelable
+import android.os.SystemClock
 import com.myuverr.codecobo.core.VolumeBehavior
 import org.lsposed.hiddenapibypass.HiddenApiBypass
 import rikka.shizuku.Shizuku
@@ -46,8 +47,20 @@ internal class AbsoluteVolumeAudio(context: Context) {
         else -> VolumeBehavior.OTHER
     }
 
-    fun disable(address: String) {
-        call("setDeviceVolumeBehavior", attributes(address), Variable, caller)
+    fun disable(address: String, receipt: (requested: Int, started: Long, failure: Throwable?) -> Unit) {
+        val device = attributes(address)
+        val requested = Variable
+        val started = SystemClock.elapsedRealtime()
+        try {
+            call("setDeviceVolumeBehavior", device, requested, caller)
+        } catch (error: Exception) {
+            receipt(requested, started, error)
+            throw error
+        } catch (error: LinkageError) {
+            receipt(requested, started, error)
+            throw error
+        }
+        receipt(requested, started, null)
     }
 
     /** The callback identifies transitions, but is not sufficient evidence for a write. */
@@ -102,9 +115,10 @@ internal class AbsoluteVolumeAudio(context: Context) {
         private const val RootUid = 0
         private const val SystemUid = 1000
 
+        fun observeUidSupport(): Boolean? = Shizuku.getUid().takeIf { it >= 0 }?.let { it == ShellUid || it == RootUid }
+
         fun ready(): Boolean = ShizukuBridge.authorized() && runCatching {
-            val uid = Shizuku.getUid()
-            uid == ShellUid || uid == RootUid
+            observeUidSupport() == true
         }.getOrDefault(false)
     }
 }

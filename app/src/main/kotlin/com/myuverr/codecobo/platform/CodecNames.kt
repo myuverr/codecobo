@@ -35,7 +35,9 @@ internal object CodecNames {
             it.equals("INVALID CODEC", ignoreCase = true) || it.startsWith("UNKNOWN CODEC(", ignoreCase = true)
     }
 
-    internal fun lhdcName(id: CodecId?): String? = when (LhdcCodec.fromId(id)) {
+    internal fun lhdcName(id: CodecId?): String? = lhdcVersionName(LhdcCodec.fromId(id))
+
+    internal fun lhdcVersionName(codec: LhdcCodec?): String? = when (codec) {
         LhdcCodec.V1 -> "LHDC V1"
         LhdcCodec.LL -> "LHDC LL"
         LhdcCodec.V1_LL -> "LHDC V1/LL"

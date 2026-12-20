@@ -29,13 +29,18 @@ internal class AbsoluteVolumeWork(
         val effective = saved?.minus(edits.filterValues { !it }.keys)
     }
 
-    class Window(val reason: String, val started: Long, var editAddress: String? = null) {
+    class Window(val id: Long, val reason: String, val started: Long, edit: Edit? = null) {
+        @Volatile var edit = edit
+            private set
+        val editAddress get() = edit?.address
+
+        fun adoptSystemTrigger() { edit = null }
         val deadline = started + WindowBudget
         var outputs: Set<String>? = null
         var successorReason: String? = null
     }
 
-    class Edit internal constructor(val address: String, enabled: Boolean) {
+    class Edit internal constructor(val id: Long, val address: String, enabled: Boolean) {
         val reason = if (enabled) "preference_changed" else "preference_write_failed"
         var reservedUntil = 0L
             internal set
@@ -46,12 +51,15 @@ internal class AbsoluteVolumeWork(
         data object Invalidated : EditRoute
     }
 
+    enum class EditCheck { NOT_ELIGIBLE, ROUTE_INVALIDATED, OUTPUT_UNCONFIRMED, NO_ROUTED_OUTPUT, EDITED_DEVICE_NOT_ROUTED, ROUTE_QUALIFIED }
+
     // The worker takes this lock only for the commit decision, never for a system call.
     private val admission = Any()
     private val state = MutableStateFlow(Preferences())
     val preferences = state.asStateFlow()
     // The same identity owns the pre-save reservation and the post-save check.
     private val edits = mutableMapOf<String, Edit>()
+    private var nextWorkId = 0L
     private var window: Window? = null
     private var runner: Job? = null
     private var expiry: Job? = null
@@ -148,17 +156,18 @@ internal class AbsoluteVolumeWork(
         publish(state.value.copy(records = records, readFailed = records == null))
     }
 
-    fun beginEdit(address: String, enabled: Boolean): Boolean {
+    fun beginEdit(address: String, enabled: Boolean): Edit? {
         val before = state.value
-        val saved = before.saved ?: return false
-        if (address in before.edits || (address in saved) == enabled) return false
-        val prepared = (edits.put(address, Edit(address, enabled))?.reservedUntil ?: 0L) != 0L
+        val saved = before.saved ?: return null
+        if (address in before.edits || (address in saved) == enabled) return null
+        val edit = Edit(++nextWorkId, address, enabled)
+        val prepared = (edits.put(address, edit)?.reservedUntil ?: 0L) != 0L
         publish(before.copy(edits = before.edits + (address to enabled)))
         // Losing the last routed demand ends this episode now; unrelated edits don't retire it.
         val revoked = window?.outputs?.let { address in it && !needed(it) } == true
         if (revoked) discard("preference_revoked")
         if (prepared || revoked) update()
-        return true
+        return edit
     }
 
     fun prepareEdit(address: String, outputs: Set<String>?) {
@@ -184,21 +193,24 @@ internal class AbsoluteVolumeWork(
         foreground: () -> Boolean = { false },
         onAdmitted: () -> Unit = {},
         onOutputUnavailable: () -> Unit = {},
-    ) {
+    ): EditCheck {
         val address = check.address
         fun eligible() = edits[address] === check && state.value.effective?.contains(address) == true &&
             (hosted || requestedUntil > now() || foreground())
 
         try {
-            if (!eligible()) return
+            if (!eligible()) return EditCheck.NOT_ELIGIBLE
             // A preparation reserves hosting, not a route. Decide with evidence valid after persistence.
             val reading = readOutputs()
-            if (!eligible() || reading !is EditRoute.Sample) return
-            if (reading.outputs.isNullOrEmpty()) onOutputUnavailable()
-            else if (address in reading.outputs) {
-                onAdmitted()
-                reconcile(check.reason, editAddress = address)
+            if (!eligible() || reading !is EditRoute.Sample) return EditCheck.ROUTE_INVALIDATED
+            if (reading.outputs.isNullOrEmpty()) {
+                onOutputUnavailable()
+                return if (reading.outputs == null) EditCheck.OUTPUT_UNCONFIRMED else EditCheck.NO_ROUTED_OUTPUT
             }
+            if (address !in reading.outputs) return EditCheck.EDITED_DEVICE_NOT_ROUTED
+            onAdmitted()
+            reconcile(check.reason, edit = check)
+            return EditCheck.ROUTE_QUALIFIED
         } finally {
             if (edits[address] === check) endEdit(address)
         }
@@ -210,7 +222,7 @@ internal class AbsoluteVolumeWork(
 
     /** A refresh adopts an existing window; a new routing episode has its own lifetime. */
     fun reconcile(
-        reason: String, newEpisode: Boolean = false, routeChanged: Boolean = false, editAddress: String? = null,
+        reason: String, newEpisode: Boolean = false, routeChanged: Boolean = false, edit: Edit? = null,
     ) {
         if (state.value.effective?.isEmpty() == true) {
             cancel("no_preference")
@@ -221,10 +233,10 @@ internal class AbsoluteVolumeWork(
         if (newEpisode || previous == null || previous.deadline <= now() ||
             previous.outputs?.let { !needed(it) } == true) {
             discard("superseded")
-            synchronized(admission) { window = Window(reason, now(), editAddress) }
-        } else if (editAddress == null) {
+            synchronized(admission) { window = Window(++nextWorkId, reason, now(), edit) }
+        } else if (edit == null) {
             // A real system trigger may adopt an edit's window before its route has been sampled.
-            previous.editAddress = null
+            previous.adoptSystemTrigger()
             if (routeChanged) previous.successorReason = reason
         }
         update()
@@ -288,7 +300,7 @@ internal class AbsoluteVolumeWork(
     private fun finish(candidate: Window) = synchronized(admission) {
         if (window !== candidate) return@synchronized
         // A merged event that outlived the sampling budget gets one fresh window, not a renewed budget.
-        window = candidate.successorReason?.let { Window(it, now()) }
+        window = candidate.successorReason?.let { Window(++nextWorkId, it, now()) }
     }
 
     private fun discard(reason: String) {

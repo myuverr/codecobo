@@ -2,9 +2,7 @@
 
 package com.myuverr.codecobo.core
 
-import android.annotation.SuppressLint
 import android.bluetooth.BluetoothCodecConfig
-import android.bluetooth.BluetoothCodecType
 import java.io.Serializable
 
 internal const val LHDC_ADAPTIVE_LEVEL = 9
@@ -71,18 +69,12 @@ enum class LhdcCodec(internal val levels: List<Int> = emptyList()) {
             fromId(id)?.let { it == version } ?: allowsNameFallback(id)
 
         @Suppress("DEPRECATION") // Compare protocol constants without looking up platform fields.
-        @SuppressLint("InlinedApi")
-        private fun allowsNameFallback(id: CodecId?): Boolean = when (val key = id?.key) {
+        private fun allowsNameFallback(id: CodecId?): Boolean = when (id) {
             null -> false
             // OEM-specific legacy indices above LDAC do not reliably identify a codec.
-            is CodecId.Legacy -> key.type > BluetoothCodecConfig.SOURCE_CODEC_TYPE_LDAC &&
-                CodecId.legacyOrNull(key.type) != null
-            is CodecId.Extended -> when (key.id) {
-                BluetoothCodecType.CODEC_ID_SBC, BluetoothCodecType.CODEC_ID_AAC,
-                BluetoothCodecType.CODEC_ID_APTX, BluetoothCodecType.CODEC_ID_APTX_HD,
-                BluetoothCodecType.CODEC_ID_SONY_LDAC, BluetoothCodecType.CODEC_ID_OPUS -> false
-                else -> true
-            }
+            is CodecId.Legacy -> id.type > BluetoothCodecConfig.SOURCE_CODEC_TYPE_LDAC &&
+                CodecId.legacyOrNull(id.type) != null
+            is CodecId.Extended -> !isStandardExtendedA2dpCodec(id)
         }
 
         private fun fromName(name: String?): LhdcCodec? {

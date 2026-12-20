@@ -3,7 +3,7 @@
     <string name="settings_access">权限与访问</string>
     <string name="settings_background_section">后台与通知</string>
     <string name="settings_status">常驻状态通知</string>
-    <string name="settings_diagnostics">后台记录</string>
+    <string name="settings_diagnostics">日志与诊断</string>
     <string name="settings_appearance_section">外观</string>
     <string name="settings_theme">主题</string>
     <string name="settings_language">语言</string>
@@ -29,10 +29,6 @@
     <string name="settings_battery_on">已加入白名单</string>
     <string name="settings_battery_off">未加入白名单</string>
     <string name="settings_unreadable">暂不可读</string>
-    <string name="settings_trace_clear_title">清空日志？</string>
-    <string name="settings_trace_clear_hint">仅清空日志，保留耳机配置、开关偏好和恢复结果。</string>
-    <string name="settings_trace_clear_pending">清空日志比预期慢，请稍候。</string>
-    <string name="settings_trace_clear_failed">无法清空日志，请重试。</string>
     <string name="settings_tool">调整蓝牙音频编解码器参数，按设备保存并自动恢复配置</string>
     <string name="settings_version">版本 %1$s</string>
     <string name="settings_licenses">开源许可</string>

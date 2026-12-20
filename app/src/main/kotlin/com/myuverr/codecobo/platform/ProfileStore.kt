@@ -9,17 +9,24 @@ import com.myuverr.codecobo.core.CodecState
 import com.myuverr.codecobo.core.DeviceProfile
 import com.myuverr.codecobo.core.v5Tag
 import com.myuverr.codecobo.core.withLhdcTag
-import java.text.DateFormat
-import java.util.Date
 import java.util.Locale
 import java.util.concurrent.CancellationException
 import java.util.function.BooleanSupplier
 
 internal data class ProfileDiagnostics(
-    val paused: Boolean,
-    val hasBackgroundError: Boolean,
+    val state: RestoreState,
     val rows: List<ProfileDiagnosticRow>,
 )
+
+internal enum class RestoreEligibility { PENDING, PAUSED, NO_PROFILE, DISCONNECTED, ALREADY_ATTEMPTED, DISABLED, INVALID_PROFILE, NO_PENDING_SESSION }
+internal enum class RestoreAvailability { ACTIVE, PAUSED, NO_ENABLED_PROFILES }
+internal enum class RestoreFinalization { NO_LONGER_CURRENT, ELIGIBLE, QUALITY_UPDATED }
+
+internal data class RestoreCandidate(
+    val eligibility: RestoreEligibility, val session: Long? = null, val revision: Long? = null,
+) {
+    val pendingSession: Long get() = if (eligibility == RestoreEligibility.PENDING) requireNotNull(session) else 0L
+}
 
 /** Synchronous operations belong on workers; UI consumes facts() and never waits for database I/O. */
 class ProfileStore(context: Context) {
@@ -33,8 +40,12 @@ class ProfileStore(context: Context) {
         return persistence.access { it.profile(address)?.profile() }
     }
 
-    fun active(): Boolean = persistence.access { dao ->
-        !checkNotNull(dao.state()).paused && dao.enabledProfiles().any { it.profile() != null }
+    internal fun restoreAvailability(): RestoreAvailability = persistence.access { dao ->
+        when {
+            checkNotNull(dao.state()).paused -> RestoreAvailability.PAUSED
+            dao.enabledProfiles().any { it.profile() != null } -> RestoreAvailability.ACTIVE
+            else -> RestoreAvailability.NO_ENABLED_PROFILES
+        }
     }
 
     internal fun activeFor(value: String?): Boolean {
@@ -50,14 +61,14 @@ class ProfileStore(context: Context) {
         codecName: String,
         target: CodecRequest,
         eligible: BooleanSupplier,
-    ): Boolean {
-        val address = address(value) ?: return false
+    ): Long? {
+        val address = address(value) ?: return null
         return persistence.access(changed = true) { dao ->
-            if (!eligible.asBoolean) return@access false
+            if (!eligible.asBoolean) return@access null
             val stored = dao.profile(address)
             val previous = stored?.profile()
             val next = StoredProfile.from(address, name, codecName, target, enabled = true, revision = 0)
-                ?: return@access false
+                ?: return@access null
             val revision = if (previous?.enabled == true && CodecRules.sameSavedTarget(previous.request, target)) {
                 if (next.quality != stored.quality) dao.put(stored.copy(quality = next.quality))
                 previous.revision
@@ -70,7 +81,7 @@ class ProfileStore(context: Context) {
             }
             dao.markConnectionHandled(address, revision)
             if (!eligible.asBoolean) throw CancellationException("Profile request expired")
-            true
+            revision
         }
     }
 
@@ -102,15 +113,24 @@ class ProfileStore(context: Context) {
         return persistence.access(changed = true) { dao ->
             if (dao.deleteProfile(address, revision) == 0) return@access false
             dao.deleteSession(address)
-            dao.deleteResult(address)
             true
         }
     }
 
-    fun setPaused(value: Boolean) {
-        persistence.access(changed = true) { dao ->
-            val state = checkNotNull(dao.state())
-            if (state.paused != value) dao.put(state.copy(paused = value))
+    internal fun setPaused(value: Boolean, diagnostic: DiagnosticOperation) {
+        val changed = try {
+            persistence.access(changed = true) { dao ->
+                val state = checkNotNull(dao.state())
+                val different = state.paused != value
+                if (different) dao.put(state.copy(paused = value))
+                different
+            }
+        } catch (failure: RuntimeException) {
+            diagnostic.failure("restore.pause_commit_unconfirmed", failure) { flag("paused", value) }
+            throw failure
+        }
+        diagnostic.event("restore.pause_committed") {
+            flag("paused", value); flag("changed", changed)
         }
     }
 
@@ -134,19 +154,21 @@ class ProfileStore(context: Context) {
         }
     }
 
-    fun pendingRestoreSession(value: String?): Long {
-        val address = address(value) ?: return 0
+    internal fun restoreCandidate(value: String?): RestoreCandidate {
+        val address = address(value) ?: return RestoreCandidate(RestoreEligibility.NO_PROFILE)
         return persistence.access { dao ->
-            if (checkNotNull(dao.state()).paused) return@access 0
-            val profile = dao.profile(address) ?: return@access 0
-            pendingSession(profile, dao.session(address))
+            if (checkNotNull(dao.state()).paused) return@access RestoreCandidate(RestoreEligibility.PAUSED)
+            val profile = dao.profile(address) ?: return@access RestoreCandidate(RestoreEligibility.NO_PROFILE)
+            restoreCandidate(profile, dao.session(address))
         }
     }
 
-    fun hasPendingRestore(): Boolean = persistence.access { dao ->
-        if (checkNotNull(dao.state()).paused) return@access false
+    internal fun anyPendingRestore(): RestoreEligibility = persistence.access { dao ->
+        if (checkNotNull(dao.state()).paused) return@access RestoreEligibility.PAUSED
         val sessions = dao.connectedSessions().associateBy(StoredSession::address)
-        sessions.isNotEmpty() && dao.enabledProfiles().any { pendingSession(it, sessions[it.address]) != 0L }
+        if (sessions.isNotEmpty() && dao.enabledProfiles().any {
+            restoreCandidate(it, sessions[it.address]).pendingSession != 0L
+        }) RestoreEligibility.PENDING else RestoreEligibility.NO_PENDING_SESSION
     }
 
     fun resetConnections() { persistence.access { it.deleteSessions() } }
@@ -192,33 +214,23 @@ class ProfileStore(context: Context) {
         }
     }
 
-    internal fun recordResult(
-        value: String, generation: Long, revision: Long, message: String, actual: CodecState?,
-        eligible: BooleanSupplier,
-    ): Boolean {
-        val address = address(value) ?: return false
+    internal fun finishRestore(
+        value: String, generation: Long, revision: Long, actual: CodecState?, eligible: BooleanSupplier,
+    ): RestoreFinalization {
+        val address = address(value) ?: return RestoreFinalization.NO_LONGER_CURRENT
         val observation = actual?.takeIf { it.v5Tag != null }
         return try {
             persistence.transact { dao, needsFacts ->
-                dao.recordCurrentResult(address, generation, revision, message, observation, needsFacts, eligible)
+                dao.completeCurrentRestore(address, generation, revision, observation, needsFacts, eligible)
             }
         } catch (_: CancellationException) {
-            false
+            RestoreFinalization.NO_LONGER_CURRENT
         }
     }
 
-    internal fun diagnosticSnapshot(): ProfileDiagnostics = persistence.access { dao ->
+    internal fun diagnosticSnapshot(): ProfileDiagnostics = persistence.transact { dao, _ ->
         val state = checkNotNull(dao.state())
-        ProfileDiagnostics(state.paused, state.backgroundError.isNotEmpty(), dao.diagnosticRows())
-    }
-
-    fun backgroundError(message: String?, eligible: BooleanSupplier = BooleanSupplier { true }) {
-        persistence.execute {
-            persistence.access { dao ->
-                val updated = checkNotNull(dao.state()).copy(backgroundError = bounded(message))
-                if (eligible.asBoolean) dao.put(updated)
-            }
-        }
+        ProfileDiagnostics(state, dao.diagnosticRows()) to null
     }
 
     companion object {
@@ -229,9 +241,15 @@ class ProfileStore(context: Context) {
     }
 }
 
-private fun pendingSession(profile: StoredProfile, session: StoredSession?): Long {
-    if (session == null || !session.pending(profile.revision) || !profile.enabled || profile.profile() == null) return 0
-    return session.generation
+private fun restoreCandidate(profile: StoredProfile, session: StoredSession?): RestoreCandidate {
+    val eligibility = when {
+        session == null || !session.connected -> RestoreEligibility.DISCONNECTED
+        !session.pending(profile.revision) -> RestoreEligibility.ALREADY_ATTEMPTED
+        !profile.enabled -> RestoreEligibility.DISABLED
+        profile.profile() == null -> RestoreEligibility.INVALID_PROFILE
+        else -> RestoreEligibility.PENDING
+    }
+    return RestoreCandidate(eligibility, session?.generation, profile.revision)
 }
 
 private fun ProfileDao.currentSession(profile: DeviceProfile?, generation: Long, revision: Long): StoredSession? {
@@ -247,25 +265,21 @@ private fun StoredProfile.withObservedQuality(request: CodecRequest, actual: Cod
     return copy(quality = word)
 }
 
-/** Runs inside ProfileStore's transaction so the result and observed quality commit together. */
-internal fun ProfileDao.recordCurrentResult(
-    address: String, generation: Long, revision: Long, message: String, observation: CodecState?,
+/** The caller may refresh only if this exact connection and revision are still current. */
+internal fun ProfileDao.completeCurrentRestore(
+    address: String, generation: Long, revision: Long, observation: CodecState?,
     needsFacts: Boolean, eligible: BooleanSupplier,
-): Pair<Boolean, ProfileFacts?> {
-    fun declined() = false to if (needsFacts) readFacts() else null
+): Pair<RestoreFinalization, ProfileFacts?> {
+    fun declined() = RestoreFinalization.NO_LONGER_CURRENT to if (needsFacts) readFacts() else null
 
     val stored = profile(address) ?: return declined()
     val profile = stored.profile() ?: return declined()
     if (currentSession(profile, generation, revision) == null) return declined()
-    val timestamp = DateFormat.getDateTimeInstance().format(Date())
     if (!eligible.asBoolean) return declined()
-    put(StoredResult(address, "$timestamp\n${bounded(message)}"))
     val qualityUpdate = observation?.let { stored.withObservedQuality(profile.request, it) }
     qualityUpdate?.let(::put)
     val facts = if (qualityUpdate != null || needsFacts) readFacts() else null
-    // Check after snapshot SQL and decoding, before Room can commit the result or publish its facts.
-    if (!eligible.asBoolean) throw CancellationException("Restore result expired")
-    return true to facts
+    // Snapshot SQL and decoding may outlive the lease. Check before Room commits or publishes facts.
+    if (!eligible.asBoolean) throw CancellationException("Restore finalization expired")
+    return (if (qualityUpdate == null) RestoreFinalization.ELIGIBLE else RestoreFinalization.QUALITY_UPDATED) to facts
 }
-
-private fun bounded(value: String?) = value.orEmpty().take(2048)

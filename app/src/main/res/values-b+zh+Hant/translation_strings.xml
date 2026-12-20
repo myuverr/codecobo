@@ -168,7 +168,6 @@
     <string name="notice_access_request_failed">未取得 Shizuku 授權，可在 Shizuku 管理器中授予權限。</string>
     <string name="notice_version_unknown">版本未知</string>
     <string name="notice_association_read_failed">無法讀取裝置關聯，請重新整理後再試。</string>
-    <string name="notice_read_failed">無法讀取記錄，請重新整理後再試。</string>
     <string name="notice_pending_codec">轉碼器 %1$s</string>
     <string name="notice_pending_rate">取樣率 %1$s</string>
     <string name="notice_pending_bits">位元深度 %1$s</string>
@@ -202,7 +201,7 @@
     <string name="settings_access">權限與存取</string>
     <string name="settings_background_section">背景執行與通知</string>
     <string name="settings_status">常駐狀態通知</string>
-    <string name="settings_diagnostics">活動記錄</string>
+    <string name="settings_diagnostics">記錄與診斷</string>
     <string name="settings_appearance_section">外觀</string>
     <string name="settings_theme">主題</string>
     <string name="settings_language">語言</string>
@@ -228,10 +227,6 @@
     <string name="settings_battery_on">已排除最佳化</string>
     <string name="settings_battery_off">未排除最佳化</string>
     <string name="settings_unreadable">無法取得</string>
-    <string name="settings_trace_clear_title">要清除記錄嗎？</string>
-    <string name="settings_trace_clear_hint">只會清除記錄，已儲存的設定、偏好與還原結果都會保留。</string>
-    <string name="settings_trace_clear_pending">清除記錄比預期久，請稍候。</string>
-    <string name="settings_trace_clear_failed">無法清除記錄，請再試一次。</string>
     <string name="settings_tool">調整藍牙音訊轉碼器參數，依裝置儲存並自動還原設定</string>
     <string name="settings_version">版本 %1$s</string>
     <string name="settings_licenses">開放原始碼授權</string>
@@ -243,7 +238,12 @@
     <string name="access_mode_system">系統存取</string>
     <string name="saved_profiles_section">已儲存的設定</string>
     <string name="profile_delete">刪除編碼設定</string>
-    <string name="restore_diagnostics_copy">複製記錄</string>
-    <string name="restore_diagnostics_clear">清除記錄</string>
+    <string name="diagnostics_export">匯出記錄</string>
+    <string name="diagnostics_clear">清除記錄</string>
+    <string name="diagnostics_clear_title">要清除所有記錄嗎？</string>
+    <string name="diagnostics_export_failed">無法匯出記錄，請再試一次。</string>
+    <string name="diagnostics_clear_failed">無法清除記錄，請再試一次。</string>
+    <string name="diagnostics_clear_pending">仍在清除記錄…</string>
+    <string name="diagnostics_exporting">正在匯出…</string>
     <string name="notice_status_nearby_required">請先允許存取附近裝置，再開啟狀態通知。</string>
 </resources>
