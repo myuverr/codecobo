@@ -2,49 +2,38 @@
 
 package com.myuverr.codecobo.ui.settings
 
-import java.util.concurrent.RejectedExecutionException
+import android.app.ApplicationExitInfo
+import com.myuverr.codecobo.platform.DiagnosticHistoryRead
+import com.myuverr.codecobo.platform.DiagnosticJournal
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertTrue
+import org.junit.Assert.*
 import org.junit.Test
 
 class DiagnosticsReaderTest {
-    @Test fun `unavailable journal still gives a fresh copyable report with current observations`() = runBlocking {
-        for (failure in listOf(RejectedExecutionException(), IllegalStateException("journal unavailable"))) {
-            val report = readDiagnosticReport(
-                header = "Codecobo diagnostics\nsnapshot_utc=now\n",
-                readJournal = { throw failure },
-                readCurrentDetails = {
-                    DiagnosticReport.Ready("[Associations]\ncount=2\n[Saved configurations]\nrevision=4\n")
-                },
-            )
-            assertTrue(report.incomplete)
-            assertTrue(report.text.contains("snapshot_utc=now"))
-            assertTrue(report.text.contains("log_read=unavailable"))
-            assertTrue(report.text.contains("count=2\n[Saved configurations]\nrevision=4"))
-            assertFalse(report.text.contains("No events."))
+    @Test fun `Android enum display keeps both known values and unknown vendor codes`() {
+        assertEquals("FREEZER(14)", androidDiagnosticValue(ApplicationExitInfo.REASON_FREEZER, exitReasonNames))
+        assertEquals("998", androidDiagnosticValue(998, exitReasonNames))
+        assertEquals("unknown", androidDiagnosticValue(null, exitReasonNames))
+    }
+
+    @Test fun `journal failures are reported as missing evidence rather than an empty history`() = runBlocking {
+        for (reason in DiagnosticJournal.SnapshotFailure.entries) {
+            assertEquals(DiagnosticHistoryRead.Unavailable(reason),
+                readDiagnosticJournal { throw DiagnosticJournal.SnapshotUnavailable(reason) })
         }
     }
 
     @Test fun `cancelled journal reads do not continue collecting current details`() = runBlocking {
-        for (failure in listOf(CancellationException(), IllegalStateException("snapshot interrupted"))) {
+        for (failure in listOf(CancellationException(), DiagnosticJournal.SnapshotUnavailable(DiagnosticJournal.SnapshotFailure.INTERRUPTED))) {
             var readDetails = false
             launch {
-                readDiagnosticReport(
-                    header = "",
-                    readJournal = {
-                        if (failure !is CancellationException) currentCoroutineContext().cancel()
-                        throw failure
-                    },
-                    readCurrentDetails = {
-                        readDetails = true
-                        DiagnosticReport.Ready("should not be read")
-                    },
-                )
+                if (failure !is CancellationException) currentCoroutineContext().cancel()
+                readDiagnosticJournal { throw failure }
+                readDetails = true
             }.join()
             assertFalse(readDetails)
         }

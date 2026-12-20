@@ -3,6 +3,11 @@
     <string name="access_mode_system">系统方式</string>
     <string name="saved_profiles_section">已保存配置</string>
     <string name="profile_delete">删除编码配置</string>
-    <string name="restore_diagnostics_copy">复制记录</string>
-    <string name="restore_diagnostics_clear">清空日志</string>
+    <string name="diagnostics_export">导出日志</string>
+    <string name="diagnostics_clear">清空日志</string>
+    <string name="diagnostics_clear_title">清空所有日志？</string>
+    <string name="diagnostics_export_failed">无法导出日志，请重试。</string>
+    <string name="diagnostics_clear_failed">无法清空日志，请重试。</string>
+    <string name="diagnostics_clear_pending">仍在清空日志…</string>
+    <string name="diagnostics_exporting">正在导出…</string>
 </resources>

@@ -31,19 +31,28 @@ internal object StatusNotifications {
         if (safe != error(context)) preferences(context).edit { putString("error", safe) }
     }
 
+    data class SystemVisibility(val appAllowed: Boolean, val channelImportance: Int?) {
+        val allowsStatus get() = appAllowed && channelImportance != NotificationManager.IMPORTANCE_NONE
+    }
+
+    fun observeVisibility(manager: NotificationManager): SystemVisibility {
+        val channel = manager.getNotificationChannel(CHANNEL)
+        return SystemVisibility(manager.areNotificationsEnabled(), channel?.importance)
+    }
+
+    fun hasPostPermission(context: Context): Boolean =
+        context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
+
     /** False means blocked; a failed query must not revoke an enabled preference. */
     fun visible(context: Context): Boolean {
-        if (context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED)
-            return false
+        if (!hasPostPermission(context)) return false
         val manager = checkNotNull(context.getSystemService(NotificationManager::class.java)) {
             "Notification manager unavailable"
         }
-        val channel = manager.getNotificationChannel(CHANNEL)
-        return manager.areNotificationsEnabled() && channel?.importance != NotificationManager.IMPORTANCE_NONE
+        return observeVisibility(manager).allowsStatus
     }
 
-    fun nearby(context: Context): Boolean =
-        context.checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT) == PackageManager.PERMISSION_GRANTED
+    fun nearby(context: Context): Boolean = BackgroundStatus.hasNearbyPermission(context)
 
     fun start(context: Context): Boolean {
         if (enabled(context)) return ensureRunning(context)

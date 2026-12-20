@@ -3,11 +3,11 @@
 package com.myuverr.codecobo.ui.management
 
 import android.companion.AssociationInfo
-import android.companion.CompanionDeviceManager
 import android.content.Context
 import android.content.pm.PackageManager
 import com.myuverr.codecobo.R
 import com.myuverr.codecobo.platform.BatterySettings
+import com.myuverr.codecobo.platform.CompanionAssociations
 import com.myuverr.codecobo.platform.ProfileStore
 
 class ManagementReader(context: Context) {
@@ -27,12 +27,12 @@ class ManagementReader(context: Context) {
     }
 }
 
-internal data class AssociationRead(val records: List<AssociationInfo>, val error: String? = null)
+private data class AssociationRead(val records: List<AssociationInfo>, val error: String? = null)
 
-internal fun readOwnAssociations(context: Context): AssociationRead = try {
-    val manager = context.getSystemService(CompanionDeviceManager::class.java)
-    if (manager == null) AssociationRead(emptyList(), "unavailable")
-    else AssociationRead(manager.myAssociations)
+private fun readOwnAssociations(context: Context): AssociationRead = try {
+    val records = CompanionAssociations.readOwn(context)
+    if (records == null) AssociationRead(emptyList(), "unavailable")
+    else AssociationRead(records)
 } catch (error: RuntimeException) {
     AssociationRead(emptyList(), "failed exception=${error.javaClass.name}")
 }

@@ -15,9 +15,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.compose.LocalLifecycleOwner
-import androidx.lifecycle.repeatOnLifecycle
 import com.myuverr.codecobo.R
 import com.myuverr.codecobo.controller.ScreenState
 import com.myuverr.codecobo.platform.DiagnosticJournal
@@ -37,6 +34,7 @@ internal class SettingsPanel(
     private val context: Context,
     private val actions: Actions,
     private val profileFacts: StateFlow<ProfileObservation>,
+    private val diagnostics: DiagnosticsViewModel,
 ) : AutoCloseable {
     interface Actions {
         fun nearby()
@@ -44,7 +42,7 @@ internal class SettingsPanel(
         fun notification(enabled: Boolean)
         fun batterySettings()
         fun refreshManagement()
-        fun copy(title: String, text: String)
+        fun exportLogs()
         fun themeSaveFailed()
         fun openProjectLink(url: String)
     }
@@ -78,23 +76,6 @@ internal class SettingsPanel(
         var sheet by rememberSaveable(route) {
             mutableStateOf(if (route == SettingsRoute.ACCESS_WITH_MODE) Sheet.MODE else null)
         }
-        val diagnostics = if (route == SettingsRoute.DIAGNOSTICS && isActive()) {
-            val lifecycle = LocalLifecycleOwner.current.lifecycle
-            val loader = remember {
-                DiagnosticsLoader(DiagnosticsReader(context)::read, DiagnosticJournal.clears.receipts) {
-                    DiagnosticJournal.clear(context)
-                }
-            }
-            LaunchedEffect(loader, lifecycle) {
-                lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
-                    loader.refresh()
-                    loader.loadOnRequests()
-                }
-            }
-            loader
-        } else null
-        fun activeDiagnostics() = diagnostics?.takeIf { isActive() }
-
         when (route) {
             SettingsRoute.ROOT -> SettingsScreen(
                 state, data.version, theme, onNavigate, actions::notification,
@@ -114,17 +95,21 @@ internal class SettingsPanel(
                 val profiles by profileFacts.collectAsState()
                 RecordsScreen(data, profiles, onBack, actions::refreshManagement) { onOpenRecord(it.address, it.id) }
             }
-            SettingsRoute.DIAGNOSTICS -> DiagnosticsScreen(
-                diagnostics?.state?.collectAsState()?.value ?: DiagnosticsPage(),
-                onBack = onBack,
-                onRefresh = { activeDiagnostics()?.refresh() },
-                onCopy = { visible ->
-                    if (activeDiagnostics()?.state?.value?.report == visible) {
-                        actions.copy(context.getString(R.string.settings_diagnostics), visible.text)
-                    }
-                },
-                onClear = { if (activeDiagnostics()?.state?.value?.canClear == true) sheet = Sheet.CLEAR_TRACE },
-            )
+            SettingsRoute.DIAGNOSTICS -> {
+                val receipts = DiagnosticJournal.clears.receipts
+                val clear by produceState(DiagnosticClearStatus.IDLE, receipts) {
+                    observeDiagnosticClears(receipts) { value = it }
+                }
+                DiagnosticsScreen(
+                    export = diagnostics.export,
+                    clear = clear,
+                    onBack = onBack,
+                    onExport = { if (isActive()) actions.exportLogs() },
+                    onClear = {
+                        if (isActive() && receipts.value?.isCompleted != false) sheet = Sheet.CLEAR_TRACE
+                    },
+                )
+            }
             SettingsRoute.ABOUT -> AboutScreen(
                 data.version, onBack, onNavigate, actions::openProjectLink, onOpenLicense,
             )
@@ -135,7 +120,13 @@ internal class SettingsPanel(
             SettingsRoute.PRIVACY -> PrivacyScreen(onBack)
         }
         sheet?.let {
-            SettingsSheet(it, theme, onClearDiagnostics = { activeDiagnostics()?.clear() }) { sheet = null }
+            SettingsSheet(it, theme, onClearDiagnostics = {
+                if (sheet == Sheet.CLEAR_TRACE && route == SettingsRoute.DIAGNOSTICS && isActive()) {
+                    // Consume the saveable confirmation before submitting, even if the activity is recreated.
+                    sheet = null
+                    DiagnosticJournal.clear(context)
+                }
+            }) { sheet = null }
         }
     }
 
@@ -155,7 +146,7 @@ internal class SettingsPanel(
                     Sheet.THEME -> R.string.settings_theme
                     Sheet.MODE -> R.string.settings_mode
                     Sheet.LANGUAGE -> R.string.settings_language
-                    Sheet.CLEAR_TRACE -> R.string.settings_trace_clear_title
+                    Sheet.CLEAR_TRACE -> R.string.diagnostics_clear_title
                 }), style = MaterialTheme.typography.titleLarge)
                 when (value) {
                     Sheet.THEME -> Column(Modifier.selectableGroup(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -191,9 +182,11 @@ internal class SettingsPanel(
                         dismissSheet()
                     }
                     Sheet.CLEAR_TRACE -> {
-                        PageNote(stringResource(R.string.settings_trace_clear_hint))
-                        Button({ dismissSheet(); onClearDiagnostics() }, Modifier.fillMaxWidth().testTag("confirm-clear-diagnostics")) {
-                            Text(stringResource(R.string.restore_diagnostics_clear))
+                        Button(
+                            onClick = onClearDiagnostics,
+                            modifier = Modifier.fillMaxWidth().testTag("confirm-clear-diagnostics"),
+                        ) {
+                            Text(stringResource(R.string.diagnostics_clear))
                         }
                     }
                 }
