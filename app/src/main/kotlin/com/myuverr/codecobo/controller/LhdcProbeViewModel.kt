@@ -14,6 +14,7 @@ import com.myuverr.codecobo.R
 import com.myuverr.codecobo.core.WriteArbiter
 import com.myuverr.codecobo.platform.BluetoothRuntime
 import com.myuverr.codecobo.platform.CompanionAssociations
+import com.myuverr.codecobo.platform.DiagnosticOperation
 import com.myuverr.codecobo.platform.LhdcProbeReportStore
 import java.util.concurrent.Executors
 
@@ -80,11 +81,16 @@ internal class LhdcProbeViewModel(private val app: Application) : AndroidViewMod
 
     fun start(owner: Sheet): Boolean {
         if (sheet !== owner || running != null || owner.clearing) return false
-        val lease = WriteArbiter.SHARED.probe() ?: return false
+        val diagnostic = DiagnosticOperation(app, "lhdc_probe", owner.address)
+        val lease = WriteArbiter.SHARED.probe() ?: run {
+            diagnostic.event("probe.not_admitted") { code("reason", "write_lease_unavailable") }
+            return false
+        }
         val runtime = try {
             BluetoothRuntime.acquire(app) {}
         } catch (failure: RuntimeException) {
             lease.close()
+            diagnostic.failure("probe.runtime_unavailable", failure)
             return false
         }
         val bluetooth = runtime.repository()
@@ -95,19 +101,35 @@ internal class LhdcProbeViewModel(private val app: Application) : AndroidViewMod
             ownsConnection = {
                 lease.current() && bluetooth.connectionGeneration == connection
             },
-            associated = { bluetooth.hasPermission() && associations.associated(address) },
+            associated = {
+                val nearby = bluetooth.hasPermission()
+                val observed = if (nearby) associations.association(address) else null
+                val associated = observed == CompanionAssociations.Observation.ASSOCIATED
+                if (!associated) diagnostic.event("probe.association_unavailable") {
+                    flag("nearby", nearby); choice("association", observed)
+                }
+                associated
+            },
+            diagnostic = diagnostic,
         )
         run = task
+        diagnostic.event("probe.accepted") { number("generation", connection) }
         running = Running(LhdcProbePhase.Preparing)
         bluetooth.notifyChanged()
         worker.execute {
             var outcome = LhdcProbeOutcome(ProbeReportOutcome.INCOMPLETE, ProbeRestoreOutcome.NO_WRITE)
             try {
                 val operation = bluetooth.operation(address, authorized = task::authorized,
-                    admitSetter = task::admitSetter, onDisconnected = task::disconnected, current = task::operationCurrent)
+                    admitSetter = task::admitSetter, onDisconnected = task::disconnected,
+                    diagnostic = diagnostic, current = task::operationCurrent)
                 var lastPhase: LhdcProbePhase = LhdcProbePhase.Preparing
                 outcome = task.execute(operation, { bluetooth.read(address) }, { scan, begin ->
-                    LhdcProbeReportStore.get(app).publish(address, System.currentTimeMillis(), scan, begin)
+                    val revision = System.currentTimeMillis()
+                    LhdcProbeReportStore.get(app).publish(address, revision, scan, begin).also { publication ->
+                        diagnostic.event("probe.publication_returned") {
+                            choice("result", publication); number("candidate_revision_ms", revision)
+                        }
+                    }
                 }) { phase ->
                     if (phase != lastPhase) {
                         lastPhase = phase

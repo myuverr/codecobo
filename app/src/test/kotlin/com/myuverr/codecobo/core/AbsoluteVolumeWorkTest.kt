@@ -21,6 +21,7 @@ import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.yield
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNotSame
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
@@ -69,7 +70,7 @@ class AbsoluteVolumeWorkTest {
     @Test fun `a route sampled before saving reserves hosting but cannot admit an edit check`() = runBlocking {
         Fixture(this).use { f ->
             f.work.loadResult(emptyMap())
-            assertTrue(f.work.beginEdit("A", enabled = true))
+            assertNotNull(f.work.beginEdit("A", enabled = true))
             f.work.prepareEdit("A", setOf("A"))
             f.work.attachHost {}
 
@@ -89,11 +90,12 @@ class AbsoluteVolumeWorkTest {
             val outputs = setOf("B")
             f.work.loadResult(mapOf("B" to null))
 
-            assertTrue(f.work.beginEdit("A", enabled = true))
+            assertNotNull(f.work.beginEdit("A", enabled = true))
             f.work.prepareEdit("A", outputs)
             val check = checkNotNull(f.work.finishEdit("A", mapOf("A" to null, "B" to null)))
-            f.work.checkEdit(check, readOutputs = { EditRoute.Sample(outputs) },
+            val admission = f.work.checkEdit(check, readOutputs = { EditRoute.Sample(outputs) },
                 foreground = { true }, onAdmitted = { error("Not the output of this edit") })
+            assertEquals(AbsoluteVolumeWork.EditCheck.EDITED_DEVICE_NOT_ROUTED, admission)
             assertEquals(0, f.serviceStarts)
             assertFalse(f.work.busy)
             f.work.reconcile("media_policy_changed")
@@ -112,7 +114,7 @@ class AbsoluteVolumeWorkTest {
             f.work.reconcile("connection")
             val window = f.take().apply { outputs = routed }
 
-            assertTrue(f.work.beginEdit("A", enabled = false))
+            assertNotNull(f.work.beginEdit("A", enabled = false))
             assertNull(f.work.finishEdit("A", mapOf("B" to null)))
             assertTrue(f.work.current(window))
             assertTrue(f.work.needed(routed))
@@ -140,7 +142,7 @@ class AbsoluteVolumeWorkTest {
             }
             try {
                 withTimeout(5_000) { probing.await() }
-                assertTrue(f.work.beginEdit("A", enabled = false))
+                assertNotNull(f.work.beginEdit("A", enabled = false))
                 assertFalse(f.work.needed(setOf("A")))
                 f.completeEdit("A", null, setOf("A"))
                 assertTrue(f.work.needed(setOf("A")))
@@ -218,7 +220,7 @@ class AbsoluteVolumeWorkTest {
         for (hostAllowed in listOf(true, false)) {
             Fixture(this).use { f ->
                 f.work.loadResult(emptyMap())
-                assertTrue(f.work.beginEdit("A", enabled = true))
+                assertNotNull(f.work.beginEdit("A", enabled = true))
                 f.work.prepareEdit("A", setOf("A"))
                 val preparationHost = f.work.attachHost {}
                 f.time = 3_000
@@ -240,7 +242,7 @@ class AbsoluteVolumeWorkTest {
     @Test fun `a user edit requests service before storage and waits for service before any check`() = runBlocking {
         Fixture(this).use { f ->
             f.work.loadResult(emptyMap())
-            assertTrue(f.work.beginEdit("A", enabled = true))
+            assertNotNull(f.work.beginEdit("A", enabled = true))
             f.work.prepareEdit("A", setOf("A"))
             assertEquals(1, f.serviceStarts)
 
@@ -254,6 +256,7 @@ class AbsoluteVolumeWorkTest {
             assertEquals("A", window.editAddress)
             f.work.reconcile("media_policy_changed")
             assertNull(window.editAddress)
+            assertNull(window.edit)
             assertTrue(f.work.needed(setOf("A")))
         }
     }
@@ -261,7 +264,7 @@ class AbsoluteVolumeWorkTest {
     @Test fun `a suspended edit check cannot claim a later preference for the same address`() = runBlocking {
         Fixture(this).use { f ->
             f.work.loadResult(emptyMap())
-            assertTrue(f.work.beginEdit("A", enabled = true))
+            assertNotNull(f.work.beginEdit("A", enabled = true))
             val first = checkNotNull(f.work.finishEdit("A", mapOf("A" to null)))
             val reading = CompletableDeferred<Unit>()
             val outputs = CompletableDeferred<Set<String>>()
@@ -270,9 +273,9 @@ class AbsoluteVolumeWorkTest {
             }
             withTimeout(5_000) { reading.await() }
 
-            assertTrue(f.work.beginEdit("A", enabled = false))
+            assertNotNull(f.work.beginEdit("A", enabled = false))
             assertNull(f.work.finishEdit("A", emptyMap()))
-            assertTrue(f.work.beginEdit("A", enabled = true))
+            assertNotNull(f.work.beginEdit("A", enabled = true))
             val latest = checkNotNull(f.work.finishEdit("A", mapOf("A" to null)))
             outputs.complete(setOf("A"))
             old.await()
@@ -320,7 +323,7 @@ class AbsoluteVolumeWorkTest {
         Fixture(this) { task -> if (task.editAddress == "B") exitEdit.await() else awaitCancellation() }.use { f ->
             f.work.loadResult(mapOf("A" to null))
             f.work.attachHost {}
-            assertTrue(f.work.beginEdit("B", enabled = true))
+            assertNotNull(f.work.beginEdit("B", enabled = true))
             f.completeEdit("B", mapOf("A" to null, "B" to null), setOf("B"))
             val edit = f.take()
             assertEquals("B", edit.editAddress)

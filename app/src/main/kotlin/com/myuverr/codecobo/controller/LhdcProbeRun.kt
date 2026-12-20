@@ -14,6 +14,7 @@ import com.myuverr.codecobo.core.LhdcProbeTarget
 import com.myuverr.codecobo.core.ProbePublication
 import com.myuverr.codecobo.core.readProbePosition
 import com.myuverr.codecobo.platform.BluetoothRepository
+import com.myuverr.codecobo.platform.DiagnosticOperation
 
 internal sealed interface LhdcProbePhase {
     data object Preparing : LhdcProbePhase
@@ -32,6 +33,7 @@ internal class LhdcProbeRun(
     private val ownsConnection: () -> Boolean,
     private val associated: () -> Boolean,
     private val engine: ApplyEngine = ApplyEngine(),
+    private val diagnostic: DiagnosticOperation? = null,
 ) {
     private enum class Gate { SCANNING, CANCELLED, PUBLISHING, RESTORING }
 
@@ -44,6 +46,7 @@ internal class LhdcProbeRun(
     fun cancel(): Boolean {
         if (gate != Gate.SCANNING) return false
         gate = Gate.CANCELLED
+        diagnostic?.event("probe.cancel_accepted")
         return true
     }
 
@@ -82,26 +85,44 @@ internal class LhdcProbeRun(
         phase: (LhdcProbePhase) -> Unit,
     ): LhdcProbeOutcome {
         var origin: CodecRequest? = null
-        val report = attempt(::stopped) {
+        val report = attempt("probe.scan_failed", ::stopped) {
             if (!operationCurrent() || !device.connected() || !authorized()) return@attempt stopped()
             val snapshot = readStart()
             if (!operationCurrent()) return@attempt stopped()
             val start = snapshot.actual
+            diagnostic?.event("probe.origin_observed") {
+                flag("last_known", snapshot.lastKnown); number("capabilities", snapshot.capabilities.size); actual(start)
+            }
             origin = start.id?.let { id ->
                 CodecRequest(id, start.sampleRate, start.bitsPerSample, start.channelMode,
                     ldacPolicy = start.ldacPolicy, lhdcQuality = start.lhdcQuality)
             }?.takeIf { !snapshot.lastKnown && AudioParameters.isBitDepth(it.bitsPerSample) &&
                 AudioParameters.isChannel(it.channelMode) && CodecRules.valid(it, snapshot.capabilities) }
-                ?: return@attempt ProbeReportOutcome.INCOMPLETE
+                ?: run {
+                    diagnostic?.event("probe.scan_skipped") { code("reason", "origin_unusable") }
+                    return@attempt ProbeReportOutcome.INCOMPLETE
+                }
             val plan = LhdcProbe.plan(snapshot.capabilities)
+            diagnostic?.event("probe.plan_built") { number("targets", plan.size) }
             if (plan.isEmpty()) return@attempt ProbeReportOutcome.INCOMPLETE
             val firstChannel = plan.first().group.channelMode
             val showChannel = plan.any { it.group.channelMode != firstChannel }
+            var lastGroup: LhdcProbeGroup? = null
             val scan = LhdcProbe(engine).scan(device, start, plan, ::operationCurrent) { target, covered, planned ->
+                if (target.group != lastGroup) {
+                    lastGroup = target.group
+                    diagnostic?.event("probe.group_started") {
+                        target(target.request()); number("covered", covered); number("planned", planned)
+                    }
+                }
                 phase(LhdcProbePhase.Scanning(target, covered, planned, showChannel))
             } ?: return@attempt stopped()
             if (!operationCurrent()) return@attempt stopped()
             phase(LhdcProbePhase.Finishing)
+            diagnostic?.event("probe.scan_finished") {
+                number("covered", scan.coveredCount); number("planned", scan.entries.size)
+                flag("wrote", scan.hasWrite); flag("post_write_observation", scan.hasPostWriteObservation)
+            }
             when (publish(scan) {
                 if (!operationCurrent() || !device.connected() || !authorized()) false
                 else synchronized(this) {
@@ -119,7 +140,8 @@ internal class LhdcProbeRun(
         val restore = if (lastSetter == null) ProbeRestoreOutcome.NO_WRITE else {
             synchronized(this) { gate = Gate.RESTORING }
             phase(LhdcProbePhase.Restoring)
-            attempt({ ProbeRestoreOutcome.UNVERIFIED }) {
+            diagnostic?.event("probe.restore_started")
+            attempt("probe.restore_failed", { ProbeRestoreOutcome.UNVERIFIED }) {
                 if (!owned() || !device.connected() || !authorized()) return@attempt ProbeRestoreOutcome.UNVERIFIED
                 val target = checkNotNull(origin)
                 val result = engine.apply(device, target, device.readProbePosition(), current = ::operationCurrent)
@@ -132,6 +154,7 @@ internal class LhdcProbeRun(
                 } else ProbeRestoreOutcome.UNVERIFIED
             }
         }
+        diagnostic?.event("probe.finished") { choice("report", report); choice("original_output", restore) }
         return LhdcProbeOutcome(report, restore)
     }
 
@@ -147,11 +170,13 @@ internal class LhdcProbeRun(
         return ProbeReportOutcome.INCOMPLETE
     }
 
-    private inline fun <T> attempt(failed: () -> T, work: () -> T): T = try {
+    private inline fun <T> attempt(event: String, failed: () -> T, work: () -> T): T = try {
         work()
-    } catch (_: Exception) {
+    } catch (error: Exception) {
+        diagnostic?.failure(event, error)
         failed()
-    } catch (_: LinkageError) {
+    } catch (error: LinkageError) {
+        diagnostic?.failure(event, error)
         failed()
     }
 }

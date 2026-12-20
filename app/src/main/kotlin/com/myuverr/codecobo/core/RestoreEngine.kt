@@ -12,14 +12,25 @@ class RestoreEngine(private val pause: Pause, private val engine: ApplyEngine) {
         fun await()
     }
     enum class Status { MATCHED, VERIFIED, DIFFERENT, UNVERIFIED, CANCELLED, FAILED }
+    enum class Reason { ASSOCIATION_MISSING, READINESS_TIMEOUT, TARGET_UNSUPPORTED, ALREADY_MATCHED, VERIFICATION, LHDC_TAG_UNAVAILABLE, CONTINUATION_EXCEPTION, NO_WRITE, INVALIDATED, EXCEPTION }
     data class Ready(val actual: CodecState?, val capabilities: List<CodecCapability>)
-    data class Result(val status: Status, val actual: CodecState?, val detail: String)
+    data class Readiness(
+        val polls: Int, val disconnected: Int, val incomplete: Int, val failures: Int,
+        val lastFailure: Throwable?, val ready: Ready?, val durationNanos: Long,
+    )
+    data class Result(
+        val status: Status, val actual: CodecState?, val reason: Reason,
+        val qualityObservation: CodecState? = actual, val stageError: Throwable? = null,
+    )
 
     interface Host {
         @Throws(Exception::class)
         fun associated(): Boolean
         @Throws(Exception::class)
         fun snapshot(): Ready
+        fun readinessStarted() = Unit
+        fun readinessFinished(evidence: Readiness) = Unit
+        fun failed(error: Throwable) = Unit
         /** Report explicit disconnection during write preparation, before setter authorization. */
         fun operation(authorize: () -> Boolean, onWriteDisconnected: () -> Unit): ApplyEngine.Device
     }
@@ -49,9 +60,11 @@ class RestoreEngine(private val pause: Pause, private val engine: ApplyEngine) {
         } catch (_: CancellationException) {
             cancelled()
         } catch (failure: Exception) {
-            failed(failure)
+            host.failed(failure)
+            Result(Status.FAILED, null, Reason.EXCEPTION)
         } catch (failure: LinkageError) {
-            failed(failure)
+            host.failed(failure)
+            Result(Status.FAILED, null, Reason.EXCEPTION)
         }
         // Natural no-write outcomes also settle this connection, but cancellation does not.
         return if (result.status != Status.CANCELLED && authorize()) result else cancelled()
@@ -61,51 +74,69 @@ class RestoreEngine(private val pause: Pause, private val engine: ApplyEngine) {
         target: CodecRequest, host: Host, device: ApplyEngine.Device, current: () -> Boolean,
     ): Result {
         if (!current()) return cancelled()
-        if (!host.associated()) return Result(Status.FAILED, null,
-            "No valid device association; open the app, connect and save. Association is never requested in the background.")
+        if (!host.associated()) return Result(Status.FAILED, null, Reason.ASSOCIATION_MISSING)
 
-        var last = "A2DP is not ready"
-        repeat(20) { index ->
-            if (!current()) return cancelled()
-            val ready = try {
-                check(device.connected()) { "Waiting for the A2DP connection" }
-                host.snapshot().also {
-                    check(it.actual != null && it.capabilities.isNotEmpty()) {
-                        "Waiting for actual output and available capabilities"
-                    }
-                }
-            } catch (failure: SecurityException) {
-                throw failure
-            } catch (failure: CancellationException) {
-                throw failure
-            } catch (failure: InterruptedException) {
-                throw failure
-            } catch (failure: Exception) {
-                last = failure.toString()
-                null
-            }
-            if (ready != null) {
+        val started = System.nanoTime()
+        host.readinessStarted()
+        var polls = 0
+        var disconnected = 0
+        var incomplete = 0
+        var failures = 0
+        var lastFailure: Throwable? = null
+        var ready: Ready? = null
+        try {
+            for (index in 0 until 20) {
                 if (!current()) return cancelled()
-                return restoreReady(target, device, current, ready)
+                polls++
+                val read = try {
+                    if (!device.connected()) {
+                        disconnected++
+                        null
+                    } else host.snapshot().takeIf {
+                        (it.actual != null && it.capabilities.isNotEmpty()).also { complete ->
+                            if (!complete) incomplete++
+                        }
+                    }
+                } catch (failure: SecurityException) {
+                    throw failure
+                } catch (failure: CancellationException) {
+                    throw failure
+                } catch (failure: InterruptedException) {
+                    throw failure
+                } catch (failure: Exception) {
+                    failures++
+                    lastFailure = failure
+                    null
+                }
+                if (read != null) {
+                    if (!current()) return cancelled()
+                    ready = read
+                    break
+                }
+                if (index < 19) pause.await()
             }
-            if (index < 19) pause.await()
+            if (ready == null) return if (!current()) cancelled()
+            else Result(Status.FAILED, null, Reason.READINESS_TIMEOUT)
+        } finally {
+            host.readinessFinished(Readiness(polls, disconnected, incomplete, failures, lastFailure, ready, System.nanoTime() - started))
         }
-        return if (!current()) cancelled() else Result(Status.FAILED, null, "Device readiness timed out: $last")
+        return restoreReady(target, device, current, ready)
     }
 
     private fun restoreReady(target: CodecRequest, device: ApplyEngine.Device, current: () -> Boolean, ready: Ready): Result {
-        if (!CodecRules.valid(target, ready.capabilities)) return Result(Status.FAILED, ready.actual,
-            "Saved combination is unsupported; no automatic submission")
-        if (CodecRules.matches(target, ready.actual)) return Result(Status.MATCHED, ready.actual,
-            "Actual output already matches; no duplicate submission")
+        if (!CodecRules.valid(target, ready.capabilities)) return Result(Status.FAILED, ready.actual, Reason.TARGET_UNSUPPORTED)
+        if (CodecRules.matches(target, ready.actual)) return Result(Status.MATCHED, ready.actual, Reason.ALREADY_MATCHED)
         val result = engine.apply(device, target, ready.actual, current = current)
         if (result.status == ApplyEngine.Status.CANCELLED) return cancelled()
-        return Result(Status.valueOf(result.status.name), result.actual ?: ready.actual, result.detail)
+        val reason = when (result.issue) {
+            ApplyEngine.Issue.LHDC_TAG_UNAVAILABLE -> Reason.LHDC_TAG_UNAVAILABLE
+            ApplyEngine.Issue.CONTINUATION_EXCEPTION -> Reason.CONTINUATION_EXCEPTION
+            ApplyEngine.Issue.NO_WRITE -> Reason.NO_WRITE
+            null -> Reason.VERIFICATION
+        }
+        return Result(Status.valueOf(result.status.name), result.stageOutput.takeIf { reason == Reason.VERIFICATION }, reason,
+            qualityObservation = result.actual ?: ready.actual, stageError = result.stageError)
     }
 
-    private fun cancelled() = Result(Status.CANCELLED, null,
-        "Connection, profile or operation is no longer current; restore stopped")
-
-    private fun failed(failure: Throwable) =
-        Result(Status.FAILED, null, "${failure.javaClass.simpleName}: ${failure.message}")
+    private fun cancelled() = Result(Status.CANCELLED, null, Reason.INVALIDATED)
 }

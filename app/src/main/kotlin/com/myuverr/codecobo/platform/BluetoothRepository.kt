@@ -2,7 +2,6 @@
 
 package com.myuverr.codecobo.platform
 
-import android.Manifest
 import android.annotation.SuppressLint
 import android.bluetooth.BluetoothA2dp
 import android.bluetooth.BluetoothAdapter
@@ -15,7 +14,6 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
-import android.content.pm.PackageManager
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
@@ -142,8 +140,7 @@ class BluetoothRepository(context: Context, private val changed: Runnable) : Aut
         main.post { if (!closed) changed.run() }
     }
 
-    fun hasPermission(): Boolean =
-        app.checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT) == PackageManager.PERMISSION_GRANTED
+    fun hasPermission(): Boolean = BackgroundStatus.hasNearbyPermission(app)
 
     fun enabled(): Boolean = hasPermission() && adapter?.isEnabled == true
 
@@ -285,6 +282,7 @@ class BluetoothRepository(context: Context, private val changed: Runnable) : Aut
         onDisconnected: (() -> Unit)? = null,
         onWriteDisconnected: (() -> Unit)? = onDisconnected,
         setterReturned: (() -> Unit)? = null,
+        diagnostic: DiagnosticOperation,
         current: BooleanSupplier,
     ): ApplyEngine.ReadableDevice {
         val generation = connectionGeneration
@@ -303,48 +301,94 @@ class BluetoothRepository(context: Context, private val changed: Runnable) : Aut
 
             override fun write(request: CodecRequest): ApplyEngine.PendingWrite? {
                 check(Looper.myLooper() != Looper.getMainLooper()) { "Apply must run off the receiver thread" }
-                if (!operationCurrent()) return null
+                fun skipped(reason: String): ApplyEngine.PendingWrite? {
+                    diagnostic.event("codec.setter_skipped") { code("reason", reason); number("generation", generation) }
+                    return null
+                }
+                if (!operationCurrent()) return skipped("operation_stale")
+                diagnostic.event("codec.write_preparing") { target(request); number("generation", generation) }
                 val sinceSetter = synchronized(setterLock) { setterGeneration }
                 if (!operationCurrent()) return null
-                val proxy = requireProxy()
-                // A superseded report still supplies candidates, not an output to inherit private bits from.
-                val prepared = status(address, generation, CodecWriteReports.Age.SUPERSEDED, onWriteDisconnected, proxy)
-                if (!operationCurrent()) return null
-                val before = prepared.currentOutput?.let { A2dpCodecs.state(it.requireActual()) }
-                if (before != null) rememberTag(address, generation, before)
-                val submitted = request.withLhdcTag(before)
-                val config = A2dpCodecs.preference(submitted, before, A2dpCodecs.candidates(prepared.status)) ?: return null
-                val peer = device(address)
-                if (authorized?.invoke() == false || !operationCurrent()) return null
-
-                val window = synchronized(setterLock) {
-                    // No platform reads under the process-wide gate. Don't use evidence spanning another setter.
-                    if (sinceSetter != setterGeneration || proxyBinding.service !== proxy || !operationCurrent())
-                        return null
-                    val floor = System.nanoTime()
-                    val observation = reports.begin(address, generation, floor)
-                    try {
-                        if (!operationCurrent() || !observation.isCurrent() || admitSetter?.invoke(floor) == false) {
-                            observation.close()
-                            return null
-                        }
-                        try {
-                            setterGeneration++
-                            observation.markDispatched()
-                            HiddenApiBypass.invoke(BluetoothA2dp::class.java, proxy, "setCodecConfigPreference", peer, config)
-                        } finally {
-                            setterReturned?.invoke()
-                        }
-                    } catch (failure: Throwable) {
-                        observation.close()
-                        throw failure
-                    }
-                    observation
+                val proxy: BluetoothA2dp
+                val before: CodecState?
+                val config: BluetoothCodecConfig
+                val confirmedTarget: CodecRequest
+                val peer: BluetoothDevice
+                try {
+                    proxy = requireProxy()
+                    // A superseded report supplies candidates, not an output to inherit private bits from.
+                    val prepared = status(address, generation, CodecWriteReports.Age.SUPERSEDED, onWriteDisconnected, proxy)
+                    if (!operationCurrent()) return skipped("operation_stale")
+                    before = prepared.currentOutput?.let { A2dpCodecs.state(it.requireActual()) }
+                    if (before != null) rememberTag(address, generation, before)
+                    val submitted = request.withLhdcTag(before)
+                    config = A2dpCodecs.preference(submitted, before, A2dpCodecs.candidates(prepared.status))
+                        ?: return skipped("no_usable_preference")
+                    confirmedTarget = submitted.copy(bitsPerSample = config.bitsPerSample, channelMode = config.channelMode)
+                    peer = device(address)
+                } catch (failure: Exception) {
+                    diagnostic.failure("codec.write_preparation_failed", failure)
+                    throw failure
+                } catch (failure: LinkageError) {
+                    diagnostic.failure("codec.write_preparation_failed", failure)
+                    throw failure
                 }
+                if (authorized?.invoke() == false || !operationCurrent()) return skipped("authorization_denied_or_stale")
+
+                var skippedReason = "preparation_superseded"
+                var invokedAt = -1L
+                var returnedAt = -1L
+                var setterFloor = 0L
+                var setterError: Throwable? = null
+                val window = try {
+                    synchronized(setterLock) {
+                        // No platform reads under the process-wide gate. Don't use evidence spanning another setter.
+                        if (sinceSetter != setterGeneration || proxyBinding.service !== proxy || !operationCurrent())
+                            return@synchronized null
+                        val floor = System.nanoTime()
+                        val observation = reports.begin(address, generation, floor)
+                        try {
+                            if (!operationCurrent() || !observation.isCurrent() || admitSetter?.invoke(floor) == false) {
+                                observation.close()
+                                skippedReason = "setter_not_admitted"
+                                return@synchronized null
+                            }
+                            try {
+                                setterFloor = floor
+                                invokedAt = SystemClock.elapsedRealtime()
+                                setterGeneration++
+                                observation.markDispatched()
+                                HiddenApiBypass.invoke(BluetoothA2dp::class.java, proxy, "setCodecConfigPreference", peer, config)
+                                returnedAt = SystemClock.elapsedRealtime()
+                            } finally {
+                                setterReturned?.invoke()
+                            }
+                        } catch (failure: Throwable) {
+                            observation.close()
+                            throw failure
+                        }
+                        observation
+                    }
+                } catch (failure: Throwable) {
+                    setterError = failure
+                    throw failure
+                } finally {
+                    if (invokedAt >= 0) {
+                        // The receipt is published after the gate, not between markDispatched and Binder.
+                        diagnostic.event("codec.setter_called") {
+                            number("setter_ns", setterFloor); number("call_elapsed_ms", invokedAt); number("generation", generation)
+                            code("backend", "bluetooth_a2dp"); target(confirmedTarget); actual(before)
+                        }
+                        val error = setterError
+                        if (returnedAt >= 0) diagnostic.event("codec.setter_returned") {
+                            number("setter_ns", setterFloor); number("duration_ms", returnedAt - invokedAt)
+                        } else if (error is Exception || error is LinkageError) {
+                            diagnostic.failure("codec.setter_failed", error) { number("setter_ns", setterFloor) }
+                        }
+                    }
+                } ?: return skipped(skippedReason)
                 return object : ApplyEngine.PendingWrite {
-                    override val submitted = submitted.copy(
-                        bitsPerSample = config.bitsPerSample, channelMode = config.channelMode,
-                    )
+                    override val submitted = confirmedTarget
                     override val before = before
                     override val startedAtNanos = window.floor
                     override fun isCurrent() = window.isCurrent() && operationCurrent()
@@ -353,6 +397,20 @@ class BluetoothRepository(context: Context, private val changed: Runnable) : Aut
                         ApplyEngine.Report(A2dpCodecs.state(it.value.requireActual()), it.receivedAt)
                     }
                     override fun close() = window.close()
+
+                    override fun outputObserved(actual: CodecState, source: ApplyEngine.ObservationSource, index: Int) {
+                        diagnostic.event("codec.readback_observed") {
+                            number("setter_ns", startedAtNanos); number("observation", index)
+                            choice("observed_via", source); actual(actual)
+                        }
+                    }
+
+                    override fun verificationFinished(evidence: ApplyEngine.Verification) {
+                        diagnostic.event("codec.verification_finished") {
+                            number("setter_ns", startedAtNanos)
+                            verification(evidence)
+                        }
+                    }
 
                     override fun rememberBroadcastTag(actual: CodecState) {
                         if (isCurrent()) rememberTag(address, generation, actual)

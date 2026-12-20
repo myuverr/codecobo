@@ -25,6 +25,16 @@ internal class ShizukuBridge(context: Context, private val changed: () -> Unit) 
         data class NeedsVerification(val diagnostic: String) : AssociationAttempt
     }
 
+    data class ServerObservation(val alive: Boolean, val legacyApi: Boolean?, val apiVersion: Int?) {
+        val supported: Boolean? get() = if (!alive || legacyApi == true) false else apiVersion?.let { it >= 13 }
+
+        fun authorized(platformPermission: () -> Boolean?): Boolean? =
+            when (val support = supported) {
+                true -> platformPermission()
+                else -> support
+            }
+    }
+
     private val main = Handler(Looper.getMainLooper())
     private val executor = Executors.newSingleThreadExecutor()
     private val jobs = OperationGate()
@@ -132,7 +142,7 @@ internal class ShizukuBridge(context: Context, private val changed: () -> Unit) 
         permissionCompletion = null
     }
 
-    fun associate(userId: Int, address: String, callback: (AssociationAttempt) -> Unit) {
+    fun associate(userId: Int, address: String, trace: DiagnosticOperation, callback: (AssociationAttempt) -> Unit) {
         if (!ready()) {
             callback(AssociationAttempt.Unavailable)
             return
@@ -147,8 +157,9 @@ internal class ShizukuBridge(context: Context, private val changed: () -> Unit) 
             executor.execute {
                 if (closed || !jobs.isCurrent(job)) return@execute
                 val diagnostic = try {
-                    remote.associate(userId, address).orEmpty()
+                    remote.associate(userId, address).orEmpty().also { trace.event("association.shizuku_call_returned") }
                 } catch (error: Exception) {
+                    trace.failure("association.shizuku_call_failed", error)
                     error.toString()
                 }
                 main.post {
@@ -216,10 +227,19 @@ internal class ShizukuBridge(context: Context, private val changed: () -> Unit) 
     companion object {
         private val permissionCodes = AtomicInteger(100)
 
-        private fun supported(): Boolean = Shizuku.pingBinder() && !Shizuku.isPreV11() && Shizuku.getVersion() >= 13
+        fun observeServer(): ServerObservation {
+            if (!Shizuku.pingBinder()) return ServerObservation(false, null, null)
+            val legacy = Shizuku.isPreV11()
+            val version = if (legacy) null else Shizuku.getVersion().takeIf { it >= 0 }
+            return ServerObservation(true, legacy, version)
+        }
+
+        fun platformPermissionGranted(): Boolean = Shizuku.checkSelfPermission() == PackageManager.PERMISSION_GRANTED
+
+        private fun supported(): Boolean = observeServer().supported == true
 
         fun authorized(): Boolean = try {
-            supported() && Shizuku.checkSelfPermission() == PackageManager.PERMISSION_GRANTED
+            observeServer().authorized(::platformPermissionGranted) == true
         } catch (_: RuntimeException) {
             false
         }

@@ -19,13 +19,19 @@ class ApplyEngine(private val clock: LongSupplier = LongSupplier(System::nanoTim
         val before: CodecState?,
     )
 
+    enum class Issue { LHDC_TAG_UNAVAILABLE, CONTINUATION_EXCEPTION, NO_WRITE }
+
     data class Result(
         val status: Status,
         val actual: CodecState?,
         val detail: String,
         val stages: List<StageEvidence> = emptyList(),
-        internal val continuationFailed: Boolean = false,
+        val issue: Issue? = null,
+        val stageError: Throwable? = null,
+        val stageOutput: CodecState? = actual,
     ) {
+        internal val continuationFailed get() = issue == Issue.CONTINUATION_EXCEPTION
+
         companion object {
             internal fun cancelled() = Result(Status.CANCELLED, null, "Device or operation is no longer current")
         }
@@ -47,6 +53,16 @@ class ApplyEngine(private val clock: LongSupplier = LongSupplier(System::nanoTim
 
     data class Report(val actual: CodecState, val receivedAtNanos: Long)
 
+    enum class ObservationSource { DIRECT_READ, CODEC_REPORT }
+    enum class DirectRead { OUTPUT, NO_OUTPUT, FAILED }
+
+    data class Verification(
+        val status: Status?, val actual: CodecState?, val source: ObservationSource?,
+        val reads: Int, val usableReads: Int, val reports: Int, val distinct: Int, val outputObservations: Int,
+        val durationNanos: Long, val lastReadFailure: Throwable?,
+        val outputOffsetNanos: Long?, val lastDirectRead: DirectRead?,
+    )
+
     interface PendingWrite : AutoCloseable {
         val submitted: CodecRequest
         /** Usable current output immediately before invoking the setter, if available. */
@@ -62,6 +78,8 @@ class ApplyEngine(private val clock: LongSupplier = LongSupplier(System::nanoTim
         /** Also returns immediately if a report arrived before the wait. */
         @Throws(InterruptedException::class)
         fun awaitReport(timeoutNanos: Long): Boolean
+        fun outputObserved(actual: CodecState, source: ObservationSource, index: Int) = Unit
+        fun verificationFinished(evidence: Verification) = Unit
         override fun close()
     }
 
@@ -134,7 +152,7 @@ class ApplyEngine(private val clock: LongSupplier = LongSupplier(System::nanoTim
         actual?.id?.key?.let { it != id.key } == true
 
     private fun missingTag(actual: CodecState?) =
-        Result(Status.UNVERIFIED, actual, "LHDC quality tag is unavailable or invalid")
+        Result(Status.UNVERIFIED, actual, "LHDC quality tag is unavailable or invalid", issue = Issue.LHDC_TAG_UNAVAILABLE)
 
     private fun finishQuality(current: () -> Boolean, observed: CodecState?, apply: () -> Result): Result {
         val result = try {
@@ -142,13 +160,16 @@ class ApplyEngine(private val clock: LongSupplier = LongSupplier(System::nanoTim
         } catch (failure: InterruptedException) {
             throw failure
         } catch (failure: Exception) {
-            Result(Status.UNVERIFIED, null, failure.toString(), continuationFailed = true)
+            continuationException(failure)
         } catch (failure: LinkageError) {
-            Result(Status.UNVERIFIED, null, failure.toString(), continuationFailed = true)
+            continuationException(failure)
         }
         if (!current() || result.status == Status.CANCELLED) return Result.cancelled()
         return result.copy(actual = result.actual ?: observed)
     }
+
+    private fun continuationException(error: Throwable) =
+        Result(Status.UNVERIFIED, null, error.toString(), issue = Issue.CONTINUATION_EXCEPTION, stageError = error)
 
     private data class Attempt(val result: Result, val sentTag: Long? = null)
 
@@ -162,10 +183,21 @@ class ApplyEngine(private val clock: LongSupplier = LongSupplier(System::nanoTim
     ): Attempt {
         if (!current() || !device.connected() || !current()) return Attempt(Result.cancelled())
         val pending = device.write(target) ?: return Attempt(
-            if (current() && device.connected()) missingTag(null) else Result.cancelled(),
+            if (current() && device.connected()) missingTag(null).copy(issue = Issue.NO_WRITE) else Result.cancelled(),
         )
         val before = pending.before
         val observations = linkedSetOf<CodecState>()
+        var outcome: Status? = null
+        var actual: CodecState? = null
+        var source: ObservationSource? = null
+        var reads = 0
+        var usableReads = 0
+        var acceptedReports = 0
+        var previousOutput: CodecState? = null
+        var outputObservations = 0
+        var lastReadFailure: Throwable? = null
+        var lastDirectRead: DirectRead? = null
+        var outputAt: Long? = null
         try {
             pending.use {
                 val short = shortLhdcWindow && pending.submitted.isSameLhdcGroup(before)
@@ -174,7 +206,6 @@ class ApplyEngine(private val clock: LongSupplier = LongSupplier(System::nanoTim
                 val start = pending.startedAtNanos
                 val end = start + window
                 var nextRead = start
-                var actual: CodecState? = null
                 var lastDirectAt = start
                 var lastBroadcast: Report? = null
                 var error = "No verifiable state returned"
@@ -184,11 +215,14 @@ class ApplyEngine(private val clock: LongSupplier = LongSupplier(System::nanoTim
                     if (wait > 0 && !pending.awaitReport(minOf(wait, MILLISECONDS.toNanos(CURRENT_CHECK_MS)))) continue
                     if (!valid() || !device.connected() || !valid()) break
                     val atDeadline = clock.asLong - end >= 0
+                    reads++
                     val direct = try {
-                        pending.readDirect()
+                        pending.readDirect().also { lastDirectRead = if (it == null) DirectRead.NO_OUTPUT else DirectRead.OUTPUT }
                     } catch (failure: InterruptedException) {
                         throw failure
                     } catch (failure: Exception) {
+                        lastReadFailure = failure
+                        lastDirectRead = DirectRead.FAILED
                         error = failure.toString()
                         null
                     }
@@ -199,15 +233,27 @@ class ApplyEngine(private val clock: LongSupplier = LongSupplier(System::nanoTim
                         if (report.receivedAtNanos - end > 0) continue
                         lastBroadcast = report
                         observations += report.actual
+                        acceptedReports++
                         if (direct == null && report.receivedAtNanos > lastDirectAt) {
                             actual = report.actual
+                            source = ObservationSource.CODEC_REPORT
+                            outputAt = report.receivedAtNanos
                             pending.rememberBroadcastTag(report.actual)
                         }
                     }
                     if (direct != null) {
                         actual = direct
+                        source = ObservationSource.DIRECT_READ
+                        outputAt = readAt
+                        usableReads++
                         observations += direct
                         lastDirectAt = readAt
+                    }
+                    if (actual != null && source != null && previousOutput?.sameOutput(actual) != true) {
+                        previousOutput = actual
+                        outputObservations++
+                        // Retain the first changes during verification, plus the aggregate and final output.
+                        if (outputObservations <= 3) pending.outputObserved(actual, source, outputObservations)
                     }
                     val matched = actual?.let(matches) == true
                     if (matched || atDeadline) {
@@ -221,14 +267,21 @@ class ApplyEngine(private val clock: LongSupplier = LongSupplier(System::nanoTim
                             actual == null -> Result(Status.UNVERIFIED, null, error)
                             else -> Result(Status.DIFFERENT, actual, "Negotiated output differs from target")
                         }
+                        outcome = result.status
                         return Attempt(result, pending.submitted.lhdcQuality?.tag)
                     }
                     // Event-triggered reads do not postpone the sparse fallback schedule.
                     if (readAt >= nextRead) nextRead = minOf(end, start + ((readAt - start) / step + 1) * step)
                 }
             }
+            outcome = Status.CANCELLED
         } catch (_: InterruptedException) {
+            outcome = Status.CANCELLED
             Thread.currentThread().interrupt()
+        } finally {
+            pending.verificationFinished(Verification(outcome, actual, source, reads, usableReads, acceptedReports,
+                observations.size, outputObservations, clock.asLong - pending.startedAtNanos, lastReadFailure,
+                outputAt?.minus(pending.startedAtNanos), lastDirectRead))
         }
         return Attempt(Result.cancelled())
     }

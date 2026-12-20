@@ -22,6 +22,7 @@ import com.myuverr.codecobo.core.AbsoluteVolumeCheck
 import com.myuverr.codecobo.core.AbsoluteVolumeWork
 import com.myuverr.codecobo.core.AbsoluteVolumeWork.EditRoute
 import com.myuverr.codecobo.core.AbsoluteVolumeWork.Window
+import com.myuverr.codecobo.core.VolumeBehavior
 import com.myuverr.codecobo.core.confirmedA2dpOutputs
 import java.lang.reflect.InvocationTargetException
 import java.util.concurrent.Executors
@@ -190,13 +191,19 @@ internal class AbsoluteVolumeControl private constructor(private val app: Contex
         // Sample before beginEdit can retire the current window; never infer a route from selection.
         val route = preferenceRoute.value.takeIf { routeIsObserved() }
         // Publish the in-flight edit before access or storage can suspend. The records stay committed-only.
-        if (!work.beginEdit(address, enabled)) return
+        val edit = work.beginEdit(address, enabled) ?: return
+        RestoreTrace.event(app, null, "absolute_volume", "volume.preference_edit", address) {
+            number("edit", edit.id); flag("disable", enabled)
+        }
         enableFeedback.remove(address)
         val feedback = onEditStarted()
         scope.launch {
             val binder = if (enabled) {
                 probeAccess() ?: run {
                     work.finishEdit(address, null)
+                    RestoreTrace.event(app, null, "absolute_volume", "volume.preference_not_saved", address) {
+                        number("edit", edit.id); code("reason", "access_unavailable")
+                    }
                     return@launch
                 }
             } else null
@@ -212,6 +219,9 @@ internal class AbsoluteVolumeControl private constructor(private val app: Contex
                 if (enabled && (!mode.requested || binder == null || binder !== Shizuku.getBinder() ||
                         _access.value != Access.READY)) {
                     work.finishEdit(address, null)
+                    RestoreTrace.event(app, null, "absolute_volume", "volume.preference_not_saved", address) {
+                        number("edit", edit.id); code("reason", "access_changed_before_commit")
+                    }
                     return@launch
                 }
                 val before = preferences.value.saved
@@ -220,7 +230,9 @@ internal class AbsoluteVolumeControl private constructor(private val app: Contex
                 } catch (error: CancellationException) {
                     throw error
                 } catch (error: Exception) {
-                    failure("preference.write_failed", error)
+                    RestoreTrace.failure(app, null, "absolute_volume", "volume.preference_write_failed", error, address) {
+                        number("edit", edit.id)
+                    }
                     null
                 }
                 val check = work.finishEdit(address, result)
@@ -232,11 +244,14 @@ internal class AbsoluteVolumeControl private constructor(private val app: Contex
                 (result != null) to check
             }
             if (committed) {
+                RestoreTrace.event(app, null, "absolute_volume", "volume.preference_saved", address) {
+                    number("edit", edit.id); flag("disable", enabled)
+                }
                 DevicePresence.sync(app)
                 observe()
             }
             if (check != null) {
-                work.checkEdit(check,
+                val admission = work.checkEdit(check,
                     readOutputs = {
                         val reading = if (canCheckRoute) sampleEditOutputs() else EditRoute.Invalidated
                         if (canCheckRoute) reading else EditRoute.Invalidated
@@ -244,6 +259,9 @@ internal class AbsoluteVolumeControl private constructor(private val app: Contex
                     foreground = { passive },
                     onAdmitted = { if (enabled) enableFeedback[address] = feedback },
                     onOutputUnavailable = { if (enabled && connectedAtEdit) feedback(Notice.NOT_APPLIED) })
+                RestoreTrace.event(app, null, "absolute_volume", "volume.edit_route_checked", address) {
+                    number("edit", edit.id); choice("admission", admission)
+                }
             }
             if (!work.busy) enableFeedback.clear()
         }
@@ -530,6 +548,9 @@ internal class AbsoluteVolumeControl private constructor(private val app: Contex
         if (before == next && readyBinder === binder) return
         readyBinder = binder
         _access.value = next
+        RestoreTrace.event(app, null, "absolute_volume", "volume.access_changed") {
+            choice("previous", before); choice("current", next)
+        }
         if (before == Access.READY || next == Access.SYSTEM) {
             routeWatch?.cancel()
             work.invalidateRoute()
@@ -541,6 +562,7 @@ internal class AbsoluteVolumeControl private constructor(private val app: Contex
     }
 
     private suspend fun execute(task: Window) {
+        task.log("volume.window_started") { code("trigger", task.reason) }
         var result: AbsoluteVolumeCheck.Result? = null
         val reason = try {
             refreshPreferences()
@@ -558,10 +580,10 @@ internal class AbsoluteVolumeControl private constructor(private val app: Contex
         } catch (error: CancellationException) {
             throw error
         } catch (error: Exception) {
-            failure("volume.system_call_failed", error)
+            failure("volume.system_call_failed", error, task)
             "system_call_failed"
         } catch (error: LinkageError) {
-            failure("volume.system_call_failed", error)
+            failure("volume.system_call_failed", error, task)
             "system_call_failed"
         }
         if (!work.current(task)) return
@@ -576,9 +598,11 @@ internal class AbsoluteVolumeControl private constructor(private val app: Contex
     private suspend fun checkWindow(task: Window, repository: BluetoothRepository): AbsoluteVolumeCheck.Result {
         var access: Pair<IBinder, AbsoluteVolumeAudio>? = null
         var blocked = "shizuku_unavailable"
+        var lookups = 0
         for (point in LookupPoints) {
             (task.started + point - SystemClock.elapsedRealtime()).takeIf { it > 0 }?.let { delay(it) }
             if (!work.current(task) || SystemClock.elapsedRealtime() - task.started > LookupBudget) break
+            lookups++
             val revision = work.routeRevision
             val binder = Shizuku.getBinder() ?: continue
             val service = access?.takeIf { it.first === binder }?.second ?: withContext(worker) {
@@ -591,6 +615,11 @@ internal class AbsoluteVolumeControl private constructor(private val app: Contex
             }
             val outputs = initial.outputs
             if (outputs.isEmpty()) { blocked = "no_a2dp_output"; continue }
+            for (output in outputs) task.log("volume.route_confirmed", output) {
+                number("route_revision", revision); number("proxy_generation", initial.connected.generation)
+                number("outputs", outputs.size); number("lookup_polls", lookups)
+                number("lookup_ms", SystemClock.elapsedRealtime() - task.started)
+            }
             if (task.editAddress?.let { it !in outputs } == true) return unused("edited_device_not_routed")
             task.outputs = outputs
             if (!work.needed(outputs)) return unused("no_routed_preference")
@@ -600,23 +629,43 @@ internal class AbsoluteVolumeControl private constructor(private val app: Contex
             val proofCurrent = {
                 mode.requested && binder === Shizuku.getBinder() && repository.volumeConnectionsCurrent(initial.connected)
             }
+            var behavior: VolumeBehavior? = null
+            var reads = 0
+            var setter = 0
             return AbsoluteVolumeCheck(SystemClock::elapsedRealtime, ::delay).run(
                 outputs, {
                     work.current(task) && revision == work.routeRevision && proofCurrent() && work.needed(outputs)
                 },
                 { route(task, repository, service, revision)?.outputs },
-                { withContext(worker) { service.read(address) } },
+                { withContext(worker) { service.read(address) }.also { observed ->
+                    reads++
+                    if (observed != behavior) {
+                        task.log("volume.behavior_observed", address) { choice("behavior", observed); number("read", reads) }
+                        behavior = observed
+                    }
+                } },
                 { deadline ->
                     val hint = activation
                     work.submit(task, outputs, deadline, revision, worker,
                         ready = { mode.requested && AbsoluteVolumeAudio.ready() && StatusNotifications.nearby(app) },
                         route = { readRoute(repository, service)?.confirmed(hint) },
                         proofCurrent = proofCurrent,
-                        disable = { service.disable(address) })
+                        disable = {
+                            service.disable(address) { requested, started, error ->
+                                task.setterReceipt(address, revision, ++setter, requested, started, error)
+                            }
+                        })
                 },
-            )
+            ).also { result ->
+                task.log("volume.behavior_check_finished", address) {
+                    number("reads", reads); number("writes", result.writes)
+                    choice("final_behavior", result.finalBehavior); code("reason", result.reason)
+                }
+            }
         }
-        return unused(if (work.current(task)) blocked else "invalidated")
+        val reason = if (work.current(task)) blocked else "invalidated"
+        task.log("volume.route_wait_ended") { number("lookup_polls", lookups); code("reason", reason) }
+        return unused(reason)
     }
 
     private data class RouteEvidence(val routed: Set<String?>, val connected: BluetoothRepository.VolumeConnections) {
@@ -656,10 +705,25 @@ internal class AbsoluteVolumeControl private constructor(private val app: Contex
         return ConfirmedRoute(outputs, evidence.connected)
     }
 
+    private fun Window.setterReceipt(address: String, revision: Long, setter: Int, requested: Int, started: Long, error: Throwable?) {
+        val ended = SystemClock.elapsedRealtime()
+        log(if (error == null) "volume.setter_returned" else "volume.setter_failed", address) {
+            number("setter", setter); number("route_revision", revision); number("call_elapsed_ms", started)
+            number("duration_ms", ended - started); number("requested_behavior", requested)
+            code("backend", "shizuku_audio_service")
+            if (error != null) failure(error)
+        }
+    }
+
     private fun report(task: Window, reason: String, result: AbsoluteVolumeCheck.Result? = null) {
-        RestoreTrace.event(app, "", "absolute_volume", "volume.window_finished",
-            "trigger=${task.reason} outputs=${task.outputs} writes=${result?.writes} " +
-                "write_ms=${result?.writeTimes} shared_behavior=${result?.finalBehavior ?: "unknown"} reason=$reason")
+        task.log("volume.window_finished") {
+            code("trigger", task.reason)
+            number("duration_ms", SystemClock.elapsedRealtime() - task.started)
+            number("outputs", task.outputs?.size)
+            number("writes", result?.writes)
+            choice("final_behavior", result?.finalBehavior)
+            code("reason", reason)
+        }
     }
 
     private fun feedback(task: Window, result: AbsoluteVolumeCheck.Result?) {
@@ -671,9 +735,18 @@ internal class AbsoluteVolumeControl private constructor(private val app: Contex
         }
     }
 
-    private fun failure(stage: String, error: Throwable) {
+    private fun Window.log(stage: String, address: String? = editAddress, facts: DiagnosticFields.() -> Unit = {}) =
+        RestoreTrace.event(app, null, "absolute_volume", stage, address) {
+            number("window", id); number("edit", edit?.takeIf { it.address == address }?.id)
+            facts()
+        }
+
+    private fun failure(stage: String, error: Throwable, task: Window? = null) {
         val cause = (error as? InvocationTargetException)?.targetException ?: error
-        RestoreTrace.failure(app, "", "absolute_volume", stage, cause)
+        val edit = task?.edit
+        RestoreTrace.failure(app, null, "absolute_volume", stage, cause, edit?.address) {
+            if (task != null) { number("window", task.id); number("edit", edit?.id) }
+        }
     }
 
     private fun unused(reason: String) = AbsoluteVolumeCheck.Result(reason, emptyList())

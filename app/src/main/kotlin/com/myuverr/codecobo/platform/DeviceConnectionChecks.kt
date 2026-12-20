@@ -85,11 +85,12 @@ internal object DeviceConnectionChecks {
             val previous = pending[key]
             if (previous != null) {
                 pending[key] = request
+                log(previous, "connection.request_replaced") { reference("replacement", request.done.id) }
                 previous.done.run()
                 return
             }
             if (pending.size >= 16) {
-                log(request, "connection.check_skipped", "reason=queue_full")
+                log(request, "connection.check_skipped") { code("reason", "queue_full") }
                 request.done.run()
                 return
             }
@@ -103,7 +104,7 @@ internal object DeviceConnectionChecks {
                 val request = first.next().value
                 first.remove()
                 if (!request.current()) {
-                    log(request, "connection.request_expired", "reason=expired_or_no_longer_eligible")
+                    log(request, "connection.request_expired") { flag("deadline_elapsed", request.done.isExpired) }
                     request.done.run()
                     continue
                 }
@@ -114,9 +115,8 @@ internal object DeviceConnectionChecks {
             if (active == null && pending.isEmpty()) states.remove(context)
         }
 
-        fun log(request: Request, stage: String, detail: String) {
-            RestoreTrace.event(context, request.done.id, request.source, stage, detail)
-        }
+        fun log(request: Request, stage: String, facts: DiagnosticFields.() -> Unit = {}) =
+            RestoreTrace.event(context, request.done.id, request.source, stage, request.address, facts)
     }
 
     private class Job(private val state: State, private val request: Request) {
@@ -127,15 +127,18 @@ internal object DeviceConnectionChecks {
         private fun onTimeout() {
             if (!valid) return
             valid = false
-            state.log(request, "connection.check_timeout", "awaiting_inflight_call=true replacement_reader=false")
+            state.log(request, "connection.check_timeout")
             request.done.run()
             release()
             // Keep the slot occupied until Binder returns.
         }
 
         fun begin() {
-            state.log(request, "connection.check_started",
-                "device=${request.address} appearing=${request.appearing} restore=${request.restore}")
+            state.log(request, "connection.check_started") {
+                flag("appearing", request.appearing); flag("restore_requested", request.restore)
+                number("association", request.associationId.takeIf { request.isCompanion })
+                number("expected_session", request.session.takeIf { it != 0L })
+            }
             try {
                 lease = BluetoothRuntime.acquire(state.context) {}
                 lease.repository().bind()
@@ -155,16 +158,34 @@ internal object DeviceConnectionChecks {
             var error: Throwable? = null
             var generation = 0L
             var eligible = true
+            var polls = 0
+            var bluetoothEnabled: Boolean? = null
+            val started = SystemClock.elapsedRealtime()
             val repository = lease.repository()
             val address = request.address
             try {
                 if (request.isCompanion) {
-                    eligible = address != null && address == DevicePresence.resolve(state.context, request.associationId) &&
-                        DevicePresence.codecWanted(state.context, address)
+                    val lookup = address?.let { DevicePresence.resolve(state.context, request.associationId) }
+                    val resolved = lookup?.getOrNull()
+                    eligible = address != null && address == resolved && DevicePresence.codecWanted(state.context, address)
+                    if (!eligible) state.log(request, "connection.presence_skipped") {
+                        code("reason", when {
+                            lookup == null -> "address_unavailable"
+                            lookup.isFailure -> "query_failed"
+                            resolved == null -> "no_normal_match"
+                            address != resolved -> "association_changed"
+                            else -> "codec_not_requested"
+                        })
+                        lookup?.exceptionOrNull()?.let(::failure)
+                    }
                 }
                 for (attempt in 1..20) {
-                    if (!eligible || !valid || !request.current() || !repository.enabled()) break
+                    if (!eligible || !valid || !request.current()) break
+                    val enabled = repository.enabled()
+                    bluetoothEnabled = enabled
+                    if (!enabled) break
                     generation = repository.connectionGeneration
+                    polls++
                     try {
                         found = repository.devices()
                         val ready = address == null || !request.appearing ||
@@ -180,16 +201,22 @@ internal object DeviceConnectionChecks {
             } catch (failure: LinkageError) {
                 error = failure
             }
+            state.log(request, "connection.polls_ended") {
+                number("polls", polls); number("found", found?.size); number("generation", generation.takeIf { polls > 0 })
+                flag("bluetooth_enabled", bluetoothEnabled)
+                number("duration_ms", SystemClock.elapsedRealtime() - started)
+            }
             try {
                 if (valid && request.current()) {
                     when {
-                        !eligible -> state.log(request, "connection.presence_skipped",
-                            "reason=association_invalid_or_no_enabled_features")
+                        !eligible -> Unit
                         error != null -> failed(error)
                         found != null && generation == repository.connectionGeneration -> dispatch(found, generation)
-                        else -> state.log(request, "connection.check_stale", "reason=connection_generation_changed")
+                        else -> state.log(request, "connection.check_no_current_read") {
+                            code("reason", if (found == null) "no_read" else "generation_changed")
+                        }
                     }
-                }
+                } else state.log(request, "connection.check_invalidated")
             } catch (failure: RuntimeException) {
                 failed(failure)
             } catch (failure: LinkageError) {
@@ -202,8 +229,14 @@ internal object DeviceConnectionChecks {
         private fun dispatch(observed: List<BluetoothRepository.DeviceInfo>, observedGeneration: Long) {
             val context = state.context
             val address = request.address
-            if (!StatusNotifications.nearby(context) ||
-                request.isCompanion && !DevicePresence.codecWanted(context, address)) return
+            if (!StatusNotifications.nearby(context)) {
+                state.log(request, "connection.dispatch_skipped") { code("reason", "nearby_permission_missing") }
+                return
+            }
+            if (request.isCompanion && !DevicePresence.codecWanted(context, address)) {
+                state.log(request, "connection.dispatch_skipped") { code("reason", "codec_not_requested") }
+                return
+            }
             if (!canDispatch(observedGeneration)) return
             val devices = observed.filterNot { lease.repository().disconnectedHint(it.address) }
             val store = ProfileStore(context)
@@ -219,30 +252,45 @@ internal object DeviceConnectionChecks {
                 StatusNotifications.ensureRunning(context)
             }
             if (devices.isEmpty()) {
-                state.log(request, "connection.no_devices", "restore_not_requested=true")
+                state.log(request, "connection.no_devices")
                 return
             }
-            if (request.restore && request.done.canRestore()) {
+            var candidates = 0
+            val restoreAllowed = request.restore && request.done.canRestore()
+            if (restoreAllowed) {
                 for (device in devices) {
                     // Presence can retry a recorded A2DP connection, but observing an online device isn't a new connection.
                     if (request.session != 0L && device.address != address) continue
-                    val session = store.pendingRestoreSession(device.address)
-                    if (session == 0L || request.session != 0L && request.session != session) continue
+                    val selected = store.restoreCandidate(device.address)
+                    val session = selected.pendingSession
+                    if (session == 0L || request.session != 0L && request.session != session) {
+                        RestoreTrace.event(context, request.done.id, request.source, "connection.candidate_skipped", device.address) {
+                            candidate(selected)
+                            if (session != 0L) number("expected_session", request.session)
+                        }
+                        continue
+                    }
+                    candidates++
                     if (canDispatch(observedGeneration)) {
                         // Keep the receipt through dispatch, not merely through I/O queue admission.
-                        RestoreService.requestCheck(context, device.address, request.source, request.done.id, session,
-                            request.done.probeVersion, request.done.deadline) { canDispatch(observedGeneration) }.join()
+                        RestoreService.requestCheck(context, device.address, request.source, RestoreTrace.id(), session,
+                            request.done.probeVersion, request.done.deadline, parentReceipt = request.done.id) {
+                            canDispatch(observedGeneration)
+                        }.join()
                     }
                 }
             }
-            state.log(request, "connection.check_ready", "actualCount=${devices.size}")
+            state.log(request, "connection.check_ready") {
+                number("connected", devices.size); number("pending_candidates", candidates)
+                flag("restore_requested", request.restore); flag("restore_allowed", restoreAllowed)
+            }
         }
 
         private fun canDispatch(observedGeneration: Long): Boolean =
             valid && request.current() && observedGeneration == lease.repository().connectionGeneration
 
         private fun failed(error: Throwable) {
-            RestoreTrace.failure(state.context, request.done.id, request.source, "connection.check_failed", error)
+            RestoreTrace.failure(state.context, request.done.id, request.source, "connection.check_failed", error, request.address)
             try {
                 if (StatusNotifications.enabled(state.context)) {
                     StatusNotifications.note(state.context, "Connection check failed: ${error.javaClass.simpleName}")
@@ -257,7 +305,7 @@ internal object DeviceConnectionChecks {
             try {
                 lease.close()
             } catch (error: RuntimeException) {
-                RestoreTrace.failure(state.context, request.done.id, request.source, "bluetooth.release_failed", error)
+                RestoreTrace.failure(state.context, request.done.id, request.source, "bluetooth.release_failed", error, request.address)
             }
         }
 
@@ -267,7 +315,6 @@ internal object DeviceConnectionChecks {
             release()
             request.done.run()
             if (state.active === this) state.active = null
-            state.log(request, "connection.check_finished", "")
             state.next()
         }
     }

@@ -18,11 +18,17 @@ internal class CompanionAssociations(context: Context) {
     private val app = context.applicationContext
     private val manager = context.getSystemService(CompanionDeviceManager::class.java)
 
-    fun associated(address: String?): Boolean {
-        if (manager == null || address == null) return false
-        return manager.myAssociations.any { info ->
+    enum class Observation { SERVICE_UNAVAILABLE, ADDRESS_UNAVAILABLE, NO_NORMAL_MATCH, ASSOCIATED }
+
+    fun associated(address: String?) = association(address) == Observation.ASSOCIATED
+
+    fun association(address: String?): Observation {
+        if (manager == null) return Observation.SERVICE_UNAVAILABLE
+        if (address == null) return Observation.ADDRESS_UNAVAILABLE
+        val found = manager.myAssociations.any { info ->
             normalAssociation(info) && info.deviceMacAddress?.toString().equals(address, ignoreCase = true)
         }
+        return if (found) Observation.ASSOCIATED else Observation.NO_NORMAL_MATCH
     }
 
     fun request(address: String, pending: (IntentSender) -> Unit, created: () -> Unit, result: (String) -> Unit) {
@@ -49,16 +55,21 @@ internal class CompanionAssociations(context: Context) {
     }
 
     companion object {
-        fun normalAssociation(info: AssociationInfo): Boolean {
-            if (Build.VERSION.SDK_INT >= 35) return !info.isSelfManaged
+        fun readOwn(context: Context): List<AssociationInfo>? =
+            context.getSystemService(CompanionDeviceManager::class.java)?.myAssociations
+
+        fun normalAssociation(info: AssociationInfo): Boolean = selfManaged(info) == false
+
+        fun selfManaged(info: AssociationInfo): Boolean? {
+            if (Build.VERSION.SDK_INT >= 35) return info.isSelfManaged
             return try {
-                !(HiddenApiBypass.invoke(AssociationInfo::class.java, info, "isSelfManaged") as Boolean)
+                HiddenApiBypass.invoke(AssociationInfo::class.java, info, "isSelfManaged") as Boolean
             } catch (_: ReflectiveOperationException) {
-                false
+                null
             } catch (_: RuntimeException) {
-                false
+                null
             } catch (_: LinkageError) {
-                false
+                null
             }
         }
     }

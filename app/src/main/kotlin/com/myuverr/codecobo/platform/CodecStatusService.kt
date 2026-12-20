@@ -63,12 +63,12 @@ class CodecStatusService : Service() {
 
     override fun onCreate() {
         super.onCreate()
-        ServiceDiagnostics.record(this, "codec_status_service", "notification.handler_created")
+        RestoreTrace.event(this, null, "codec_status_service", "notification.handler_created")
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         val requested = intent?.getLongExtra("generation", -1) ?: StatusNotifications.generation(this)
-        ServiceDiagnostics.record(this, "codec_status_service",
+        RestoreTrace.event(this, null, "codec_status_service",
             if (intent == null) "notification.handler_recreated" else "notification.handler_entered")
         if (requested != StatusNotifications.generation(this)) {
             if (!foreground) stopSelfResult(startId)
@@ -101,7 +101,7 @@ class CodecStatusService : Service() {
                 foreground = true
                 latest = initial
                 posted = initial
-                ServiceDiagnostics.record(this, "codec_status_service", "notification.foreground_promoted")
+                RestoreTrace.event(this, null, "codec_status_service", "notification.foreground_promoted")
             }
             if (!policyRegistered) {
                 registerReceiver(policy, IntentFilter(NotificationManager.ACTION_APP_BLOCK_STATE_CHANGED).apply {
@@ -176,8 +176,6 @@ class CodecStatusService : Service() {
         }
         dirty = true
         sequence++
-        RestoreTrace.event(this, "", "codec_observer", "notification.read_requested",
-            "sequence=$sequence generation=${repository.connectionGeneration}")
         if (latest == null) publish(Frame(body = getString(R.string.notification_status_reading)))
         if (!reading) scheduleRead(0)
     }
@@ -242,7 +240,6 @@ class CodecStatusService : Service() {
         val followUp = dirty
         dirty = false
         if (requestedScope != currentScope()) {
-            RestoreTrace.event(this, "", "codec_observer", "notification.read_discarded", "reason=scope_changed")
             syncScope()
             dirty = true
             scheduleRead(0)
@@ -256,8 +253,6 @@ class CodecStatusService : Service() {
         }
         StatusNotifications.note(this, result.error)
         publish(result)
-        RestoreTrace.event(this, "", "codec_observer", "notification.observation_published",
-            "count=${result.deviceCount} observationTime=${result.observedAtMillis}")
         if (result.ready) retryAttempt = 0
         if (followUp) { dirty = true; scheduleRead(0) }
         else if (result.retryable) recover()
@@ -267,8 +262,6 @@ class CodecStatusService : Service() {
         if (retryAttempt >= RETRY_DELAYS.size || !allowed()) return
         val delay = RETRY_DELAYS[retryAttempt++]
         dirty = true
-        RestoreTrace.event(this, "", "codec_observer", "notification.retry_scheduled",
-            "attempt=$retryAttempt delay_ms=$delay")
         scheduleRead(delay)
     }
 
@@ -386,7 +379,7 @@ class CodecStatusService : Service() {
         if (presentationRegistered) unregisterReceiver(presentation)
         bluetoothLease?.close()
         removeNotification()
-        ServiceDiagnostics.record(this, "codec_status_service", "notification.handler_destroyed")
+        RestoreTrace.event(this, null, "codec_status_service", "notification.handler_destroyed")
         super.onDestroy()
     }
 
