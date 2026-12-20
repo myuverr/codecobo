@@ -4,6 +4,7 @@ package com.myuverr.codecobo.platform
 
 import android.content.Context
 import androidx.room.*
+import androidx.room.migration.AutoMigrationSpec
 import com.myuverr.codecobo.core.CodecId
 import com.myuverr.codecobo.core.CodecRequest
 import com.myuverr.codecobo.core.CodecRules
@@ -88,22 +89,17 @@ internal data class StoredSession(
     fun handled(revision: Long): StoredSession = copy(attempted = revision)
 }
 
-@Entity(tableName = "restore_results")
-internal data class StoredResult(@PrimaryKey val address: String, val text: String)
-
 @Entity(tableName = "restore_state")
 internal data class RestoreState(
     @PrimaryKey val id: Int = 1,
     val paused: Boolean = false,
     val revision: Long = 0,
     val generation: Long = 0,
-    val backgroundError: String = "",
 )
 
 internal data class ProfileDiagnosticRow(
     @Embedded val stored: StoredProfile,
     @Embedded(prefix = "session_") val session: StoredSession?,
-    val hasResult: Boolean,
 )
 
 @Dao
@@ -121,25 +117,27 @@ internal interface ProfileDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE) fun put(session: StoredSession)
     @Query("DELETE FROM sessions WHERE address = :address") fun deleteSession(address: String)
     @Query("DELETE FROM sessions") fun deleteSessions()
-    @Insert(onConflict = OnConflictStrategy.REPLACE) fun put(result: StoredResult)
-    @Query("DELETE FROM restore_results WHERE address = :address") fun deleteResult(address: String)
     @Query("""
         SELECT p.*, s.address AS session_address, s.connected AS session_connected,
-            s.generation AS session_generation, s.attempted AS session_attempted, r.address IS NOT NULL AS hasResult
+            s.generation AS session_generation, s.attempted AS session_attempted
         FROM profiles AS p
         LEFT JOIN sessions AS s ON p.address = s.address
-        LEFT JOIN restore_results AS r ON p.address = r.address
         ORDER BY p.address
     """)
     fun diagnosticRows(): List<ProfileDiagnosticRow>
 }
 
 @Database(
-    entities = [StoredProfile::class, StoredSession::class, StoredResult::class, RestoreState::class],
-    version = 2,
+    entities = [StoredProfile::class, StoredSession::class, RestoreState::class],
+    version = 3,
+    autoMigrations = [AutoMigration(from = 2, to = 3, spec = ProfileDatabase.RemoveLegacyDiagnostics::class)],
 )
 internal abstract class ProfileDatabase : RoomDatabase() {
     abstract fun profiles(): ProfileDao
+
+    @DeleteTable(tableName = "restore_results")
+    @DeleteColumn(tableName = "restore_state", columnName = "backgroundError")
+    class RemoveLegacyDiagnostics : AutoMigrationSpec
 }
 
 /** Immutable committed facts; the observable holder belongs to ProfilePersistence. */
