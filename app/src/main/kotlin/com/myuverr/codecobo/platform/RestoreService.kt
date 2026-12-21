@@ -14,6 +14,7 @@ import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
 import android.os.SystemClock
+import androidx.annotation.MainThread
 import com.myuverr.codecobo.core.ApplyEngine
 import com.myuverr.codecobo.core.DeviceProfile
 import com.myuverr.codecobo.core.RestoreCodecQueue
@@ -69,7 +70,8 @@ class RestoreService : Service() {
             number("session", intent?.getLongExtra("session", 0)?.takeIf { it > 0 })
         }
         if (intent?.action == PAUSE) {
-            pauseCodec(trace)
+            trace.event("restore.pause_requested") { flag("paused", true) }
+            requestCodecPause(this, profiles, main, paused = true, trace)
             return START_NOT_STICKY
         }
         val queuedProbeVersion = intent?.getLongExtra(ProbeVersion, -1L) ?: -1L
@@ -175,32 +177,6 @@ class RestoreService : Service() {
             trace.failure("restore.job_failed", error)
         } finally {
             trace.event("restore.job_finished") { flag("cancelled", batch.cancelled) }
-        }
-    }
-
-    private fun pauseCodec(trace: DiagnosticOperation) {
-        trace.event("restore.pause_requested") { flag("paused", true) }
-        val pause = beginCodecPause() ?: run {
-            trace.pauseRejected(true, "pause_in_progress")
-            return
-        }
-        val accepted = profiles.execute {
-            try {
-                profiles.setPaused(true, trace)
-                try {
-                    DevicePresence.sync(this)
-                } catch (error: RuntimeException) {
-                    trace.failure("restore.pause_followup_failed", error)
-                }
-            } catch (_: RuntimeException) {
-                // The store recorded the persistence failure.
-            } finally {
-                main.post { pause.close() }
-            }
-        }
-        if (!accepted) {
-            trace.pauseRejected(true, "storage_queue_full")
-            pause.close()
         }
     }
 
@@ -490,18 +466,53 @@ class RestoreService : Service() {
         private var activeService: RestoreService? = null
         private var pendingPause: Any? = null
 
-        // Both Pause entry points reserve this before revoking a batch, and close it on Main.
-        internal fun beginCodecPause(): AutoCloseable? {
-            if (pendingPause != null) return null
-            val token = Any()
-            pendingPause = token
-            cancelCodecWork("pause_requested")
-            return AutoCloseable {
-                if (pendingPause === token) {
+        /** False means a competing pause prevented entry, before any storage work or UI busy state. */
+        @MainThread
+        internal fun requestCodecPause(
+            context: Context, profiles: ProfileStore, main: Handler, paused: Boolean, trace: DiagnosticOperation,
+            beforeQueue: () -> Unit = {},
+            reportFailure: ((RuntimeException) -> Unit)? = null,
+            completed: (saved: Boolean) -> Unit = {},
+        ): Boolean {
+            val pause = if (paused) {
+                if (pendingPause != null) {
+                    trace.pauseRejected(true, "pause_in_progress")
+                    return false
+                }
+                Any().also {
+                    pendingPause = it
+                    cancelCodecWork("pause_requested")
+                }
+            } else null
+            beforeQueue()
+
+            fun finish(saved: Boolean) {
+                if (pause != null && pendingPause === pause) {
                     pendingPause = null
                     activeService?.settleForeground()
                 }
+                completed(saved)
             }
+
+            val accepted = profiles.execute {
+                var saved = false
+                try {
+                    profiles.setPaused(paused, trace)
+                    saved = true
+                    DevicePresence.sync(context)
+                } catch (error: RuntimeException) {
+                    // The store already records unconfirmed persistence; callers may also retain storage history.
+                    if (reportFailure != null) reportFailure(error)
+                    else if (saved) trace.failure("restore.pause_followup_failed", error)
+                } finally {
+                    main.post { finish(saved) }
+                }
+            }
+            if (!accepted) {
+                trace.pauseRejected(paused, "storage_queue_full")
+                finish(false)
+            }
+            return true
         }
 
         internal fun cancelCodecWork(reason: String) {
