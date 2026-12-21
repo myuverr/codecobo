@@ -336,15 +336,15 @@ class RestoreService : Service() {
         val generation = bluetooth.connectionGeneration
         val trace = DiagnosticOperation(this, job.trace.source, address)
         val worker = Thread.currentThread()
-        val mode = getSharedPreferences("mode", MODE_PRIVATE)
-        val requestedMode = mode.getBoolean("shizuku", false)
+        val mode = ShizukuSelection(this)
+        val requestedMode = mode.requested
         fun runtimeInvalidation() = when {
             batch.cancelled -> "batch_cancelled"
             !lease.current() -> "write_lease_invalid"
             worker.isInterrupted -> "worker_interrupted"
             bluetooth.connectionGeneration != generation ->
                 "connection_generation_changed"
-            mode.getBoolean("shizuku", false) != requestedMode -> "mode_changed"
+            mode.requested != requestedMode -> "mode_changed"
             else -> null
         }
         // The receipt limits when preparation can start, not how long an admitted job can run.
