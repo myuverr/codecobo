@@ -46,7 +46,7 @@ class CodecStatusService : Service() {
 
     private val policy = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent?) {
-            if (intent?.getBooleanExtra(NotificationManager.EXTRA_BLOCKED_STATE, false) != true) return
+            if (!allowed() || intent?.getBooleanExtra(NotificationManager.EXTRA_BLOCKED_STATE, false) != true) return
             if (intent.action == NotificationManager.ACTION_APP_BLOCK_STATE_CHANGED ||
                 intent.action == NotificationManager.ACTION_NOTIFICATION_CHANNEL_BLOCK_STATE_CHANGED &&
                 intent.getStringExtra(NotificationManager.EXTRA_NOTIFICATION_CHANNEL_ID) == StatusNotifications.CHANNEL)
@@ -79,7 +79,7 @@ class CodecStatusService : Service() {
             return START_NOT_STICKY
         }
         try {
-            if (!checkAccess()) return START_NOT_STICKY
+            if (!checkAccess(requested)) return START_NOT_STICKY
             if (epoch != requested) {
                 epoch = requested
                 latest = null
@@ -90,10 +90,12 @@ class CodecStatusService : Service() {
                 getSystemService(NotificationManager::class.java).createNotificationChannel(
                     NotificationChannel(StatusNotifications.CHANNEL, getString(R.string.notification_status_channel),
                         NotificationManager.IMPORTANCE_LOW))
-                if (!StatusNotifications.visible(this)) {
-                    stopCurrent("Status notification channel blocked")
-                    return START_NOT_STICKY
-                }
+                val visible = StatusNotifications.checkObserverAccess(this, requested,
+                    query = { StatusNotifications.visible(this) },
+                    denied = { stopCurrent("Status notification channel blocked") },
+                    unavailable = { failCurrent("Status service start failed", it) },
+                )
+                if (!visible) return START_NOT_STICKY
                 val initial = Frame(body = getString(R.string.notification_status_reading))
                 startForeground(StatusNotifications.ID,
                     CodecStatusNotification.build(this, initial.title, initial.body, initial.observedAtMillis),
@@ -317,16 +319,11 @@ class CodecStatusService : Service() {
         }
     }
 
-    private fun checkAccess(): Boolean {
-        val permitted = try {
-            StatusNotifications.nearby(this) && StatusNotifications.visible(this)
-        } catch (error: RuntimeException) {
-            failCurrent("Cannot check status notification visibility", error)
-            return false
-        }
-        if (!permitted) stopCurrent("Notification or Nearby devices permission revoked")
-        return permitted
-    }
+    private fun checkAccess(requested: Long = epoch) = StatusNotifications.checkObserverAccess(this, requested,
+        query = { StatusNotifications.nearby(this) && StatusNotifications.visible(this) },
+        denied = { stopCurrent("Notification or Nearby devices permission revoked") },
+        unavailable = { failCurrent("Cannot check status notification visibility", it) },
+    )
 
     private fun cancelScheduled() {
         dirty = false
@@ -362,8 +359,8 @@ class CodecStatusService : Service() {
 
     private fun removeNotification() {
         try {
+            // Remove this service's foreground notification, not a package-wide notification ID.
             stopForeground(STOP_FOREGROUND_REMOVE)
-            getSystemService(NotificationManager::class.java)?.cancel(StatusNotifications.ID)
         } catch (error: RuntimeException) {
             RestoreTrace.failure(this, "", "codec_status_service", "notification.stop_failed", error)
         }
@@ -378,7 +375,7 @@ class CodecStatusService : Service() {
         if (policyRegistered) unregisterReceiver(policy)
         if (presentationRegistered) unregisterReceiver(presentation)
         bluetoothLease?.close()
-        removeNotification()
+        if (foreground) removeNotification()
         RestoreTrace.event(this, null, "codec_status_service", "notification.handler_destroyed")
         super.onDestroy()
     }

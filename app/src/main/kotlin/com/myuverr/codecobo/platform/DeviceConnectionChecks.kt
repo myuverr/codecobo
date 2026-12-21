@@ -121,6 +121,7 @@ internal object DeviceConnectionChecks {
 
     private class Job(private val state: State, private val request: Request) {
         private val store = ProfileStore(state.context)
+        private val notificationCheck = StatusNotifications.beginCheck(request.epoch)
         private lateinit var lease: BluetoothRuntime.Lease
         @Volatile private var valid = true
         private val timeout = Runnable(::onTimeout)
@@ -140,16 +141,19 @@ internal object DeviceConnectionChecks {
                 number("association", request.associationId.takeIf { request.isCompanion })
                 number("expected_session", request.session.takeIf { it != 0L })
             }
+            var bindingGeneration: Long? = null
             try {
                 lease = BluetoothRuntime.acquire(state.context) {}
-                lease.repository().bind()
+                val repository = lease.repository()
+                bindingGeneration = repository.connectionGeneration
+                repository.bind()
                 main.postDelayed(timeout, 15_000)
                 worker.execute(::read)
             } catch (error: RuntimeException) {
-                failed(error)
+                failed(error, bindingGeneration)
                 finish()
             } catch (error: LinkageError) {
-                failed(error)
+                failed(error, bindingGeneration)
                 finish()
             }
         }
@@ -164,6 +168,7 @@ internal object DeviceConnectionChecks {
             var bluetoothEnabled: Boolean? = null
             val started = SystemClock.elapsedRealtime()
             val repository = lease.repository()
+            var failureGeneration = repository.connectionGeneration
             val address = request.address
             // A2DP status checks follow an authoritative broadcast that already recorded the edge.
             val disconnectTarget = address?.takeIf { request.isCompanion && !request.appearing }
@@ -185,6 +190,7 @@ internal object DeviceConnectionChecks {
                 }
                 for (attempt in 1..20) {
                     if (!eligible || !valid || !request.current()) break
+                    failureGeneration = repository.connectionGeneration
                     val enabled = repository.enabled()
                     bluetoothEnabled = enabled
                     if (!enabled) break
@@ -195,6 +201,7 @@ internal object DeviceConnectionChecks {
                         connected
                     } else null
                     generation = repository.connectionGeneration
+                    failureGeneration = generation
                     polls++
                     try {
                         found = repository.devices()
@@ -218,21 +225,19 @@ internal object DeviceConnectionChecks {
                 number("duration_ms", SystemClock.elapsedRealtime() - started)
             }
             try {
-                if (valid && request.current()) {
-                    when {
-                        !eligible -> Unit
-                        error != null -> failed(error)
-                        found != null && generation == repository.connectionGeneration ->
-                            dispatch(found, generation, observedSession)
-                        else -> state.log(request, "connection.check_no_current_read") {
-                            code("reason", if (found == null) "no_read" else "generation_changed")
+                dispatchSafely(failureGeneration) {
+                    if (requestCurrent()) {
+                        when {
+                            !eligible -> Unit
+                            error != null -> failed(error, failureGeneration)
+                            found != null && generation == repository.connectionGeneration ->
+                                dispatch(found, generation, observedSession)
+                            else -> state.log(request, "connection.check_no_current_read") {
+                                code("reason", if (found == null) "no_read" else "generation_changed")
+                            }
                         }
-                    }
-                } else state.log(request, "connection.check_invalidated")
-            } catch (failure: RuntimeException) {
-                failed(failure)
-            } catch (failure: LinkageError) {
-                failed(failure)
+                    } else state.log(request, "connection.check_invalidated")
+                }
             } finally {
                 main.post(::finish)
             }
@@ -258,10 +263,19 @@ internal object DeviceConnectionChecks {
                 store.recordInferredDisconnect(observedSession) { canDispatch(observedGeneration) }
             }
             if (!canDispatch(observedGeneration)) return
-            if (StatusNotifications.enabled(context) &&
-                (request.restore || request.epoch == StatusNotifications.generation(context))) {
+            val notificationEpoch = StatusNotifications.generation(context)
+            if (StatusNotifications.enabled(context) && (request.restore || request.epoch == notificationEpoch)) {
                 if (devices.isNotEmpty()) BluetoothRuntime.handoff(context)
-                StatusNotifications.ensureRunning(context)
+                val refresh = StatusNotifications.prepareRefresh(context, notificationEpoch)
+                // Query on the worker; apply on the same main queue as consent changes and receipt cleanup.
+                main.post {
+                    dispatchSafely(observedGeneration) {
+                        StatusNotifications.applyRefresh(context, refresh,
+                            requestCurrent = ::requestCurrent,
+                            connectionCurrent = { connectionCurrent(observedGeneration) },
+                        )
+                    }
+                }
             }
             if (devices.isEmpty()) {
                 state.log(request, "connection.no_devices")
@@ -298,18 +312,37 @@ internal object DeviceConnectionChecks {
             }
         }
 
-        private fun canDispatch(observedGeneration: Long): Boolean =
-            valid && request.current() && observedGeneration == lease.repository().connectionGeneration
+        private fun requestCurrent(): Boolean = valid && request.current()
 
-        private fun failed(error: Throwable) {
-            RestoreTrace.failure(state.context, request.done.id, request.source, "connection.check_failed", error, request.address)
+        private fun connectionCurrent(observedGeneration: Long): Boolean =
+            observedGeneration == lease.repository().connectionGeneration
+
+        private fun canDispatch(observedGeneration: Long): Boolean = requestCurrent() && connectionCurrent(observedGeneration)
+
+        private inline fun dispatchSafely(observedGeneration: Long, action: () -> Unit) {
             try {
-                if (StatusNotifications.enabled(state.context)) {
-                    StatusNotifications.note(state.context, "Connection check failed: ${error.javaClass.simpleName}")
-                }
-            } catch (_: RuntimeException) {
-                // Release the receipt even if tracing fails.
+                action()
+            } catch (failure: RuntimeException) {
+                failed(failure, observedGeneration)
+            } catch (failure: LinkageError) {
+                failed(failure, observedGeneration)
             }
+        }
+
+        private fun failed(error: Throwable, observedGeneration: Long?) {
+            RestoreTrace.failure(state.context, request.done.id, request.source, "connection.check_failed", error, request.address)
+            val report = Runnable {
+                try {
+                    StatusNotifications.noteIfCurrent(state.context, notificationCheck,
+                        "Connection check failed: ${error.javaClass.simpleName}") {
+                        requestCurrent() && (observedGeneration == null || connectionCurrent(observedGeneration))
+                    }
+                } catch (_: RuntimeException) {
+                    // Reporting a failure must not interfere with the connection check's receipt.
+                }
+            }
+            // A main-queue failure must report before its receipt is finalized, not after another queue turn.
+            if (Looper.myLooper() === main.looper) report.run() else main.post(report)
         }
 
         private fun release() {
