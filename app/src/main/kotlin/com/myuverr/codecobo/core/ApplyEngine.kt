@@ -165,7 +165,8 @@ class ApplyEngine(private val clock: LongSupplier = LongSupplier(System::nanoTim
             continuationException(failure)
         }
         if (!current() || result.status == Status.CANCELLED) return Result.cancelled()
-        return result.copy(actual = result.actual ?: observed)
+        val detail = if (result.issue == Issue.NO_WRITE) "The follow-up LHDC quality write was not sent" else result.detail
+        return result.copy(actual = result.actual ?: observed, detail = detail)
     }
 
     private fun continuationException(error: Throwable) =
@@ -183,7 +184,9 @@ class ApplyEngine(private val clock: LongSupplier = LongSupplier(System::nanoTim
     ): Attempt {
         if (!current() || !device.connected() || !current()) return Attempt(Result.cancelled())
         val pending = device.write(target) ?: return Attempt(
-            if (current() && device.connected()) missingTag(null).copy(issue = Issue.NO_WRITE) else Result.cancelled(),
+            if (current() && device.connected())
+                Result(Status.UNVERIFIED, null, "No codec write was sent", issue = Issue.NO_WRITE)
+            else Result.cancelled(),
         )
         val before = pending.before
         val observations = linkedSetOf<CodecState>()

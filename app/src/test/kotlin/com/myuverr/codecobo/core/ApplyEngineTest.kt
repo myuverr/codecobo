@@ -193,8 +193,11 @@ class ApplyEngineTest {
     fun activeTargetWithoutATagDoesNotRewriteEvenIfAudioParametersDiffer() {
         val device = Simulated(observed(0).copy(sampleRate = 8)) { error("No write expected") }
 
-        assertEquals(ApplyEngine.Status.UNVERIFIED, apply(device).status)
-        assertTrue(device.tags.isEmpty())
+        val result = apply(device)
+
+        assertEquals(ApplyEngine.Status.UNVERIFIED, result.status)
+        assertEquals(ApplyEngine.Issue.LHDC_TAG_UNAVAILABLE, result.issue)
+        assertTrue(device.requests.isEmpty())
     }
 
     @Test
@@ -327,6 +330,39 @@ class ApplyEngineTest {
         assertEquals(6, quality.submitted.lhdcQuality?.level)
         assertTrue(quality.observations.isEmpty())
         assertNull(quality.deadlineDirect)
+    }
+
+    @Test
+    fun aSkippedQualityWriteReportsOnlyTheUnsentStageAfterTheSwitch() {
+        val switched = observed(0x4009)
+        val device = Simulated(aac48State, submit = { it.takeIf { request -> request.lhdcQuality == null } }) { switched }
+
+        val result = apply(device)
+
+        assertEquals(ApplyEngine.Status.UNVERIFIED, result.status)
+        assertEquals(ApplyEngine.Issue.NO_WRITE, result.issue)
+        assertEquals(listOf(null, 0x4000L), device.requests.map { it.lhdcQuality?.tag })
+        assertEquals(switched, result.actual)
+        assertNull(result.stageOutput)
+        assertNull(result.stages.single().submitted.lhdcQuality)
+        assertEquals(setOf(switched), result.stages.single().observations)
+        assertEquals("The follow-up LHDC quality write was not sent", result.detail)
+    }
+
+    @Test
+    fun aSkippedTagCorrectionDoesNotClaimTheFirstQualityWriteWasUnsent() {
+        val reported = observed(0x8009)
+        val device = Simulated(observed(0x4009), submit = { it.takeIf { request -> request.lhdcQuality?.tag == 0x4000L } }) {
+            reported
+        }
+
+        val result = apply(device)
+
+        assertEquals(ApplyEngine.Issue.NO_WRITE, result.issue)
+        assertEquals(listOf(0x4000L, 0x8000L), device.requests.map { it.lhdcQuality?.tag })
+        assertEquals(0x4000L, result.stages.single().submitted.lhdcQuality?.tag)
+        assertEquals(reported, result.actual)
+        assertEquals("The follow-up LHDC quality write was not sent", result.detail)
     }
 
     @Test
