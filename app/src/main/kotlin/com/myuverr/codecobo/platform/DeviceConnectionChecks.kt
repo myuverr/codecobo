@@ -120,6 +120,7 @@ internal object DeviceConnectionChecks {
     }
 
     private class Job(private val state: State, private val request: Request) {
+        private val store = ProfileStore(state.context)
         private lateinit var lease: BluetoothRuntime.Lease
         @Volatile private var valid = true
         private val timeout = Runnable(::onTimeout)
@@ -157,12 +158,15 @@ internal object DeviceConnectionChecks {
             var found: List<BluetoothRepository.DeviceInfo>? = null
             var error: Throwable? = null
             var generation = 0L
+            var observedSession: StoredSession? = null
             var eligible = true
             var polls = 0
             var bluetoothEnabled: Boolean? = null
             val started = SystemClock.elapsedRealtime()
             val repository = lease.repository()
             val address = request.address
+            // A2DP status checks follow an authoritative broadcast that already recorded the edge.
+            val disconnectTarget = address?.takeIf { request.isCompanion && !request.appearing }
             try {
                 if (request.isCompanion) {
                     val lookup = address?.let { DevicePresence.resolve(state.context, request.associationId) }
@@ -184,10 +188,17 @@ internal object DeviceConnectionChecks {
                     val enabled = repository.enabled()
                     bluetoothEnabled = enabled
                     if (!enabled) break
+                    // Bind an inference to the persisted session before asking Bluetooth, not after its answer.
+                    val session = if (disconnectTarget != null) {
+                        val connected = store.connectedSession(disconnectTarget)
+                        if (!valid || !request.current()) break
+                        connected
+                    } else null
                     generation = repository.connectionGeneration
                     polls++
                     try {
                         found = repository.devices()
+                        observedSession = session
                         val ready = address == null || !request.appearing ||
                             found.any { it.address == address && !repository.disconnectedHint(it.address) }
                         if (ready || attempt == 20) break
@@ -211,7 +222,8 @@ internal object DeviceConnectionChecks {
                     when {
                         !eligible -> Unit
                         error != null -> failed(error)
-                        found != null && generation == repository.connectionGeneration -> dispatch(found, generation)
+                        found != null && generation == repository.connectionGeneration ->
+                            dispatch(found, generation, observedSession)
                         else -> state.log(request, "connection.check_no_current_read") {
                             code("reason", if (found == null) "no_read" else "generation_changed")
                         }
@@ -226,7 +238,9 @@ internal object DeviceConnectionChecks {
             }
         }
 
-        private fun dispatch(observed: List<BluetoothRepository.DeviceInfo>, observedGeneration: Long) {
+        private fun dispatch(
+            observed: List<BluetoothRepository.DeviceInfo>, observedGeneration: Long, observedSession: StoredSession?,
+        ) {
             val context = state.context
             val address = request.address
             if (!StatusNotifications.nearby(context)) {
@@ -239,11 +253,9 @@ internal object DeviceConnectionChecks {
             }
             if (!canDispatch(observedGeneration)) return
             val devices = observed.filterNot { lease.repository().disconnectedHint(it.address) }
-            val store = ProfileStore(context)
             // A CDM transport fall asks whether A2DP is actually absent, not whether a hint hid it.
-            val disconnectEvidence = if (request.isCompanion) observed else devices
-            if (address != null && !request.appearing && disconnectEvidence.none { it.address == address }) {
-                store.connection(address, false) { canDispatch(observedGeneration) }
+            if (observedSession != null && observed.none { it.address == observedSession.address }) {
+                store.recordInferredDisconnect(observedSession) { canDispatch(observedGeneration) }
             }
             if (!canDispatch(observedGeneration)) return
             if (StatusNotifications.enabled(context) &&

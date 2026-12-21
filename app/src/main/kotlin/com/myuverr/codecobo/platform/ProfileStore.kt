@@ -133,24 +133,19 @@ class ProfileStore(context: Context) {
         }
     }
 
-    fun connection(value: String?, connected: Boolean, eligible: BooleanSupplier = BooleanSupplier { true }): Long =
-        recordConnection(value, connected, eligible).session
+    internal fun connectedSession(address: String): StoredSession? = persistence.access { dao ->
+        dao.session(address)?.takeIf(StoredSession::connected)
+    }
+
+    internal fun recordInferredDisconnect(observed: StoredSession, eligible: BooleanSupplier) {
+        persistence.access { dao -> dao.recordInferredDisconnect(observed, eligible) }
+    }
 
     internal data class ConnectionRecord(val session: Long, val changed: Boolean)
 
     internal fun recordConnection(value: String?, connected: Boolean, eligible: BooleanSupplier): ConnectionRecord {
         val address = address(value) ?: return ConnectionRecord(0, false)
-        return persistence.access { dao ->
-            val previous = dao.session(address)
-            if (previous?.connected == connected && previous.generation > 0)
-                return@access ConnectionRecord(previous.generation, false)
-            val state = checkNotNull(dao.state())
-            val generation = Math.addExact(state.generation, 1)
-            if (!eligible.asBoolean) return@access ConnectionRecord(0, false)
-            dao.put(StoredSession(address, connected, generation))
-            dao.put(state.copy(generation = generation))
-            ConnectionRecord(generation, true)
-        }
+        return persistence.access { dao -> dao.recordConnection(address, connected, eligible) }
     }
 
     internal fun restoreCandidate(value: String?): RestoreCandidate {
@@ -237,6 +232,34 @@ class ProfileStore(context: Context) {
         fun address(value: String?): String? =
             value?.takeIf(addressPattern::matches)?.uppercase(Locale.ROOT)
     }
+}
+
+internal fun ProfileDao.recordConnection(
+    address: String, connected: Boolean, eligible: BooleanSupplier,
+): ProfileStore.ConnectionRecord {
+    val previous = session(address)
+    if (previous?.connected == connected && previous.generation > 0)
+        return ProfileStore.ConnectionRecord(previous.generation, false)
+    return replaceConnection(address, connected, eligible)
+}
+
+internal fun ProfileDao.recordInferredDisconnect(
+    observed: StoredSession, eligible: BooleanSupplier,
+) {
+    val current = session(observed.address) ?: return
+    if (!current.connected || current.generation != observed.generation) return
+    replaceConnection(observed.address, false, eligible)
+}
+
+private fun ProfileDao.replaceConnection(
+    address: String, connected: Boolean, eligible: BooleanSupplier,
+): ProfileStore.ConnectionRecord {
+    val state = checkNotNull(state())
+    val generation = Math.addExact(state.generation, 1)
+    if (!eligible.asBoolean) return ProfileStore.ConnectionRecord(0, false)
+    put(StoredSession(address, connected, generation))
+    put(state.copy(generation = generation))
+    return ProfileStore.ConnectionRecord(generation, true)
 }
 
 internal fun <T : Any> ProfileDao.manualMutation(
