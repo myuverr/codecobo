@@ -7,6 +7,7 @@ import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
 import com.myuverr.codecobo.core.WriteArbiter
+import com.myuverr.codecobo.core.normalizeBluetoothAddress
 import java.util.IdentityHashMap
 import java.util.concurrent.Executors
 import java.util.function.BooleanSupplier
@@ -288,11 +289,11 @@ internal object DeviceConnectionChecks {
                     // Presence can retry a recorded A2DP connection, but observing an online device isn't a new connection.
                     if (request.session != 0L && device.address != address) continue
                     val selected = store.restoreCandidate(device.address)
-                    val session = selected.pendingSession
-                    if (session == 0L || request.session != 0L && request.session != session) {
+                    val session = selected.pendingSession(request.session.takeUnless { it == 0L })
+                    if (session == null) {
                         RestoreTrace.event(context, request.done.id, request.source, "connection.candidate_skipped", device.address) {
                             candidate(selected)
-                            if (session != 0L) number("expected_session", request.session)
+                            if (selected.pendingSession() != null) number("expected_session", request.session)
                         }
                         continue
                     }
@@ -384,7 +385,7 @@ internal object DeviceConnectionChecks {
         source: String, receipt: Completion, associationId: Int, session: Long, stillPresent: BooleanSupplier,
     ) {
         val app = context.applicationContext
-        val request = Request(ProfileStore.address(address), appearing, restore, source, receipt,
+        val request = Request(normalizeBluetoothAddress(address), appearing, restore, source, receipt,
             StatusNotifications.generation(app), associationId, session, stillPresent)
         main.post { states.computeIfAbsent(app, ::State).enqueue(request) }
     }

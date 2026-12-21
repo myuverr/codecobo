@@ -7,9 +7,9 @@ import com.myuverr.codecobo.core.CodecRequest
 import com.myuverr.codecobo.core.CodecRules
 import com.myuverr.codecobo.core.CodecState
 import com.myuverr.codecobo.core.DeviceProfile
+import com.myuverr.codecobo.core.normalizeBluetoothAddress
 import com.myuverr.codecobo.core.v5Tag
 import com.myuverr.codecobo.core.withLhdcTag
-import java.util.Locale
 import java.util.concurrent.CancellationException
 import java.util.function.BooleanSupplier
 
@@ -25,8 +25,14 @@ internal enum class RestoreFinalization { NO_LONGER_CURRENT, ELIGIBLE, QUALITY_U
 internal data class RestoreCandidate(
     val eligibility: RestoreEligibility, val session: Long? = null, val revision: Long? = null,
 ) {
-    val pendingSession: Long get() = if (eligibility == RestoreEligibility.PENDING) requireNotNull(session) else 0L
+    fun pendingSession(expected: Long? = null): Long? =
+        if (eligibility != RestoreEligibility.PENDING) null
+        else requireNotNull(session).takeIf { it != 0L && (expected == null || it == expected) }
 }
+
+// The published snapshot and the live DAO each supply their own pause and profile facts.
+internal inline fun deviceRestoreEnabled(paused: Boolean, profile: () -> DeviceProfile?): Boolean =
+    !paused && profile()?.enabled == true
 
 /** Synchronous operations belong on workers; UI consumes facts() and never waits for database I/O. */
 class ProfileStore(context: Context) {
@@ -36,7 +42,7 @@ class ProfileStore(context: Context) {
     fun execute(action: Runnable): Boolean = persistence.execute { action.run() }
 
     fun get(value: String?): DeviceProfile? {
-        val address = address(value) ?: return null
+        val address = normalizeBluetoothAddress(value) ?: return null
         return persistence.access { it.profile(address)?.profile() }
     }
 
@@ -49,9 +55,9 @@ class ProfileStore(context: Context) {
     }
 
     internal fun activeFor(value: String?): Boolean {
-        val address = address(value) ?: return false
+        val address = normalizeBluetoothAddress(value) ?: return false
         return persistence.access { dao ->
-            !checkNotNull(dao.state()).paused && dao.profile(address)?.profile()?.enabled == true
+            deviceRestoreEnabled(checkNotNull(dao.state()).paused) { dao.profile(address)?.profile() }
         }
     }
 
@@ -62,7 +68,7 @@ class ProfileStore(context: Context) {
         target: CodecRequest,
         eligible: BooleanSupplier,
     ): Long? {
-        val address = address(value) ?: return null
+        val address = normalizeBluetoothAddress(value) ?: return null
         return mutateManually(eligible) { dao ->
             val stored = dao.profile(address)
             val previous = stored?.profile()
@@ -84,7 +90,7 @@ class ProfileStore(context: Context) {
     }
 
     internal fun setEnabled(value: String, enabled: Boolean, eligible: BooleanSupplier): Boolean {
-        val address = address(value) ?: return false
+        val address = normalizeBluetoothAddress(value) ?: return false
         return mutateManually(eligible) { dao ->
             val previous = dao.profile(address) ?: return@mutateManually null
             if (previous.profile() == null) return@mutateManually null
@@ -108,7 +114,7 @@ class ProfileStore(context: Context) {
     }
 
     fun remove(value: String?, revision: Long): Boolean {
-        val address = address(value) ?: return false
+        val address = normalizeBluetoothAddress(value) ?: return false
         return persistence.access(changed = true) { dao ->
             if (dao.deleteProfile(address, revision) == 0) return@access false
             dao.deleteSession(address)
@@ -144,12 +150,12 @@ class ProfileStore(context: Context) {
     internal data class ConnectionRecord(val session: Long, val changed: Boolean)
 
     internal fun recordConnection(value: String?, connected: Boolean, eligible: BooleanSupplier): ConnectionRecord {
-        val address = address(value) ?: return ConnectionRecord(0, false)
+        val address = normalizeBluetoothAddress(value) ?: return ConnectionRecord(0, false)
         return persistence.access { dao -> dao.recordConnection(address, connected, eligible) }
     }
 
     internal fun restoreCandidate(value: String?): RestoreCandidate {
-        val address = address(value) ?: return RestoreCandidate(RestoreEligibility.NO_PROFILE)
+        val address = normalizeBluetoothAddress(value) ?: return RestoreCandidate(RestoreEligibility.NO_PROFILE)
         return persistence.access { dao ->
             if (checkNotNull(dao.state()).paused) return@access RestoreCandidate(RestoreEligibility.PAUSED)
             val profile = dao.profile(address) ?: return@access RestoreCandidate(RestoreEligibility.NO_PROFILE)
@@ -161,28 +167,28 @@ class ProfileStore(context: Context) {
         if (checkNotNull(dao.state()).paused) return@access RestoreEligibility.PAUSED
         val sessions = dao.connectedSessions().associateBy(StoredSession::address)
         if (sessions.isNotEmpty() && dao.enabledProfiles().any {
-            restoreCandidate(it, sessions[it.address]).pendingSession != 0L
+            restoreCandidate(it, sessions[it.address]).pendingSession() != null
         }) RestoreEligibility.PENDING else RestoreEligibility.NO_PENDING_SESSION
     }
 
     fun resetConnections() { persistence.access { it.deleteSessions() } }
 
     fun current(value: String?, generation: Long, revision: Long): Boolean {
-        val address = address(value) ?: return false
+        val address = normalizeBluetoothAddress(value) ?: return false
         return persistence.access { dao ->
             dao.currentSession(dao.profile(address)?.profile(), generation, revision) != null
         }
     }
 
     internal fun pendingRestore(value: String, generation: Long, revision: Long): Boolean {
-        val address = address(value) ?: return false
+        val address = normalizeBluetoothAddress(value) ?: return false
         return persistence.access { dao ->
             dao.currentSession(dao.profile(address)?.profile(), generation, revision)?.pending(revision) == true
         }
     }
 
     internal fun claim(value: String, generation: Long, revision: Long, eligible: BooleanSupplier): Boolean {
-        val address = address(value) ?: return false
+        val address = normalizeBluetoothAddress(value) ?: return false
         return try {
             persistence.access { dao ->
                 val session = dao.currentSession(dao.profile(address)?.profile(), generation, revision) ?: return@access false
@@ -210,7 +216,7 @@ class ProfileStore(context: Context) {
     internal fun finishRestore(
         value: String, generation: Long, revision: Long, actual: CodecState?, eligible: BooleanSupplier,
     ): RestoreFinalization {
-        val address = address(value) ?: return RestoreFinalization.NO_LONGER_CURRENT
+        val address = normalizeBluetoothAddress(value) ?: return RestoreFinalization.NO_LONGER_CURRENT
         val observation = actual?.takeIf { it.v5Tag != null }
         return try {
             persistence.transact { dao, needsFacts ->
@@ -224,13 +230,6 @@ class ProfileStore(context: Context) {
     internal fun diagnosticSnapshot(): ProfileDiagnostics = persistence.transact { dao, _ ->
         val state = checkNotNull(dao.state())
         ProfileDiagnostics(state, dao.diagnosticRows()) to null
-    }
-
-    companion object {
-        private val addressPattern = Regex("(?i)[0-9a-f]{2}(:[0-9a-f]{2}){5}")
-
-        fun address(value: String?): String? =
-            value?.takeIf(addressPattern::matches)?.uppercase(Locale.ROOT)
     }
 }
 
@@ -247,7 +246,7 @@ internal fun ProfileDao.recordInferredDisconnect(
     observed: StoredSession, eligible: BooleanSupplier,
 ) {
     val current = session(observed.address) ?: return
-    if (!current.connected || current.generation != observed.generation) return
+    if (!current.connectedIn(observed.generation)) return
     replaceConnection(observed.address, false, eligible)
 }
 
@@ -292,7 +291,7 @@ private fun restoreCandidate(profile: StoredProfile, session: StoredSession?): R
 
 private fun ProfileDao.currentSession(profile: DeviceProfile?, generation: Long, revision: Long): StoredSession? {
     if (profile == null || !profile.enabled || profile.revision != revision || checkNotNull(state()).paused) return null
-    return session(profile.address)?.takeIf { it.connected && it.generation == generation }
+    return session(profile.address)?.takeIf { it.connectedIn(generation) }
 }
 
 private fun StoredProfile.withObservedQuality(request: CodecRequest, actual: CodecState): StoredProfile? {

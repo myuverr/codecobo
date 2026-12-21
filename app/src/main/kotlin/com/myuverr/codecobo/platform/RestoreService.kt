@@ -14,11 +14,13 @@ import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
 import android.os.SystemClock
+import androidx.annotation.MainThread
 import com.myuverr.codecobo.core.ApplyEngine
 import com.myuverr.codecobo.core.DeviceProfile
 import com.myuverr.codecobo.core.RestoreCodecQueue
 import com.myuverr.codecobo.core.RestoreEngine
 import com.myuverr.codecobo.core.WriteArbiter
+import com.myuverr.codecobo.core.normalizeBluetoothAddress
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.ThreadPoolExecutor
@@ -60,7 +62,7 @@ class RestoreService : Service() {
             startVolume(volume)
             return START_NOT_STICKY
         }
-        val address = ProfileStore.address(intent?.getStringExtra("address"))
+        val address = normalizeBluetoothAddress(intent?.getStringExtra("address"))
         val trace = DiagnosticOperation(this, intent?.getStringExtra("trace.source") ?: "unattributed_request", address,
             intent?.getStringExtra("trace.id") ?: RestoreTrace.id())
         trace.event("restore.handler_entered") {
@@ -68,7 +70,8 @@ class RestoreService : Service() {
             number("session", intent?.getLongExtra("session", 0)?.takeIf { it > 0 })
         }
         if (intent?.action == PAUSE) {
-            pauseCodec(trace)
+            trace.event("restore.pause_requested") { flag("paused", true) }
+            requestCodecPause(this, profiles, main, paused = true, trace)
             return START_NOT_STICKY
         }
         val queuedProbeVersion = intent?.getLongExtra(ProbeVersion, -1L) ?: -1L
@@ -177,32 +180,6 @@ class RestoreService : Service() {
         }
     }
 
-    private fun pauseCodec(trace: DiagnosticOperation) {
-        trace.event("restore.pause_requested") { flag("paused", true) }
-        val pause = beginCodecPause() ?: run {
-            trace.pauseRejected(true, "pause_in_progress")
-            return
-        }
-        val accepted = profiles.execute {
-            try {
-                profiles.setPaused(true, trace)
-                try {
-                    DevicePresence.sync(this)
-                } catch (error: RuntimeException) {
-                    trace.failure("restore.pause_followup_failed", error)
-                }
-            } catch (_: RuntimeException) {
-                // The store recorded the persistence failure.
-            } finally {
-                main.post { pause.close() }
-            }
-        }
-        if (!accepted) {
-            trace.pauseRejected(true, "storage_queue_full")
-            pause.close()
-        }
-    }
-
     private fun hostVolume() {
         if (volumeHost == null)
             volumeHost = AbsoluteVolumeControl.get(this).host { main.post(::settleForeground) }
@@ -289,7 +266,8 @@ class RestoreService : Service() {
                 return
             }
             val selected = profiles.restoreCandidate(device.address)
-            if (selected.pendingSession != 0L) restore(device.address, selected.pendingSession, job, batch)
+            val session = selected.pendingSession()
+            if (session != null) restore(device.address, session, job, batch)
             else trace.forDevice(device.address).event("restore.scan_candidate_skipped") { candidate(selected) }
         }
     }
@@ -334,15 +312,15 @@ class RestoreService : Service() {
         val generation = bluetooth.connectionGeneration
         val trace = DiagnosticOperation(this, job.trace.source, address)
         val worker = Thread.currentThread()
-        val mode = getSharedPreferences("mode", MODE_PRIVATE)
-        val requestedMode = mode.getBoolean("shizuku", false)
+        val mode = ShizukuSelection(this)
+        val requestedMode = mode.requested
         fun runtimeInvalidation() = when {
             batch.cancelled -> "batch_cancelled"
             !lease.current() -> "write_lease_invalid"
             worker.isInterrupted -> "worker_interrupted"
             bluetooth.connectionGeneration != generation ->
                 "connection_generation_changed"
-            mode.getBoolean("shizuku", false) != requestedMode -> "mode_changed"
+            mode.requested != requestedMode -> "mode_changed"
             else -> null
         }
         // The receipt limits when preparation can start, not how long an admitted job can run.
@@ -488,18 +466,53 @@ class RestoreService : Service() {
         private var activeService: RestoreService? = null
         private var pendingPause: Any? = null
 
-        // Both Pause entry points reserve this before revoking a batch, and close it on Main.
-        internal fun beginCodecPause(): AutoCloseable? {
-            if (pendingPause != null) return null
-            val token = Any()
-            pendingPause = token
-            cancelCodecWork("pause_requested")
-            return AutoCloseable {
-                if (pendingPause === token) {
+        /** False means a competing pause prevented entry, before any storage work or UI busy state. */
+        @MainThread
+        internal fun requestCodecPause(
+            context: Context, profiles: ProfileStore, main: Handler, paused: Boolean, trace: DiagnosticOperation,
+            beforeQueue: () -> Unit = {},
+            reportFailure: ((RuntimeException) -> Unit)? = null,
+            completed: (saved: Boolean) -> Unit = {},
+        ): Boolean {
+            val pause = if (paused) {
+                if (pendingPause != null) {
+                    trace.pauseRejected(true, "pause_in_progress")
+                    return false
+                }
+                Any().also {
+                    pendingPause = it
+                    cancelCodecWork("pause_requested")
+                }
+            } else null
+            beforeQueue()
+
+            fun finish(saved: Boolean) {
+                if (pause != null && pendingPause === pause) {
                     pendingPause = null
                     activeService?.settleForeground()
                 }
+                completed(saved)
             }
+
+            val accepted = profiles.execute {
+                var saved = false
+                try {
+                    profiles.setPaused(paused, trace)
+                    saved = true
+                    DevicePresence.sync(context)
+                } catch (error: RuntimeException) {
+                    // The store already records unconfirmed persistence; callers may also retain storage history.
+                    if (reportFailure != null) reportFailure(error)
+                    else if (saved) trace.failure("restore.pause_followup_failed", error)
+                } finally {
+                    main.post { finish(saved) }
+                }
+            }
+            if (!accepted) {
+                trace.pauseRejected(paused, "storage_queue_full")
+                finish(false)
+            }
+            return true
         }
 
         internal fun cancelCodecWork(reason: String) {
@@ -562,11 +575,11 @@ class RestoreService : Service() {
                         .putExtra(ReceiptDeadline, receiptDeadline)
                     if (address != null) {
                         val selected = store.restoreCandidate(address)
-                        val session = selected.pendingSession
-                        if (session == 0L || expectedSession >= 0 && session != expectedSession) {
+                        val session = selected.pendingSession(expectedSession.takeIf { it >= 0 })
+                        if (session == null) {
                             trace.event("restore.dispatch_skipped") {
                                 candidate(selected)
-                                if (session != 0L) code("reason", "session_changed")
+                                if (selected.pendingSession() != null) code("reason", "session_changed")
                             }
                             return@execute
                         }

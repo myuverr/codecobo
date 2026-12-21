@@ -6,9 +6,9 @@ import android.companion.AssociationInfo
 import android.content.Context
 import android.content.pm.PackageManager
 import com.myuverr.codecobo.R
+import com.myuverr.codecobo.core.normalizeBluetoothAddress
 import com.myuverr.codecobo.platform.BatterySettings
 import com.myuverr.codecobo.platform.CompanionAssociations
-import com.myuverr.codecobo.platform.ProfileStore
 
 class ManagementReader(context: Context) {
     private val app = context.applicationContext
@@ -18,7 +18,7 @@ class ManagementReader(context: Context) {
         val info = app.packageManager.getPackageInfo(app.packageName, PackageManager.PackageInfoFlags.of(0))
         return ManagementData(
             associations = associations.records.map {
-                OwnAssociation(it.id, ProfileStore.address(it.deviceMacAddress?.toString()), it.displayName?.toString())
+                OwnAssociation(it.id, normalizeBluetoothAddress(it.deviceMacAddress?.toString()), it.displayName?.toString())
             },
             associationError = associations.error,
             batteryExempt = BatterySettings.alreadyExempt(app),

@@ -10,7 +10,6 @@ import com.myuverr.codecobo.core.CodecRequest
 import com.myuverr.codecobo.core.CodecState
 import com.myuverr.codecobo.core.LdacQuality
 import com.myuverr.codecobo.core.LhdcCodec
-import com.myuverr.codecobo.core.LHDC_ADAPTIVE_LEVEL
 
 /** Resource-backed audio presentation shared by Compose and read-only notifications. */
 class AudioText(private val resources: Resources) {
@@ -53,7 +52,7 @@ class AudioText(private val resources: Resources) {
     internal fun adaptiveLabel(): String = resources.getString(R.string.audio_policy_adaptive)
 
     internal fun lhdcLabel(codec: LhdcCodec, level: Int): String =
-        lhdcBitrateKbps(codec, level)?.let(::bitrateLabel) ?: adaptiveLabel()
+        codec.nominalBitrateKbps(level)?.let(::bitrateLabel) ?: adaptiveLabel()
 
     private fun observedTuning(value: CodecState): String? {
         value.ldacPolicy?.let { return policyLabel(it) }
@@ -87,12 +86,3 @@ class AudioText(private val resources: Resources) {
     fun codecLine(codecName: String, value: CodecState): String =
         codecName + resources.getString(R.string.audio_field_separator) + rate(value.sampleRate) + suffix(value)
 }
-
-private val nominalLhdcBitrates = listOf(64, 128, 192, 256, 320, 400, 500, 900, 1000)
-
-internal fun lhdcBitrateKbps(codec: LhdcCodec, level: Int): Int? =
-    when {
-        level == LHDC_ADAPTIVE_LEVEL -> null
-        level == 1 && codec == LhdcCodec.V5 -> 160
-        else -> nominalLhdcBitrates[level]
-    }

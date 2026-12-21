@@ -866,64 +866,56 @@ internal class CodecController(
         }
     }
 
-    private fun changeProfiles(
-        complete: (OperationFailure) -> Unit,
-        retryPendingRestores: Boolean = false,
-        cancelRestores: Boolean = false,
-        onRejected: ((String) -> Unit)? = null,
-        change: () -> Boolean,
-    ) {
-        if (closed || saving != null || selectingShizuku || profileChanging || probeBusy) {
-            onRejected?.invoke(if (closed) "controller_closed" else "busy")
-            return
-        }
-        val pause = if (cancelRestores) RestoreService.beginCodecPause() ?: run {
-            onRejected?.invoke("pause_in_progress")
-            complete(OperationFailure.PROFILE)
-            return
-        } else null
+    private val profileChangeBlocked get() = closed || saving != null || selectingShizuku || profileChanging || probeBusy
+
+    private fun beginProfileChange() {
         profileChanging = true
         emit()
+    }
 
-        fun finish(result: OperationFailure) {
-            pause?.close()
-            if (result == OperationFailure.NONE && retryPendingRestores) RestoreService.requestCheck(app)
-            if (closed) return
-            profileChanging = false
-            complete(result)
-            emit()
-            refresh() // An access change may have deferred its Bluetooth read while storage was busy.
-        }
+    private fun finishProfileChange(result: OperationFailure, complete: (OperationFailure) -> Unit) {
+        if (closed) return
+        profileChanging = false
+        complete(result)
+        emit()
+        refresh() // An access change may have deferred its Bluetooth read while storage was busy.
+    }
 
+    private fun reportProfileStorageFailure(error: RuntimeException) =
+        RestoreTrace.failure(app, "", "profile_storage", "storage.operation_failed", error)
+
+    fun removeProfile(address: String, revision: Long, complete: (OperationFailure) -> Unit) {
+        if (profileChangeBlocked) return
+        beginProfileChange()
         // Once accepted, local persistence belongs to the store, not the Bluetooth worker or its access mode.
         val queued = profiles.execute {
             var result = OperationFailure.PROFILE
             try {
-                result = if (change()) OperationFailure.NONE else OperationFailure.PROFILE_CHANGED
+                result = if (profiles.remove(address, revision)) OperationFailure.NONE else OperationFailure.PROFILE_CHANGED
                 if (result == OperationFailure.NONE) DevicePresence.sync(app)
             } catch (error: RuntimeException) {
-                RestoreTrace.failure(app, "", "profile_storage", "storage.operation_failed", error)
+                reportProfileStorageFailure(error)
             } finally {
-                main.post { finish(result) }
+                main.post { finishProfileChange(result, complete) }
             }
         }
-        if (!queued) {
-            onRejected?.invoke("storage_queue_full")
-            finish(OperationFailure.PROFILE)
-        }
+        if (!queued) finishProfileChange(OperationFailure.PROFILE, complete)
     }
-
-    fun removeProfile(address: String, revision: Long, complete: (OperationFailure) -> Unit) =
-        changeProfiles(complete) { profiles.remove(address, revision) }
 
     fun pauseRestore(paused: Boolean, complete: (OperationFailure) -> Unit) {
         val diagnostic = DiagnosticOperation(app, "pause_page", null)
         diagnostic.event("restore.pause_requested") { flag("paused", paused) }
-        changeProfiles(complete, retryPendingRestores = !paused, cancelRestores = paused,
-            onRejected = { diagnostic.pauseRejected(paused, it) }) {
-            profiles.setPaused(paused, diagnostic)
-            true
+        if (profileChangeBlocked) {
+            diagnostic.pauseRejected(paused, if (closed) "controller_closed" else "busy")
+            return
         }
+        val started = RestoreService.requestCodecPause(app, profiles, main, paused, diagnostic,
+            beforeQueue = ::beginProfileChange, reportFailure = ::reportProfileStorageFailure,
+        ) { saved ->
+            if (saved && !paused) RestoreService.requestCheck(app)
+            finishProfileChange(if (saved) OperationFailure.NONE else OperationFailure.PROFILE, complete)
+        }
+        if (!started) complete(OperationFailure.PROFILE)
     }
 
     override fun close() {

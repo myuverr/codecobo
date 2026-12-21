@@ -9,6 +9,7 @@ import android.content.SharedPreferences
 import android.os.Build
 import androidx.annotation.RequiresApi
 import androidx.core.content.edit
+import com.myuverr.codecobo.core.normalizeBluetoothAddress
 import java.util.IdentityHashMap
 import java.util.concurrent.Executors
 
@@ -65,7 +66,7 @@ internal object DevicePresence {
     fun publishedCodecDemand(status: Boolean, facts: ProfileFacts?, address: String?): Boolean? {
         if (status) return true
         if (facts == null) return null
-        return facts.profile(address)?.enabled == true && !facts.paused
+        return deviceRestoreEnabled(facts.paused) { facts.profile(address) }
     }
 
     fun codecWanted(context: Context, address: String?): Boolean =
@@ -82,7 +83,7 @@ internal object DevicePresence {
         for (info in manager.myAssociations) {
             if (!CompanionAssociations.normalAssociation(info)) continue
             val mac = info.deviceMacAddress ?: continue
-            val address = ProfileStore.address(mac.toString()) ?: continue
+            val address = normalizeBluetoothAddress(mac.toString()) ?: continue
             put("${info.id}|$address", Association(info.id, address))
         }
     }

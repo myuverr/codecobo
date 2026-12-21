@@ -12,6 +12,7 @@ import com.myuverr.codecobo.core.DeviceProfile
 import com.myuverr.codecobo.core.LdacQuality
 import com.myuverr.codecobo.core.LhdcCodec
 import com.myuverr.codecobo.core.LhdcQuality
+import com.myuverr.codecobo.core.normalizeBluetoothAddress
 import java.util.concurrent.Callable
 import java.util.concurrent.ExecutionException
 import java.util.concurrent.ArrayBlockingQueue
@@ -40,7 +41,7 @@ internal data class StoredProfile(
         val policy = quality?.takeIf { LdacQuality.supports(id) }?.let(LdacQuality::decode)
         val bitrate = if (quality != null && policy == null) decodeBitrate(id, quality) ?: return null else null
         val request = CodecRequest(id, rate, bits, channel, ldacPolicy = policy, lhdcQuality = bitrate)
-        if (ProfileStore.address(address) != address || revision <= 0 || !CodecRules.sane(request)) return null
+        if (normalizeBluetoothAddress(address) != address || revision <= 0 || !CodecRules.sane(request)) return null
         return DeviceProfile(address, name, codecName, request, enabled, revision)
     }
 
@@ -84,6 +85,8 @@ internal data class StoredSession(
     @PrimaryKey val address: String,
     val connected: Boolean, val generation: Long, val attempted: Long = 0,
 ) {
+    fun connectedIn(generation: Long): Boolean = connected && this.generation == generation
+
     fun pending(revision: Long): Boolean = connected && attempted != revision
 
     fun handled(revision: Long): StoredSession = copy(attempted = revision)

@@ -5,8 +5,6 @@ package com.myuverr.codecobo.platform
 import android.annotation.SuppressLint
 import android.bluetooth.BluetoothA2dp
 import android.bluetooth.BluetoothAdapter
-import android.bluetooth.BluetoothDevice
-import android.bluetooth.BluetoothProfile
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
@@ -24,6 +22,7 @@ import com.myuverr.codecobo.core.AbsoluteVolumeWork.EditRoute
 import com.myuverr.codecobo.core.AbsoluteVolumeWork.Window
 import com.myuverr.codecobo.core.VolumeBehavior
 import com.myuverr.codecobo.core.confirmedA2dpOutputs
+import com.myuverr.codecobo.core.normalizeBluetoothAddress
 import java.lang.reflect.InvocationTargetException
 import java.util.concurrent.Executors
 import kotlinx.coroutines.CancellationException
@@ -181,7 +180,7 @@ internal class AbsoluteVolumeControl private constructor(private val app: Contex
         value: String, enabled: Boolean, name: String?, connectedAtEdit: Boolean,
         onEditStarted: () -> (Notice) -> Unit,
     ) {
-        val address = ProfileStore.address(value) ?: return
+        val address = normalizeBluetoothAddress(value) ?: return
         val repository = if (enabled) null else lease?.repository()
         val generation = observedProxyGeneration
         fun routeIsObserved() = repository != null && lease?.repository() === repository &&
@@ -319,7 +318,7 @@ internal class AbsoluteVolumeControl private constructor(private val app: Contex
         var newEpisode = checkedOutputs != null
         val reason = when (intent.action) {
             BluetoothRepository.ActiveDeviceChanged -> {
-                val address = intent.deviceAddress()
+                val address = normalizeBluetoothAddress(intent.bluetoothDevice?.address)
                 val previous = activation
                 if (previous != null && previous.address == address) null else {
                     activation = Activation(address, SystemClock.elapsedRealtime())
@@ -329,12 +328,11 @@ internal class AbsoluteVolumeControl private constructor(private val app: Contex
                 }
             }
             BluetoothA2dp.ACTION_CONNECTION_STATE_CHANGED -> {
-                val address = intent.deviceAddress()
-                val state = intent.getIntExtra(BluetoothProfile.EXTRA_STATE, -1)
-                val connected = when (state) {
-                    BluetoothProfile.STATE_CONNECTED -> true
-                    BluetoothProfile.STATE_DISCONNECTING, BluetoothProfile.STATE_DISCONNECTED -> false
-                    else -> null
+                val address = normalizeBluetoothAddress(intent.bluetoothDevice?.address)
+                val connected = when (A2dpState.from(intent.a2dpStateCode)) {
+                    A2dpState.CONNECTED -> true
+                    A2dpState.DISCONNECTING, A2dpState.DISCONNECTED -> false
+                    A2dpState.CONNECTING, null -> null
                 }
                 if (address == null || connected == null) null else {
                     val previous = connections.put(address, connected)
@@ -347,11 +345,10 @@ internal class AbsoluteVolumeControl private constructor(private val app: Contex
                 }
             }
             BluetoothAdapter.ACTION_STATE_CHANGED -> {
-                val state = intent.getIntExtra(BluetoothAdapter.EXTRA_STATE, -1)
-                val on = when (state) {
-                    BluetoothAdapter.STATE_ON -> true
-                    BluetoothAdapter.STATE_OFF, BluetoothAdapter.STATE_TURNING_OFF -> false
-                    else -> null
+                val on = when (AdapterState.from(intent.adapterStateCode)) {
+                    AdapterState.ON -> true
+                    AdapterState.OFF, AdapterState.TURNING_OFF -> false
+                    AdapterState.TURNING_ON, null -> null
                 }
                 if (on == null || on == adapterOn) null else {
                     adapterOn = on
@@ -375,7 +372,7 @@ internal class AbsoluteVolumeControl private constructor(private val app: Contex
 
     fun presenceEvent(address: String?) {
         // When provided, the association address only filters irrelevant wake-ups.
-        val mac = ProfileStore.address(address)
+        val mac = normalizeBluetoothAddress(address)
         if (mac == null || preferences.value.saved?.contains(mac) != false) reconcile("companion_presence")
     }
 
@@ -776,8 +773,5 @@ internal class AbsoluteVolumeControl private constructor(private val app: Contex
         fun presencePreferences(context: Context): Set<String>? =
             if (ShizukuSelection(context).requested)
                 instance?.preferences?.value?.saved else emptySet()
-
-        private fun Intent.deviceAddress() = ProfileStore.address(
-            getParcelableExtra(BluetoothDevice.EXTRA_DEVICE, BluetoothDevice::class.java)?.address)
     }
 }

@@ -27,7 +27,6 @@ class CodecStatusService : Service() {
     private var timedOut = false
     private var epoch = 0L
     private var workId = 0L
-    private var sequence = 0L
     private var lastStarted = Long.MIN_VALUE / 2
     private var scheduledAt: Long? = null
     private var retryAttempt = 0
@@ -41,7 +40,7 @@ class CodecStatusService : Service() {
     private data class Frame(
         val title: String = "", val body: String, val error: String = "",
         val observedAtMillis: Long = System.currentTimeMillis(),
-        val ready: Boolean = false, val retryable: Boolean = false, val deviceCount: Int = 0,
+        val ready: Boolean = false, val retryable: Boolean = false,
     )
 
     private val policy = object : BroadcastReceiver() {
@@ -177,7 +176,6 @@ class CodecStatusService : Service() {
             return
         }
         dirty = true
-        sequence++
         if (latest == null) publish(Frame(body = getString(R.string.notification_status_reading)))
         if (!reading) scheduleRead(0)
     }
@@ -285,19 +283,17 @@ class CodecStatusService : Service() {
         if (Thread.currentThread().isInterrupted) throw InterruptedException()
         if (devices.isEmpty()) return idleFrame()
         val device = devices.firstOrNull { it.active }
-            ?: return Frame(body = getString(R.string.notification_active_unavailable), retryable = true, deviceCount = devices.size)
+            ?: return Frame(body = getString(R.string.notification_active_unavailable), retryable = true)
         if (closed || Thread.currentThread().isInterrupted) throw InterruptedException()
         return try {
             val actual = repository.read(device.address)
             val audio = AudioText(resources)
             Frame(device.name, getString(R.string.notification_audio_line, CodecNames.actual(resources, actual),
-                audio.rate(actual.actual.sampleRate), audio.suffix(actual.actual)), ready = true, deviceCount = devices.size)
+                audio.rate(actual.actual.sampleRate), audio.suffix(actual.actual)), ready = true)
         } catch (error: Exception) {
-            Frame(device.name, getString(R.string.notification_device_unreadable), error.toString(),
-                retryable = true, deviceCount = devices.size)
+            Frame(device.name, getString(R.string.notification_device_unreadable), error.toString(), retryable = true)
         } catch (error: LinkageError) {
-            Frame(device.name, getString(R.string.notification_device_unreadable), error.toString(),
-                retryable = true, deviceCount = devices.size)
+            Frame(device.name, getString(R.string.notification_device_unreadable), error.toString(), retryable = true)
         }
     }
 

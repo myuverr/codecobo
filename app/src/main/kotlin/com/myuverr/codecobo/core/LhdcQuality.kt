@@ -7,17 +7,26 @@ import java.io.Serializable
 
 internal const val LHDC_ADAPTIVE_LEVEL = 9
 
-enum class LhdcCodec(internal val levels: List<Int> = emptyList()) {
-    V1, LL, V1_LL, V2, UNKNOWN,
-    V34((0..7) + LHDC_ADAPTIVE_LEVEL),
-    V5((0..LHDC_ADAPTIVE_LEVEL).toList());
+private val v34Bitrates = mapOf(
+    0 to 64, 1 to 128, 2 to 192, 3 to 256, 4 to 320, 5 to 400, 6 to 500, 7 to 900,
+    LHDC_ADAPTIVE_LEVEL to null,
+)
 
-    internal val supportsBitrate get() = levels.isNotEmpty()
+enum class LhdcCodec(private val bitrates: Map<Int, Int?> = emptyMap()) {
+    V1, LL, V1_LL, V2, UNKNOWN,
+    V34(v34Bitrates),
+    V5(v34Bitrates + mapOf(1 to 160, 8 to 1000));
+
+    internal val levels = bitrates.keys.sorted()
+    internal val supportsBitrate get() = bitrates.isNotEmpty()
+
+    /** For a valid protocol level; null denotes adaptive bitrate. */
+    internal fun nominalBitrateKbps(level: Int): Int? = bitrates.getValue(level)
 
     /** V5 negotiates its command tag with the stack; V3/4 always use [STANDARD_TAG]. */
     internal val negotiatesTag get() = this == V5
 
-    internal fun accepts(level: Int): Boolean = level in levels
+    internal fun accepts(level: Int): Boolean = level in bitrates
 
     internal fun tag(word: Long): Long? = (word and TAG_MASK).takeIf {
         when (this) {

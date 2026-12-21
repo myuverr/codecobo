@@ -12,6 +12,7 @@ import android.os.Parcel
 import android.os.Parcelable
 import android.os.SystemClock
 import com.myuverr.codecobo.core.VolumeBehavior
+import com.myuverr.codecobo.core.normalizeBluetoothAddress
 import org.lsposed.hiddenapibypass.HiddenApiBypass
 import rikka.shizuku.Shizuku
 import rikka.shizuku.ShizukuBinderWrapper
@@ -36,7 +37,7 @@ internal class AbsoluteVolumeAudio(context: Context) {
             val type = HiddenApiBypass.invoke(attributesClass, device, "getType") as Int
             if (type == AudioDeviceInfo.TYPE_BLUETOOTH_A2DP) {
                 val address = HiddenApiBypass.invoke(attributesClass, device, "getAddress") as? String
-                add(ProfileStore.address(address)?.takeUnless { it in UnknownAddresses })
+                add(normalizeBluetoothAddress(address)?.takeUnless { it in UnknownAddresses })
             }
         }
     }
