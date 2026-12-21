@@ -127,14 +127,19 @@ class RestoreEngine(private val pause: Pause, private val engine: ApplyEngine) {
         if (!CodecRules.valid(target, ready.capabilities)) return Result(Status.FAILED, ready.actual, Reason.TARGET_UNSUPPORTED)
         if (CodecRules.matches(target, ready.actual)) return Result(Status.MATCHED, ready.actual, Reason.ALREADY_MATCHED)
         val result = engine.apply(device, target, ready.actual, current = current)
-        if (result.status == ApplyEngine.Status.CANCELLED) return cancelled()
+        val status = when (result.status) {
+            ApplyEngine.Status.VERIFIED -> Status.VERIFIED
+            ApplyEngine.Status.DIFFERENT -> Status.DIFFERENT
+            ApplyEngine.Status.UNVERIFIED -> Status.UNVERIFIED
+            ApplyEngine.Status.CANCELLED -> return cancelled()
+        }
         val reason = when (result.issue) {
             ApplyEngine.Issue.LHDC_TAG_UNAVAILABLE -> Reason.LHDC_TAG_UNAVAILABLE
             ApplyEngine.Issue.CONTINUATION_EXCEPTION -> Reason.CONTINUATION_EXCEPTION
             ApplyEngine.Issue.NO_WRITE -> Reason.NO_WRITE
             null -> Reason.VERIFICATION
         }
-        return Result(Status.valueOf(result.status.name), result.stageOutput.takeIf { reason == Reason.VERIFICATION }, reason,
+        return Result(status, result.stageOutput.takeIf { reason == Reason.VERIFICATION }, reason,
             qualityObservation = result.actual ?: ready.actual, stageError = result.stageError)
     }
 

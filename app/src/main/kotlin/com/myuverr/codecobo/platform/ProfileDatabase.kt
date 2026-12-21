@@ -85,6 +85,8 @@ internal data class StoredSession(
     @PrimaryKey val address: String,
     val connected: Boolean, val generation: Long, val attempted: Long = 0,
 ) {
+    fun connectedIn(generation: Long): Boolean = connected && this.generation == generation
+
     fun pending(revision: Long): Boolean = connected && attempted != revision
 
     fun handled(revision: Long): StoredSession = copy(attempted = revision)

@@ -7,6 +7,7 @@ import java.util.concurrent.CancellationException
 import java.util.function.BooleanSupplier
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -280,6 +281,29 @@ class RestoreEngineTest {
         val result = RestoreEngine({}, device.clock.engine).restore(target, device, ::claim, runtimeCurrent) { current }
 
         assertEquals(RestoreEngine.Status.CANCELLED, result.status)
+        assertEquals(listOf(0x4000L), device.writes.map { it.lhdcQuality?.tag })
+        assertFalse(session.pending(revision))
+    }
+
+    @Test
+    fun aSkippedLhdcFollowUpRetainsTheFirstObservationWithoutClaimingVerification() {
+        val target = prepareLhdcTagCorrection()
+        val host = object : RestoreEngine.Host by device {
+            override fun operation(authorize: () -> Boolean, onWriteDisconnected: () -> Unit): ApplyEngine.Device {
+                val operation = device.operation(authorize, onWriteDisconnected)
+                return object : ApplyEngine.Device by operation {
+                    override fun write(request: CodecRequest) =
+                        if (device.writes.isEmpty()) operation.write(request) else null
+                }
+            }
+        }
+
+        val result = RestoreEngine({}, device.clock.engine).restore(target, host, ::claim, runtimeCurrent) { current }
+
+        assertEquals(RestoreEngine.Status.UNVERIFIED, result.status)
+        assertEquals(RestoreEngine.Reason.NO_WRITE, result.reason)
+        assertNull(result.actual)
+        assertEquals(device.actual, result.qualityObservation)
         assertEquals(listOf(0x4000L), device.writes.map { it.lhdcQuality?.tag })
         assertFalse(session.pending(revision))
     }

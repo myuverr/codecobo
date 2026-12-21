@@ -66,7 +66,7 @@ internal object DevicePresence {
     fun publishedCodecDemand(status: Boolean, facts: ProfileFacts?, address: String?): Boolean? {
         if (status) return true
         if (facts == null) return null
-        return facts.profile(address)?.enabled == true && !facts.paused
+        return deviceRestoreEnabled(facts.paused) { facts.profile(address) }
     }
 
     fun codecWanted(context: Context, address: String?): Boolean =

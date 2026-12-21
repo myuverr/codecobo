@@ -290,7 +290,8 @@ class RestoreService : Service() {
                 return
             }
             val selected = profiles.restoreCandidate(device.address)
-            if (selected.pendingSession != 0L) restore(device.address, selected.pendingSession, job, batch)
+            val session = selected.pendingSession()
+            if (session != null) restore(device.address, session, job, batch)
             else trace.forDevice(device.address).event("restore.scan_candidate_skipped") { candidate(selected) }
         }
     }
@@ -563,11 +564,11 @@ class RestoreService : Service() {
                         .putExtra(ReceiptDeadline, receiptDeadline)
                     if (address != null) {
                         val selected = store.restoreCandidate(address)
-                        val session = selected.pendingSession
-                        if (session == 0L || expectedSession >= 0 && session != expectedSession) {
+                        val session = selected.pendingSession(expectedSession.takeIf { it >= 0 })
+                        if (session == null) {
                             trace.event("restore.dispatch_skipped") {
                                 candidate(selected)
-                                if (session != 0L) code("reason", "session_changed")
+                                if (selected.pendingSession() != null) code("reason", "session_changed")
                             }
                             return@execute
                         }
