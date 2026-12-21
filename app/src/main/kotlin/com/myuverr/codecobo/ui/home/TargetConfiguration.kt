@@ -28,7 +28,6 @@ import com.myuverr.codecobo.core.CodecId
 import com.myuverr.codecobo.core.LHDC_ADAPTIVE_LEVEL
 import com.myuverr.codecobo.platform.CodecNames
 import com.myuverr.codecobo.presentation.AudioText
-import com.myuverr.codecobo.presentation.lhdcBitrateKbps
 import com.myuverr.codecobo.ui.LocalNavigationActionSize
 import com.myuverr.codecobo.ui.theme.adaptiveSp
 
@@ -137,7 +136,7 @@ private fun LhdcParameterGroup(state: HomeState, actions: HomeActions, audio: Au
             val (fixedLevels, adaptiveLevels) = parameter.options.partition { it != LHDC_ADAPTIVE_LEVEL }
             val unit = stringResource(R.string.audio_bitrate_unit)
             val fixedOptions = fixedLevels.sorted().map { level ->
-                val bitrate = checkNotNull(lhdcBitrateKbps(codec, level))
+                val bitrate = checkNotNull(codec.nominalBitrateKbps(level))
                 ParameterOption(level, audio.bitrateLabel(bitrate), primary = bitrate.toString(), unit = unit)
             }
             val adaptiveOption = adaptiveLevels.firstOrNull()?.let { ParameterOption(it, audio.adaptiveLabel()) }

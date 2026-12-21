@@ -11,7 +11,6 @@ import com.myuverr.codecobo.core.LhdcCodec
 import com.myuverr.codecobo.core.LhdcQuality
 import com.myuverr.codecobo.core.ManualSubmission
 import com.myuverr.codecobo.core.RestoreEngine
-import com.myuverr.codecobo.presentation.lhdcBitrateKbps
 import java.util.concurrent.TimeUnit.NANOSECONDS
 
 /** Never serializes names, platform objects, exception messages or raw command output. */
@@ -106,7 +105,7 @@ internal class DiagnosticFields {
         number("${prefix}_lhdc_level", quality?.level)
         number("${prefix}_lhdc_tag", tag)
         val valid = quality?.takeIf { it.codec.accepts(it.level) }
-        val bitrate = valid?.let { lhdcBitrateKbps(it.codec, it.level) }
+        val bitrate = valid?.let { it.codec.nominalBitrateKbps(it.level) }
         code("${prefix}_lhdc_mode", when {
             bitrate != null -> "fixed"
             valid != null -> "adaptive"

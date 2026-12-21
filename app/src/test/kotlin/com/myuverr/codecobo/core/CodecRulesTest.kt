@@ -45,6 +45,20 @@ class CodecRulesTest {
     }
 
     @Test
+    fun defaultLdacDoesNotSatisfyAnExplicitAdaptiveRequest() {
+        val unspecified = CodecRequest(CodecId.SONY_LDAC, 2)
+        val adaptive = unspecified.copy(ldacPolicy = LdacQuality.ADAPTIVE)
+        val defaultOutput = CodecState(CodecId.SONY_LDAC, 2, 1, 2)
+        val adaptiveOutput = defaultOutput.copy(specific = CodecSpecific(one = LdacQuality.ADAPTIVE.code))
+
+        assertTrue(CodecRules.matches(unspecified, defaultOutput))
+        assertTrue(CodecRules.matches(unspecified, adaptiveOutput))
+        assertFalse(CodecRules.matches(adaptive, defaultOutput))
+        assertTrue(CodecRules.matches(adaptive, adaptiveOutput))
+        assertEquals(LdacQuality.ADAPTIVE, adaptive.unmetLdacPolicy(defaultOutput.ldacPolicy))
+    }
+
+    @Test
     fun ldacRepresentationsMatchWithoutAliasingOtherIdsOrDomains() {
         val signExtended = CodecId.Extended(0xffffffffaa012dffuL.toLong())
         val sony = CodecId.Extended(0x00aa012dffL)

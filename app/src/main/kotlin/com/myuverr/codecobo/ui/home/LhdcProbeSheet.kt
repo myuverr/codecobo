@@ -37,7 +37,6 @@ import com.myuverr.codecobo.controller.ProbeReportOutcome
 import com.myuverr.codecobo.controller.ProbeRestoreOutcome
 import com.myuverr.codecobo.platform.CodecNames
 import com.myuverr.codecobo.presentation.AudioText
-import com.myuverr.codecobo.presentation.lhdcBitrateKbps
 import com.myuverr.codecobo.ui.theme.LocalAppTypeScale
 import java.text.NumberFormat
 
@@ -152,7 +151,7 @@ private fun ColumnScope.ProbeActivity(running: LhdcProbeViewModel.Running?, auth
 private fun ProbeTargetReadout(phase: LhdcProbePhase.Scanning) {
     val (group, version, level) = phase.target
     val audio = AudioText(LocalResources.current)
-    val bitrate = lhdcBitrateKbps(version, level)
+    val bitrate = version.nominalBitrateKbps(level)
     val typography = MaterialTheme.typography
     val supporting = MaterialTheme.colorScheme.onSurfaceVariant
 

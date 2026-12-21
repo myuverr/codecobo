@@ -50,12 +50,21 @@ object CodecRules {
             second.copy(id = second.id.key, lhdcQuality = second.lhdcQuality?.copy(tag = null))
 
     private fun CodecRequest.matchesProperties(policy: LdacQuality?, bitrate: LhdcQuality?): Boolean =
-        (ldacPolicy == null || ldacPolicy == policy) && (lhdcQuality?.matches(bitrate) != false)
+        unmetLdacPolicy(policy) == null && unmetLhdcQuality(bitrate) == null
 
     private fun CodecRequest.matchesAudio(id: CodecId?, rate: Int, bits: Int, channel: Int): Boolean =
         this.id.key == id?.key && sampleRate == rate &&
-            (bitsPerSample == 0 || bitsPerSample == bits) && (channelMode == 0 || channelMode == channel)
+            unmetBitDepth(bits) == null && unmetChannelMode(channel) == null
 }
+
+internal fun CodecRequest.unmetBitDepth(bits: Int): Int? = bitsPerSample.takeIf { it != 0 && it != bits }
+
+internal fun CodecRequest.unmetChannelMode(channel: Int): Int? = channelMode.takeIf { it != 0 && it != channel }
+
+internal fun CodecRequest.unmetLdacPolicy(policy: LdacQuality?): LdacQuality? = ldacPolicy?.takeUnless { it == policy }
+
+internal fun CodecRequest.unmetLhdcQuality(quality: LhdcQuality?): LhdcQuality? =
+    lhdcQuality?.takeUnless { it.matches(quality) }
 
 // Ignore names and opaque private bits; a tag change matters for a staged LHDC write.
 internal fun CodecState.sameOutput(other: CodecState): Boolean =

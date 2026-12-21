@@ -66,6 +66,14 @@ class LhdcQualityTest {
     }
 
     @Test
+    fun nominalBitrateIsDefinedForEachSupportedProtocolLevel() {
+        assertEquals(listOf(64, 128, 192, 256, 320, 400, 500, 900, null),
+            LhdcCodec.V34.levels.map(LhdcCodec.V34::nominalBitrateKbps))
+        assertEquals(listOf(64, 160, 192, 256, 320, 400, 500, 900, 1000, null),
+            LhdcCodec.V5.levels.map(LhdcCodec.V5::nominalBitrateKbps))
+    }
+
+    @Test
     fun writingRequiresAValidTagAndPreservesUnrelatedBits() {
         val quality = LhdcQuality(LhdcCodec.V5, 6)
         val base = CodecSpecific(one = 0x358A07, two = 31)
