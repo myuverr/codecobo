@@ -4,6 +4,7 @@ package com.myuverr.codecobo.platform
 
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
+import com.myuverr.codecobo.core.normalizeBluetoothAddress
 import java.io.IOException
 import java.security.GeneralSecurityException
 import java.security.KeyStore
@@ -40,7 +41,7 @@ internal class DiagnosticDevices(secret: SecretKey) {
         private val placeholders = setOf("00:00:00:00:00:00", "02:00:00:00:00:00")
         val tags = DiagnosticDeviceTags(::open)
 
-        fun usableAddress(address: String?): String? = ProfileStore.address(address)?.takeUnless { it in placeholders }
+        fun usableAddress(address: String?): String? = normalizeBluetoothAddress(address)?.takeUnless { it in placeholders }
 
         // Only the identity worker opens or uses the key.
         private fun open(): DiagnosticDevices? = try {

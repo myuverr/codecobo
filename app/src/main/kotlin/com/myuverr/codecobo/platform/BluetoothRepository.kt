@@ -23,6 +23,7 @@ import com.myuverr.codecobo.core.CodecCapability
 import com.myuverr.codecobo.core.CodecId
 import com.myuverr.codecobo.core.CodecRequest
 import com.myuverr.codecobo.core.CodecState
+import com.myuverr.codecobo.core.normalizeBluetoothAddress
 import com.myuverr.codecobo.core.sameOutput
 import com.myuverr.codecobo.core.v5Tag
 import com.myuverr.codecobo.core.withLhdcTag
@@ -49,7 +50,7 @@ class BluetoothRepository(context: Context, private val changed: Runnable) : Aut
         val currentOutput: BluetoothCodecStatus? = status,
     )
     private data class KnownTag(val generation: Long, val id: CodecId, val tag: Long)
-    private data class ConnectionHint(val state: Int, val receivedAt: Long)
+    private data class ConnectionHint(val state: A2dpState?, val receivedAt: Long)
 
     private val app = context.applicationContext
     private val adapter = app.getSystemService(BluetoothManager::class.java)?.adapter
@@ -78,7 +79,7 @@ class BluetoothRepository(context: Context, private val changed: Runnable) : Aut
         override fun onReceive(context: Context, intent: Intent) {
             val receivedAt = System.nanoTime()
             val generation = connectionGeneration
-            val address = intent.getParcelableExtra(BluetoothDevice.EXTRA_DEVICE, BluetoothDevice::class.java)?.address
+            val address = intent.bluetoothDevice?.address
             when (intent.action) {
                 CodecChanged -> if (address != null) {
                     val status = intent.getParcelableExtra(BluetoothCodecStatus.EXTRA_CODEC_STATUS, BluetoothCodecStatus::class.java)
@@ -86,11 +87,11 @@ class BluetoothRepository(context: Context, private val changed: Runnable) : Aut
                 }
                 BluetoothAdapter.ACTION_STATE_CHANGED -> {
                     invalidateConnection(null)
-                    if (intent.getIntExtra(BluetoothAdapter.EXTRA_STATE, BluetoothAdapter.ERROR) == BluetoothAdapter.STATE_ON) bind()
+                    if (AdapterState.from(intent.adapterStateCode) == AdapterState.ON) bind()
                 }
                 BluetoothA2dp.ACTION_CONNECTION_STATE_CHANGED -> if (address != null) {
-                    val state = intent.getIntExtra(BluetoothProfile.EXTRA_STATE, BluetoothAdapter.ERROR)
-                    if (state != BluetoothProfile.STATE_CONNECTED) reports.forget(address)
+                    val state = A2dpState.from(intent.a2dpStateCode)
+                    if (state != A2dpState.CONNECTED) reports.forget(address)
                     connectionStates[address] = ConnectionHint(state, SystemClock.elapsedRealtime())
                     invalidateConnection(address)
                 }
@@ -118,7 +119,7 @@ class BluetoothRepository(context: Context, private val changed: Runnable) : Aut
     fun disconnectedHint(address: String): Boolean {
         val hint = connectionStates[address] ?: return false
         return SystemClock.elapsedRealtime() - hint.receivedAt in 0..1_000 &&
-            (hint.state == BluetoothProfile.STATE_DISCONNECTED || hint.state == BluetoothProfile.STATE_DISCONNECTING)
+            (hint.state == A2dpState.DISCONNECTED || hint.state == A2dpState.DISCONNECTING)
     }
 
     fun refreshAfterRestore(generation: Long) {
@@ -186,7 +187,7 @@ class BluetoothRepository(context: Context, private val changed: Runnable) : Aut
         val a2dp = binding.service ?: return null
         if (closed || !enabled()) return null
         val connected = a2dp.connectedDevices.mapNotNull { device ->
-            ProfileStore.address(device.address)?.takeUnless(::disconnectedHint)
+            normalizeBluetoothAddress(device.address)?.takeUnless(::disconnectedHint)
         }.toSet()
         return VolumeConnections(connected, binding.generation).takeIf(::volumeConnectionsCurrent)
     }

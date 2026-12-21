@@ -9,6 +9,7 @@ import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import com.myuverr.codecobo.core.normalizeBluetoothAddress
 import kotlinx.coroutines.flow.first
 
 private val Context.volumePreferences by preferencesDataStore(name = "absolute_volume")
@@ -31,7 +32,7 @@ internal class AbsoluteVolumePreferences(private val store: DataStore<Preference
         }.records()
 
     private fun Preferences.disabledAddresses(): MutableSet<String> =
-        this[disabled].orEmpty().mapNotNullTo(linkedSetOf(), ProfileStore::address)
+        this[disabled].orEmpty().mapNotNullTo(linkedSetOf(), ::normalizeBluetoothAddress)
 
     private fun Preferences.records() = disabledAddresses().associateWith { this[nameKey(it)] }
 

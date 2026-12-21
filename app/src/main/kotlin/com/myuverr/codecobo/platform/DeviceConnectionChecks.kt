@@ -7,6 +7,7 @@ import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
 import com.myuverr.codecobo.core.WriteArbiter
+import com.myuverr.codecobo.core.normalizeBluetoothAddress
 import java.util.IdentityHashMap
 import java.util.concurrent.Executors
 import java.util.function.BooleanSupplier
@@ -384,7 +385,7 @@ internal object DeviceConnectionChecks {
         source: String, receipt: Completion, associationId: Int, session: Long, stillPresent: BooleanSupplier,
     ) {
         val app = context.applicationContext
-        val request = Request(ProfileStore.address(address), appearing, restore, source, receipt,
+        val request = Request(normalizeBluetoothAddress(address), appearing, restore, source, receipt,
             StatusNotifications.generation(app), associationId, session, stillPresent)
         main.post { states.computeIfAbsent(app, ::State).enqueue(request) }
     }

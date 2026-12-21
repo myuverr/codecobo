@@ -9,6 +9,7 @@ import android.content.SharedPreferences
 import android.os.Build
 import androidx.annotation.RequiresApi
 import androidx.core.content.edit
+import com.myuverr.codecobo.core.normalizeBluetoothAddress
 import java.util.IdentityHashMap
 import java.util.concurrent.Executors
 
@@ -82,7 +83,7 @@ internal object DevicePresence {
         for (info in manager.myAssociations) {
             if (!CompanionAssociations.normalAssociation(info)) continue
             val mac = info.deviceMacAddress ?: continue
-            val address = ProfileStore.address(mac.toString()) ?: continue
+            val address = normalizeBluetoothAddress(mac.toString()) ?: continue
             put("${info.id}|$address", Association(info.id, address))
         }
     }

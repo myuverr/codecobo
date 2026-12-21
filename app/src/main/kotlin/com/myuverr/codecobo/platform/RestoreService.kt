@@ -19,6 +19,7 @@ import com.myuverr.codecobo.core.DeviceProfile
 import com.myuverr.codecobo.core.RestoreCodecQueue
 import com.myuverr.codecobo.core.RestoreEngine
 import com.myuverr.codecobo.core.WriteArbiter
+import com.myuverr.codecobo.core.normalizeBluetoothAddress
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.ThreadPoolExecutor
@@ -60,7 +61,7 @@ class RestoreService : Service() {
             startVolume(volume)
             return START_NOT_STICKY
         }
-        val address = ProfileStore.address(intent?.getStringExtra("address"))
+        val address = normalizeBluetoothAddress(intent?.getStringExtra("address"))
         val trace = DiagnosticOperation(this, intent?.getStringExtra("trace.source") ?: "unattributed_request", address,
             intent?.getStringExtra("trace.id") ?: RestoreTrace.id())
         trace.event("restore.handler_entered") {

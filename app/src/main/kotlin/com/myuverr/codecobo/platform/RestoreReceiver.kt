@@ -4,12 +4,11 @@ package com.myuverr.codecobo.platform
 
 import android.bluetooth.BluetoothA2dp
 import android.bluetooth.BluetoothAdapter
-import android.bluetooth.BluetoothDevice
-import android.bluetooth.BluetoothProfile
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import com.myuverr.codecobo.core.WriteArbiter
+import com.myuverr.codecobo.core.normalizeBluetoothAddress
 
 /** The receipt deadline covers queued database work and connection discovery. */
 class RestoreReceiver : BroadcastReceiver() {
@@ -37,14 +36,13 @@ class RestoreReceiver : BroadcastReceiver() {
             else -> "other"
         }
         RestoreTrace.event(context, id, "system_broadcast", "system.received") { code("input", input) }
-        val state = intent.getIntExtra(BluetoothAdapter.EXTRA_STATE, -1)
+        val state = AdapterState.from(intent.adapterStateCode)
         if (intent.action == BluetoothAdapter.ACTION_STATE_CHANGED &&
-            (state == BluetoothAdapter.STATE_OFF || state == BluetoothAdapter.STATE_TURNING_OFF)) {
+            (state == AdapterState.OFF || state == AdapterState.TURNING_OFF)) {
             RestoreService.cancelCodecWork("bluetooth_off")
         }
         if (intent.action == Intent.ACTION_BOOT_COMPLETED || intent.action == Intent.ACTION_MY_PACKAGE_REPLACED ||
-            intent.action == BluetoothAdapter.ACTION_STATE_CHANGED && state in
-                setOf(BluetoothAdapter.STATE_OFF, BluetoothAdapter.STATE_TURNING_OFF, BluetoothAdapter.STATE_TURNING_ON, BluetoothAdapter.STATE_ON)) {
+            intent.action == BluetoothAdapter.ACTION_STATE_CHANGED && state != null) {
             // Foreground startup must not wait behind the profile database queue.
             StatusNotifications.ensureRunning(context)
         }
@@ -79,18 +77,21 @@ class RestoreReceiver : BroadcastReceiver() {
                 receipt.probeVersion) { !receipt.isExpired }
         when (intent.action) {
             BluetoothA2dp.ACTION_CONNECTION_STATE_CHANGED -> {
-                val device = intent.getParcelableExtra(BluetoothDevice.EXTRA_DEVICE, BluetoothDevice::class.java)
-                val state = intent.getIntExtra(BluetoothProfile.EXTRA_STATE, -1)
-                val validState = state in BluetoothProfile.STATE_DISCONNECTED..BluetoothProfile.STATE_DISCONNECTING
-                val address = if (validState) ProfileStore.address(device?.address) else null
+                val device = intent.bluetoothDevice
+                val code = intent.a2dpStateCode
+                val state = A2dpState.from(code)
+                val address = if (state != null) normalizeBluetoothAddress(device?.address) else null
                 if (address == null) {
                     RestoreTrace.event(context, id, "a2dp_broadcast", "connection.a2dp_ignored", address) {
-                        flag("address_available", if (validState) false else null); a2dpState(state)
+                        flag("address_available", if (state != null) false else null)
+                        number("state", code); state?.let { choice("state_name", it) }
                     }
                     return false
                 }
-                RestoreTrace.event(context, id, "a2dp_broadcast", "connection.a2dp_event", address) { a2dpState(state) }
-                val connected = state == BluetoothProfile.STATE_CONNECTED
+                RestoreTrace.event(context, id, "a2dp_broadcast", "connection.a2dp_event", address) {
+                    number("state", code); state?.let { choice("state_name", it) }
+                }
+                val connected = state == A2dpState.CONNECTED
                 val (session, recorded) = store.recordConnection(address, connected) { !receipt.isExpired }
                 RestoreTrace.event(context, id, "a2dp_broadcast", "connection.session_checked", address) {
                     number("session", session)
@@ -113,27 +114,21 @@ class RestoreReceiver : BroadcastReceiver() {
                 }
                 if (receipt.isExpired) return false
                 if (StatusNotifications.enabled(context) &&
-                    (connected || state == BluetoothProfile.STATE_DISCONNECTED)) {
+                    (connected || state == A2dpState.DISCONNECTED)) {
                     DeviceConnectionChecks.requestWithReceipt(context, address, connected,
                         false, "a2dp_status_broadcast", receipt) { true }
                     return true
                 }
             }
             BluetoothAdapter.ACTION_STATE_CHANGED -> {
-                val state = intent.getIntExtra(BluetoothAdapter.EXTRA_STATE, -1)
+                val code = intent.adapterStateCode
+                val state = AdapterState.from(code)
                 RestoreTrace.event(context, id, "bluetooth_broadcast", "bluetooth.state_changed") {
-                    number("state", state)
-                    when (state) {
-                        BluetoothAdapter.STATE_OFF -> "OFF"
-                        BluetoothAdapter.STATE_TURNING_OFF -> "TURNING_OFF"
-                        BluetoothAdapter.STATE_TURNING_ON -> "TURNING_ON"
-                        BluetoothAdapter.STATE_ON -> "ON"
-                        else -> null
-                    }?.let { code("state_name", it) }
+                    number("state", code); state?.let { choice("state_name", it) }
                 }
-                if (state == BluetoothAdapter.STATE_OFF || state == BluetoothAdapter.STATE_TURNING_OFF) {
+                if (state == AdapterState.OFF || state == AdapterState.TURNING_OFF) {
                     store.resetConnections()
-                } else if (state == BluetoothAdapter.STATE_ON && !receipt.isExpired) {
+                } else if (state == AdapterState.ON && !receipt.isExpired) {
                     restore(null, "bluetooth_enabled_broadcast")
                 }
             }
@@ -150,16 +145,5 @@ class RestoreReceiver : BroadcastReceiver() {
             }
         }
         return false
-    }
-
-    private fun DiagnosticFields.a2dpState(state: Int) {
-        number("state", state)
-        when (state) {
-            BluetoothProfile.STATE_DISCONNECTED -> "DISCONNECTED"
-            BluetoothProfile.STATE_CONNECTING -> "CONNECTING"
-            BluetoothProfile.STATE_CONNECTED -> "CONNECTED"
-            BluetoothProfile.STATE_DISCONNECTING -> "DISCONNECTING"
-            else -> null
-        }?.let { code("state_name", it) }
     }
 }
