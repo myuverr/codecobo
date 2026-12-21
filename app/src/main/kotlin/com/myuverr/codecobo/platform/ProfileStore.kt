@@ -63,12 +63,11 @@ class ProfileStore(context: Context) {
         eligible: BooleanSupplier,
     ): Long? {
         val address = address(value) ?: return null
-        return persistence.access(changed = true) { dao ->
-            if (!eligible.asBoolean) return@access null
+        return mutateManually(eligible) { dao ->
             val stored = dao.profile(address)
             val previous = stored?.profile()
             val next = StoredProfile.from(address, name, codecName, target, enabled = true, revision = 0)
-                ?: return@access null
+                ?: return@mutateManually null
             val revision = if (previous?.enabled == true && CodecRules.sameSavedTarget(previous.request, target)) {
                 if (next.quality != stored.quality) dao.put(stored.copy(quality = next.quality))
                 previous.revision
@@ -80,17 +79,15 @@ class ProfileStore(context: Context) {
                 nextRevision
             }
             dao.markConnectionHandled(address, revision)
-            if (!eligible.asBoolean) throw CancellationException("Profile request expired")
             revision
         }
     }
 
     internal fun setEnabled(value: String, enabled: Boolean, eligible: BooleanSupplier): Boolean {
         val address = address(value) ?: return false
-        return persistence.access(changed = true) { dao ->
-            if (!eligible.asBoolean) return@access false
-            val previous = dao.profile(address) ?: return@access false
-            if (previous.profile() == null) return@access false
+        return mutateManually(eligible) { dao ->
+            val previous = dao.profile(address) ?: return@mutateManually null
+            if (previous.profile() == null) return@mutateManually null
             if (previous.enabled != enabled) {
                 val state = checkNotNull(dao.state())
                 val revision = Math.addExact(state.revision, 1)
@@ -98,10 +95,12 @@ class ProfileStore(context: Context) {
                 if (enabled) dao.markConnectionHandled(address, revision)
                 dao.put(state.copy(revision = revision))
             }
-            if (!eligible.asBoolean) throw CancellationException("Profile request expired")
             true
-        }
+        } ?: false
     }
+
+    private fun <T : Any> mutateManually(eligible: BooleanSupplier, action: (ProfileDao) -> T?): T? =
+        persistence.transact { dao, _ -> dao.manualMutation(eligible, action) }
 
     // Saving or enabling a profile is not a new connection. It settles that revision on this connection.
     private fun ProfileDao.markConnectionHandled(address: String, revision: Long) {
@@ -134,24 +133,19 @@ class ProfileStore(context: Context) {
         }
     }
 
-    fun connection(value: String?, connected: Boolean, eligible: BooleanSupplier = BooleanSupplier { true }): Long =
-        recordConnection(value, connected, eligible).session
+    internal fun connectedSession(address: String): StoredSession? = persistence.access { dao ->
+        dao.session(address)?.takeIf(StoredSession::connected)
+    }
+
+    internal fun recordInferredDisconnect(observed: StoredSession, eligible: BooleanSupplier) {
+        persistence.access { dao -> dao.recordInferredDisconnect(observed, eligible) }
+    }
 
     internal data class ConnectionRecord(val session: Long, val changed: Boolean)
 
     internal fun recordConnection(value: String?, connected: Boolean, eligible: BooleanSupplier): ConnectionRecord {
         val address = address(value) ?: return ConnectionRecord(0, false)
-        return persistence.access { dao ->
-            val previous = dao.session(address)
-            if (previous?.connected == connected && previous.generation > 0)
-                return@access ConnectionRecord(previous.generation, false)
-            val state = checkNotNull(dao.state())
-            val generation = Math.addExact(state.generation, 1)
-            if (!eligible.asBoolean) return@access ConnectionRecord(0, false)
-            dao.put(StoredSession(address, connected, generation))
-            dao.put(state.copy(generation = generation))
-            ConnectionRecord(generation, true)
-        }
+        return persistence.access { dao -> dao.recordConnection(address, connected, eligible) }
     }
 
     internal fun restoreCandidate(value: String?): RestoreCandidate {
@@ -205,12 +199,11 @@ class ProfileStore(context: Context) {
 
     internal fun rememberQualityTag(address: String, actual: CodecState, eligible: BooleanSupplier) {
         if (actual.v5Tag == null) return
-        persistence.access(changed = true) { dao ->
-            if (!eligible.asBoolean) return@access
+        mutateManually(eligible) { dao ->
             val stored = dao.profile(address)
             val request = stored?.profile()?.request
             if (stored != null && request != null) stored.withObservedQuality(request, actual)?.let(dao::put)
-            if (!eligible.asBoolean) throw CancellationException("Profile request expired")
+            Unit
         }
     }
 
@@ -239,6 +232,51 @@ class ProfileStore(context: Context) {
         fun address(value: String?): String? =
             value?.takeIf(addressPattern::matches)?.uppercase(Locale.ROOT)
     }
+}
+
+internal fun ProfileDao.recordConnection(
+    address: String, connected: Boolean, eligible: BooleanSupplier,
+): ProfileStore.ConnectionRecord {
+    val previous = session(address)
+    if (previous?.connected == connected && previous.generation > 0)
+        return ProfileStore.ConnectionRecord(previous.generation, false)
+    return replaceConnection(address, connected, eligible)
+}
+
+internal fun ProfileDao.recordInferredDisconnect(
+    observed: StoredSession, eligible: BooleanSupplier,
+) {
+    val current = session(observed.address) ?: return
+    if (!current.connected || current.generation != observed.generation) return
+    replaceConnection(observed.address, false, eligible)
+}
+
+private fun ProfileDao.replaceConnection(
+    address: String, connected: Boolean, eligible: BooleanSupplier,
+): ProfileStore.ConnectionRecord {
+    val state = checkNotNull(state())
+    val generation = Math.addExact(state.generation, 1)
+    if (!eligible.asBoolean) return ProfileStore.ConnectionRecord(0, false)
+    put(StoredSession(address, connected, generation))
+    put(state.copy(generation = generation))
+    return ProfileStore.ConnectionRecord(generation, true)
+}
+
+internal fun <T : Any> ProfileDao.manualMutation(
+    eligible: BooleanSupplier, action: (ProfileDao) -> T?,
+): Pair<T?, ProfileFacts?> {
+    val result = if (eligible.asBoolean) action(this) else null
+    return result to factsBeforeCommit(readSnapshot = true, eligible.takeIf { result != null },
+        "Profile request expired")
+}
+
+private fun ProfileDao.factsBeforeCommit(
+    readSnapshot: Boolean, eligible: BooleanSupplier?, expired: String,
+): ProfileFacts? {
+    val facts = if (readSnapshot) readFacts() else null
+    // Snapshot SQL and decoding may outlive eligibility. Abort before Room commits or publishes facts.
+    if (eligible?.asBoolean == false) throw CancellationException(expired)
+    return facts
 }
 
 private fun restoreCandidate(profile: StoredProfile, session: StoredSession?): RestoreCandidate {
@@ -278,8 +316,6 @@ internal fun ProfileDao.completeCurrentRestore(
     if (!eligible.asBoolean) return declined()
     val qualityUpdate = observation?.let { stored.withObservedQuality(profile.request, it) }
     qualityUpdate?.let(::put)
-    val facts = if (qualityUpdate != null || needsFacts) readFacts() else null
-    // Snapshot SQL and decoding may outlive the lease. Check before Room commits or publishes facts.
-    if (!eligible.asBoolean) throw CancellationException("Restore finalization expired")
+    val facts = factsBeforeCommit(qualityUpdate != null || needsFacts, eligible, "Restore finalization expired")
     return (if (qualityUpdate == null) RestoreFinalization.ELIGIBLE else RestoreFinalization.QUALITY_UPDATED) to facts
 }

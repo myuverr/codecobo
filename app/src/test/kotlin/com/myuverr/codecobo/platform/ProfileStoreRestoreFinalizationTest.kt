@@ -49,6 +49,35 @@ class ProfileStoreRestoreFinalizationTest {
         }
     }
 
+    @Test fun `a manual mutation cannot return a publishable snapshot if eligibility expires while reading facts`() {
+        val rows = RestoreRows()
+        assertThrows(CancellationException::class.java) {
+            rows.dao.manualMutation(eligible = { !rows.readSnapshotState }) { dao ->
+                dao.put(rows.profile.copy(enabled = false))
+                true
+            }
+        }
+    }
+
+    @Test fun `an ineligible manual mutation skips the write and can still load facts`() {
+        val rows = RestoreRows()
+        val (result, facts) = rows.dao.manualMutation<Unit>(eligible = { false }) {
+            error("An ineligible request must not start a mutation")
+        }
+        assertNull(result)
+        assertEquals(true, facts?.profile(address)?.enabled)
+    }
+
+    @Test fun `a current manual mutation supplies facts from after the write`() {
+        val rows = RestoreRows()
+        val (result, facts) = rows.dao.manualMutation(eligible = { true }) { dao ->
+            dao.put(rows.profile.copy(enabled = false))
+            true
+        }
+        assertEquals(true, result)
+        assertEquals(false, facts?.profile(address)?.enabled)
+    }
+
     @Test fun `unchanged quality does not reread known facts but still checks eligibility at the end`() {
         val rows = RestoreRows()
         val (result, facts) = rows.dao.completeCurrentRestore(

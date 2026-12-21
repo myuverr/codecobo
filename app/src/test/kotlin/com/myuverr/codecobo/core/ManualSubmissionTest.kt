@@ -7,6 +7,7 @@ import com.myuverr.codecobo.platform.DiagnosticFields
 import com.myuverr.codecobo.platform.diagnosticFields
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -57,6 +58,37 @@ class ManualSubmissionTest {
         assertEquals("APPLY_ENGINE", retained(result)["path"])
         assertEquals(1L, retained(result)["verification_stages"])
         assertEquals(listOf(aac48Request), device.writes)
+    }
+
+    @Test
+    fun skippedAacWriteReportsNoWriteWithoutLhdcAttribution() {
+        val skipped = object : ApplyEngine.ReadableDevice by device {
+            override fun write(request: CodecRequest): ApplyEngine.PendingWrite? = null
+        }
+        val result = ManualSubmission(device.clock.engine).execute(skipped, aac48Request, SubmissionIntent(true)) { true }
+
+        assertEquals(ApplyEngine.Status.UNVERIFIED, result.outcome.status)
+        assertEquals("No codec write was sent", result.outcome.detail)
+        val evidence = retained(result)
+        assertEquals("NO_WRITE", evidence["issue"])
+        assertEquals(0L, evidence["verification_stages"])
+    }
+
+    @Test
+    fun aSkippedAacWriteIsCancellationWhenTheOperationWasInvalidated() {
+        val skipped = object : ApplyEngine.ReadableDevice by device {
+            override fun write(request: CodecRequest): ApplyEngine.PendingWrite? {
+                gate.invalidate()
+                return null
+            }
+        }
+        val result = ManualSubmission(device.clock.engine).execute(skipped, aac48Request, SubmissionIntent(true)) {
+            gate.isCurrent(token)
+        }
+
+        assertEquals(ApplyEngine.Status.CANCELLED, result.outcome.status)
+        assertNull(result.outcome.issue)
+        assertTrue(result.outcome.stages.isEmpty())
     }
 
     @Test
