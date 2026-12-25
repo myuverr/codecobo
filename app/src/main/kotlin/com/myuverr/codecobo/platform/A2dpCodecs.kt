@@ -40,11 +40,11 @@ internal object A2dpCodecs {
         null
     }
 
-    fun state(config: BluetoothCodecConfig): CodecState = with(config) {
+    fun state(config: BluetoothCodecConfig, includeSystemName: Boolean = true): CodecState = with(config) {
         val id = id()
         CodecState(id, sampleRate, bitsPerSample, channelMode,
             CodecSpecific(codecSpecific1, codecSpecific2, codecSpecific3, codecSpecific4),
-            id?.let { systemName(this, it) })
+            if (includeSystemName) id?.let { systemName(this, it) } else null)
     }
 
     fun candidates(status: BluetoothCodecStatus): List<Candidate> {

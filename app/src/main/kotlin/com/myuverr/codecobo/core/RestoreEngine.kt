@@ -13,7 +13,7 @@ class RestoreEngine(private val pause: Pause, private val engine: ApplyEngine) {
     }
     enum class Status { MATCHED, VERIFIED, DIFFERENT, UNVERIFIED, CANCELLED, FAILED }
     enum class Reason { ASSOCIATION_MISSING, READINESS_TIMEOUT, TARGET_UNSUPPORTED, ALREADY_MATCHED, VERIFICATION, LHDC_TAG_UNAVAILABLE, CONTINUATION_EXCEPTION, NO_WRITE, INVALIDATED, EXCEPTION }
-    data class Ready(val actual: CodecState?, val capabilities: List<CodecCapability>)
+    data class Ready(val actual: CodecState?, val capabilities: List<CodecCapability>, val direct: Boolean = false)
     data class Readiness(
         val polls: Int, val disconnected: Int, val incomplete: Int, val failures: Int,
         val lastFailure: Throwable?, val ready: Ready?, val durationNanos: Long,
@@ -45,7 +45,7 @@ class RestoreEngine(private val pause: Pause, private val engine: ApplyEngine) {
             if (claimed != null) return stillCurrent()
             if (writeDisconnected || !runtimeCurrent.asBoolean) return false
             // The first claim rechecks persisted eligibility. After it commits, don't wait for Room again
-            // before setter admission. Later LHDC stages still need the full check above.
+            // before setter admission. Later stages still need the full check above.
             claimed = false // A thrown claim may already have committed; don't retry it.
             claimed = claim.asBoolean
             return claimed == true && runtimeCurrent.asBoolean
@@ -126,7 +126,8 @@ class RestoreEngine(private val pause: Pause, private val engine: ApplyEngine) {
     private fun restoreReady(target: CodecRequest, device: ApplyEngine.Device, current: () -> Boolean, ready: Ready): Result {
         if (!CodecRules.valid(target, ready.capabilities)) return Result(Status.FAILED, ready.actual, Reason.TARGET_UNSUPPORTED)
         if (CodecRules.matches(target, ready.actual)) return Result(Status.MATCHED, ready.actual, Reason.ALREADY_MATCHED)
-        val result = engine.apply(device, target, ready.actual, current = current)
+        val result = if (ready.direct) engine.applyForRestore(device, target, ready.actual, current)
+        else engine.apply(device, target, ready.actual, current = current)
         val status = when (result.status) {
             ApplyEngine.Status.VERIFIED -> Status.VERIFIED
             ApplyEngine.Status.DIFFERENT -> Status.DIFFERENT

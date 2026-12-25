@@ -10,13 +10,13 @@ class WriteArbiter {
 
     internal enum class Kind { MANUAL, AUTOMATIC, PROBE }
 
-    private var owner: Lease? = null
+    @Volatile private var owner: Lease? = null
     // An admitted system call survives revocation of its business lease.
     private var automaticSetter: Lease? = null
     private var probeVersion = 0L
 
     inner class Lease internal constructor(internal val kind: Kind) : AutoCloseable {
-        fun current(): Boolean = synchronized(this@WriteArbiter) { owner === this }
+        fun current(): Boolean = owner === this
 
         internal fun beginAutomaticSetter(): Boolean = synchronized(this@WriteArbiter) {
             if (kind != Kind.AUTOMATIC || owner !== this || automaticSetter != null) return false

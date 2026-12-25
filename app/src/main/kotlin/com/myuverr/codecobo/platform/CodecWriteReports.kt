@@ -24,6 +24,7 @@ internal class CodecWriteReports<T : Any>(private val sameOutput: (T, T) -> Bool
     private val lock = ReentrantLock()
     private val changed = lock.newCondition()
     private var active: Window? = null
+    private var followUp: Pair<Window, (T) -> Unit>? = null
     private val peers = mutableMapOf<String, Peer<T>>()
 
     fun cached(address: String, generation: Long): Cached<T>? {
@@ -42,14 +43,28 @@ internal class CodecWriteReports<T : Any>(private val sameOutput: (T, T) -> Bool
 
     private fun Stamp.supersedes(received: Stamp) = generation == received.generation && at >= received.at
 
-    fun observedDirect(address: String, generation: Long, startedAt: Long, completedAt: Long, value: T) {
+    fun observedDirect(
+        address: String, generation: Long, startedAt: Long, completedAt: Long, value: T, onSample: ((T) -> Unit)? = null,
+    ) {
         lock.withLock {
             val peer = peers.getOrPut(address, ::Peer)
             // A query that straddled a setter cannot discredit that setter's reports.
             if (peer.write?.supersedes(Stamp(generation, startedAt)) == true) return
             val read = Stamp(generation, completedAt)
-            if (peer.direct?.stamp?.isLaterThan(read) != true) peer.direct = Observation(read, value)
+            if (peer.direct?.stamp?.isLaterThan(read) != true) {
+                onSample?.invoke(value)
+                peer.direct = Observation(read, value)
+            }
+            observeFollowUp(address, generation, completedAt, value)
         }
+    }
+
+    /** Compare only observations made during or after the evidence being checked, not cached history. */
+    fun outputAgreesSince(address: String, generation: Long, floor: Long, matches: (T) -> Boolean): Boolean = lock.withLock {
+        val peer = peers[address] ?: return@withLock true
+        fun conflicts(observed: Observation<T>?) = observed != null && observed.stamp.generation == generation &&
+            observed.stamp.at > floor && !matches(observed.value)
+        !conflicts(peer.broadcast) && !conflicts(peer.direct)
     }
 
     fun discardBefore(address: String, floor: Long) {
@@ -62,6 +77,7 @@ internal class CodecWriteReports<T : Any>(private val sameOutput: (T, T) -> Bool
     fun forget(address: String?) {
         lock.withLock {
             if (address == null) peers.clear() else peers.remove(address)
+            if (address == null || followUp?.first?.address == address) followUp = null
         }
     }
 
@@ -74,6 +90,7 @@ internal class CodecWriteReports<T : Any>(private val sameOutput: (T, T) -> Bool
 
     fun report(address: String, generation: Long, receivedAt: Long, value: T) = lock.withLock {
         peers.getOrPut(address, ::Peer).broadcast = Observation(Stamp(generation, receivedAt), value)
+        observeFollowUp(address, generation, receivedAt, value)
         active?.let { window ->
             if (address == window.address && generation == window.generation && receivedAt > window.floor) {
                 window.reports += Entry(receivedAt, value)
@@ -82,8 +99,14 @@ internal class CodecWriteReports<T : Any>(private val sameOutput: (T, T) -> Bool
         }
     }
 
+    private fun observeFollowUp(address: String, generation: Long, at: Long, value: T) {
+        val (window, observe) = followUp ?: return
+        if (window.address == address && window.generation == generation && at > window.floor) observe(value)
+    }
+
     fun invalidate() = lock.withLock {
         active = null
+        followUp = null
         changed.signalAll()
     }
 
@@ -91,12 +114,43 @@ internal class CodecWriteReports<T : Any>(private val sameOutput: (T, T) -> Bool
 
     inner class Window(val address: String, val generation: Long, val floor: Long) : AutoCloseable {
         internal val reports = mutableListOf<Entry<T>>()
+        private var dispatchedSequence: Long? = null
 
         fun isCurrent(): Boolean = lock.withLock { active === this }
 
         // Arm collection before admission; advance freshness only if the setter is about to run.
-        fun markDispatched() = lock.withLock {
+        fun markDispatched(sequence: Long, beforeMark: () -> Unit = {}) = lock.withLock {
+            beforeMark()
+            recordDispatch(sequence)
+        }
+
+        // These callbacks must be local. Runtime validity is checked after any wait for the report lock.
+        fun markFollowUpDispatched(sequence: Long, evidenceCurrent: () -> Boolean, runtimeCurrent: () -> Boolean): Boolean =
+            lock.withLock {
+                if (active !== this || !evidenceCurrent() || !runtimeCurrent()) return@withLock false
+                recordDispatch(sequence)
+                true
+            }
+
+        private fun recordDispatch(sequence: Long) {
+            dispatchedSequence = sequence
             peers.getOrPut(address, ::Peer).write = Stamp(generation, floor)
+        }
+
+        /** Follow-up observations survive closing the readback window, not releasing its receipt. */
+        fun watchFollowUp(observe: (T) -> Unit): Boolean = lock.withLock {
+            if (active !== this || dispatchedSequence == null) return@withLock false
+            followUp = this to observe
+            true
+        }
+
+        fun stopWatchingFollowUp() = lock.withLock {
+            if (followUp?.first === this) followUp = null
+        }
+
+        fun <R : Any> withFollowUp(latestSetter: Long, read: () -> R?): R? = lock.withLock {
+            if (followUp?.first !== this || dispatchedSequence != latestSetter || peers[address]?.write != Stamp(generation, floor)) null
+            else read()
         }
 
         fun awaitReport(nanos: Long): Boolean = lock.withLock {

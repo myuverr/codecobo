@@ -177,6 +177,21 @@ class ApplyEngineTest {
     }
 
     @Test
+    fun rawUnknownLdacPolicyConflictsWithDirectDefaultEvenWhenBothPoliciesDecodeToNull() {
+        val output = CodecState(CodecId.SONY_LDAC, 2, 4, 2)
+        val request = CodecRequest(CodecId.SONY_LDAC, 2, ldacPolicy = LdacQuality.BALANCED)
+        val device = Simulated(output) { output }.apply {
+            afterWrite = { it.report(output.copy(specific = CodecSpecific(one = 9001))) }
+        }
+
+        val result = apply(device, request)
+
+        assertEquals(ApplyEngine.Status.DIFFERENT, result.status)
+        assertEquals(output, result.actual)
+        assertNull(result.stages.single().deadlineDirect)
+    }
+
+    @Test
     fun losingDirectReadAtDeadlineDoesNotReuseAnEarlierActualAsDeadlineEvidence() {
         val device = Simulated(aac44State) { aac44State }.apply {
             clock.afterWait = { reportDirect = null }
