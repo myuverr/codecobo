@@ -313,6 +313,7 @@ class RestoreService : Service() {
         val trace = DiagnosticOperation(this, job.trace.source, address)
         val worker = Thread.currentThread()
         val mode = ShizukuSelection(this)
+        val modeRevision = mode.dispatchRevision
         val requestedMode = mode.requested
         fun runtimeInvalidation() = when {
             batch.cancelled -> "batch_cancelled"
@@ -367,7 +368,7 @@ class RestoreService : Service() {
             }
             override fun snapshot(): RestoreEngine.Ready {
                 val snapshot = bluetooth.read(address)
-                return RestoreEngine.Ready(snapshot.actual, snapshot.capabilities)
+                return RestoreEngine.Ready(snapshot.actual, snapshot.capabilities, direct = snapshot.direct)
             }
             override fun readinessStarted() = trace.event("restore.readiness_started")
 
@@ -375,7 +376,8 @@ class RestoreService : Service() {
                 number("polls", evidence.polls); number("disconnected", evidence.disconnected)
                 number("incomplete", evidence.incomplete); number("read_failures", evidence.failures)
                 number("duration_ms", TimeUnit.NANOSECONDS.toMillis(evidence.durationNanos))
-                flag("ready", evidence.ready != null); number("capabilities", evidence.ready?.capabilities?.size)
+                flag("ready", evidence.ready != null); flag("direct", evidence.ready?.direct)
+                number("capabilities", evidence.ready?.capabilities?.size)
                 actual(evidence.ready?.actual)
                 evidence.lastFailure?.let { code("last_read_exception", it.javaClass.name) }
             }
@@ -387,7 +389,10 @@ class RestoreService : Service() {
                     admitSetter = { batch.admitSetter(lease) }, onWriteDisconnected = {
                         onWriteDisconnected()
                         trace.event("restore.target_disconnected")
-                    }, setterReturned = lease::finishAutomaticSetter, diagnostic = trace, current = runtimeCurrent)
+                    }, setterReturned = lease::finishAutomaticSetter, diagnostic = trace,
+                    dispatchCurrent = BooleanSupplier {
+                        !batch.cancelled && lease.current() && modeRevision != null && mode.dispatchRevision === modeRevision
+                    }, current = runtimeCurrent)
         }
         val result = RestoreEngine({ Thread.sleep(500) }, ApplyEngine())
             .restore(profile.request, host, claim, runtimeCurrent, current)

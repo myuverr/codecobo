@@ -10,15 +10,26 @@ import androidx.core.content.edit
 internal class ShizukuSelection(context: Context) {
     private val preferences = context.getSharedPreferences("mode", Context.MODE_PRIVATE)
 
+    /** The app's main-thread mode change invalidates a dispatch receipt before touching preferences. */
+    val dispatchRevision: Any? get() = stableRevision
+
     var requested: Boolean
         get() = preferences.getBoolean(Key, false)
-        set(value) { preferences.edit { putBoolean(Key, value) } }
+        set(value) {
+            stableRevision = null
+            try {
+                preferences.edit { putBoolean(Key, value) }
+            } finally {
+                stableRevision = Any()
+            }
+        }
 
     fun registerListener(listener: SharedPreferences.OnSharedPreferenceChangeListener) {
         preferences.registerOnSharedPreferenceChangeListener(listener)
     }
 
     companion object {
+        @Volatile private var stableRevision: Any? = Any()
         const val Key = "shizuku"
     }
 }
