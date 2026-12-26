@@ -120,7 +120,7 @@ internal class LhdcProbeViewModel(private val app: Application) : AndroidViewMod
             var outcome = LhdcProbeOutcome(ProbeReportOutcome.INCOMPLETE, ProbeRestoreOutcome.NO_WRITE)
             try {
                 val operation = bluetooth.operation(address, authorized = task::authorized,
-                    admitSetter = task::admitSetter, onDisconnected = task::disconnected,
+                    setterDispatched = task::setterDispatched, onDisconnected = task::disconnected,
                     diagnostic = diagnostic, current = task::operationCurrent)
                 var lastPhase: LhdcProbePhase = LhdcProbePhase.Preparing
                 outcome = task.execute(operation, { bluetooth.read(address) }, { scan, begin ->

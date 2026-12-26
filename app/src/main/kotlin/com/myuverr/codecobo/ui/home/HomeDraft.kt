@@ -8,6 +8,7 @@ import com.myuverr.codecobo.core.CodecRules
 import com.myuverr.codecobo.platform.ProfileFacts
 import java.io.Serializable
 
+/** For incompatible changes to the serialized draft (including nested types), update [HomeViewModel.SavedDraftViewModelKey]. */
 internal data class HomeDraft(
     val editor: HomeEditor = HomeEditor(),
     val restore: RestoreDraft? = null,
@@ -36,5 +37,6 @@ internal data class RestoreDraft(val address: String, val enabled: Boolean) : Se
 
 internal data class SavedDraft(val address: String, val request: CodecRequest) : Serializable {
     val target get() = HomeEditor(address, request.id, request.sampleRate,
-        request.bitsPerSample, request.channelMode, request.ldacPolicy, request.lhdcQuality?.level)
+        request.bitsPerSample, request.channelMode, request.ldacPolicy)
+        .withLhdcLevel(request.lhdcQuality?.level, request.id)
 }

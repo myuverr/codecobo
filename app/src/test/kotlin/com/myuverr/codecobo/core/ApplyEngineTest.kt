@@ -16,6 +16,64 @@ class ApplyEngineTest {
     private fun observed(word: Long, id: CodecId = v5) = CodecState(id, 2, 1, 2, CodecSpecific(one = word))
 
     @Test
+    fun ordinaryAudioCorrectionWaitsWhileRateDepthAndChannelAreStillProgressing() {
+        val initial = aac44State.copy(channelMode = 1)
+        val target = aac48Request.copy(bitsPerSample = 2)
+        val device = FakeDevice(initial)
+        device.capabilities = listOf(CodecCapability(target.id, 3, 3, 3))
+        val start = device.clock.now
+        val dispatches = mutableListOf<Long>()
+        device.afterDispatch = {
+            dispatches += device.clock.millisSince(start)
+            device.actual = if (dispatches.size == 1) initial.copy(sampleRate = 2)
+                else aac48State.copy(bitsPerSample = 2)
+        }
+        device.clock.afterWait = {
+            if (device.clock.millisSince(start) in 1_000L until 3_000L) {
+                device.actual = initial.copy(sampleRate = 2, bitsPerSample = 2)
+            }
+        }
+        val result = device.clock.engine.apply(device, target, initial) { true }
+        assertEquals(ApplyEngine.Status.VERIFIED, result.status)
+        assertEquals(listOf(0L, 3_000L), dispatches)
+    }
+
+    @Test
+    fun v34UsesOrdinaryCorrectionButProbeAndV5TagNegotiationDoNot() {
+        val id = CodecId.Extended(0x4C33053AFF)
+        val initial = CodecState(id, 1, 1, 2, CodecSpecific(one = 0x8000))
+        val target = CodecRequest(id, 2, 1, 2, lhdcQuality = LhdcQuality(LhdcCodec.V34, 6))
+        for (probe in listOf(false, true)) {
+            val device = FakeDevice(initial)
+            device.capabilities = listOf(CodecCapability(id, 3, 1, 2))
+            device.afterDispatch = {
+                device.actual = initial.copy(sampleRate = 2,
+                    specific = CodecSpecific(one = if (device.writes.size == 1) 0x8000 else 0x8006))
+            }
+            val result = device.clock.engine.apply(device, target, initial, mode = if (probe) ApplyEngine.Mode.PROBE else ApplyEngine.Mode.APPLICATION) { true }
+            assertEquals(if (probe) ApplyEngine.Status.DIFFERENT else ApplyEngine.Status.VERIFIED, result.status)
+            assertEquals(if (probe) 1 else 2, device.writes.size)
+        }
+        val v5 = CodecId.Extended(0x4C35053AFF)
+        val device = FakeDevice(initial.copy(id = v5))
+        device.capabilities = listOf(CodecCapability(v5, 3, 1, 2))
+        device.afterDispatch = { device.actual = device.actual?.copy(sampleRate = 2) }
+        val explicit = target.copy(id = v5, lhdcQuality = LhdcQuality(LhdcCodec.V5, 6))
+        assertEquals(ApplyEngine.Status.DIFFERENT, device.clock.engine.apply(device, explicit, device.actual) { true }.status)
+        assertEquals(1, device.writes.size)
+
+        val ordinary = FakeDevice(initial.copy(id = v5))
+        ordinary.capabilities = device.capabilities
+        val noQuality = explicit.copy(lhdcQuality = null)
+        val start = ordinary.clock.now
+        val dispatches = mutableListOf<Long>()
+        ordinary.afterDispatch = { dispatches += ordinary.clock.millisSince(start) }
+        assertEquals(ApplyEngine.Status.DIFFERENT,
+            ordinary.clock.engine.apply(ordinary, noQuality, ordinary.actual) { true }.status)
+        assertEquals(listOf(0L, 3_000L), dispatches)
+    }
+
+    @Test
     fun aMatchingDirectReadAfterTheSetterDoesNotWait() {
         val device = Simulated(aac44State) { aac48State }
         device.clock.afterWait = { error("A matched first read must not wait") }
@@ -86,11 +144,11 @@ class ApplyEngineTest {
         val evidence = requireNotNull(device.pending.verification)
         assertEquals(listOf(aac44State to ApplyEngine.ObservationSource.DIRECT_READ), device.pending.outputObservations)
         assertEquals(ApplyEngine.Status.DIFFERENT, evidence.status)
-        assertEquals(4, evidence.reads)
+        assertEquals(5, evidence.reads)
         assertEquals(1, evidence.reports)
         assertEquals(2, evidence.distinct)
         assertEquals(1, evidence.outputObservations)
-        assertEquals(3_000_000_000L, evidence.durationNanos)
+        assertEquals(4_000_000_000L, evidence.durationNanos)
     }
 
     @Test
@@ -109,7 +167,8 @@ class ApplyEngineTest {
         val result = apply(device, aac48Request.copy(bitsPerSample = 1))
 
         assertEquals(ApplyEngine.Status.VERIFIED, result.status)
-        assertEquals(listOf(0L, 100L), device.pending.reads)
+        assertEquals(listOf(0L), device.pending.reads)
+        assertEquals(ApplyEngine.ObservationSource.CODEC_REPORT, device.pending.verification?.source)
         assertEquals(setOf(aac44State, other, aac48State), result.stages.single().observations)
         assertEquals(listOf(aac44State, aac48State), device.pending.outputObservations.map { it.first })
     }
@@ -137,7 +196,7 @@ class ApplyEngineTest {
             }
         }
 
-        val result = device.clock.engine.apply(device, target, before, shortLhdcWindow = true) { true }
+        val result = device.clock.engine.apply(device, target, before, mode = ApplyEngine.Mode.PROBE) { true }
 
         assertEquals(ApplyEngine.Status.DIFFERENT, result.status)
         assertEquals(finallyObserved, result.actual)
@@ -151,13 +210,13 @@ class ApplyEngineTest {
         val before = observed(0x4000)
         val device = Simulated(before) { before }
 
-        val result = device.clock.engine.apply(device, target, before, shortLhdcWindow = true) { true }
+        val result = device.clock.engine.apply(device, target, before, mode = ApplyEngine.Mode.PROBE) { true }
 
         assertEquals(before, result.stages.single().deadlineDirect)
         assertEquals(listOf(0L, 200L, 400L, 600L), device.pending.reads)
 
         val crossGroup = Simulated(before.copy(sampleRate = 8)) { before }
-        crossGroup.clock.engine.apply(crossGroup, target, before, shortLhdcWindow = true) { true }
+        crossGroup.clock.engine.apply(crossGroup, target, before, mode = ApplyEngine.Mode.PROBE) { true }
         assertEquals(listOf(0L, 1_000L, 2_000L, 3_000L), crossGroup.pending.reads)
     }
 
@@ -171,7 +230,7 @@ class ApplyEngineTest {
             }
         }
 
-        val result = device.clock.engine.apply(device, target, before, shortLhdcWindow = true) { true }
+        val result = device.clock.engine.apply(device, target, before, mode = ApplyEngine.Mode.PROBE) { true }
 
         assertEquals(before, result.stages.single().deadlineDirect)
     }
@@ -436,6 +495,70 @@ class ApplyEngineTest {
     }
 
     @Test
+    fun lateBroadcastCannotProvideSuccessButCanInvalidateEarlierMatchingEvidence() {
+        for ((early, late) in listOf(aac48State to aac44State, aac44State to aac48State)) {
+            val device = Simulated(aac44State) { null }
+            device.afterWrite = {
+                device.clock.now += 2_000_000_000L
+                it.report(early)
+                device.clock.now += 2_001_000_000L
+                it.report(late)
+                device.readError = IllegalStateException("final read failed")
+            }
+            val result = apply(device, aac48Request)
+            assertEquals(ApplyEngine.Status.DIFFERENT, result.status)
+            assertEquals(aac44State, result.actual)
+        }
+    }
+
+    @Test
+    fun readCrossingTheOrdinaryDeadlineIsTheLastReadEvenWhenDifferent() {
+        val device = Simulated(aac44State) { aac44State }
+        device.onRead = {
+            if (device.requests.isNotEmpty() && device.clock.millisSince(device.pending.startedAtNanos) == 3_000L)
+                device.clock.now += 1_100_000_000L
+        }
+        assertEquals(ApplyEngine.Status.DIFFERENT, apply(device, aac48Request).status)
+        assertEquals(listOf(0L, 1_000L, 2_000L, 3_000L), device.pending.reads)
+    }
+
+    @Test
+    fun connectionReadFailureInSecondWindowRetainsBothDispatchedStages() {
+        val failure = SecurityException("proxy no longer readable")
+        val device = correctionDevice { onConnected = { throw failure } }
+        val result = apply(device, aac48Request)
+        assertEquals(ApplyEngine.Status.UNVERIFIED, result.status)
+        assertEquals(aac44State, result.actual)
+        assertEquals(failure, result.stageError)
+        assertEquals(2, result.stages.size)
+        assertTrue(result.stages.last().observations.isEmpty())
+    }
+
+    @Test
+    fun afterACorrectionMissingReadsRetainTheFirstObservationButInvalidateNoWriteClaims() {
+        val device = correctionDevice { reportDirect = null }
+
+        val result = apply(device, aac48Request)
+        assertEquals(ApplyEngine.Status.UNVERIFIED, result.status)
+        assertEquals(aac44State, result.actual)
+        assertNull(result.issue)
+        assertEquals(2, result.stages.size)
+        assertEquals(setOf(aac44State), result.stages.first().observations)
+        assertTrue(result.stages.last().observations.isEmpty())
+    }
+
+    @Test
+    fun connectionInvalidationAfterACorrectionDoesNotEraseTheFirstStage() {
+        var current = true
+        val device = correctionDevice { current = false }
+
+        val result = apply(device, aac48Request, current = { current })
+        assertEquals(ApplyEngine.Status.CANCELLED, result.status)
+        assertEquals(2, device.requests.size)
+        assertEquals(setOf(aac44State), result.stages.single().observations)
+    }
+
+    @Test
     fun earlierOutputKeepsItsTimestampWhenFinalReadFails() {
         val device = Simulated(aac44State) { aac44State }
         val error = IllegalStateException("not exported")
@@ -449,6 +572,15 @@ class ApplyEngineTest {
         assertEquals(error, evidence.lastReadFailure)
         assertEquals(2_000_000_000L, evidence.outputOffsetNanos)
     }
+
+    private fun correctionDevice(afterCorrection: Simulated.() -> Unit) =
+        Simulated(aac44State) { aac44State }.apply {
+            afterWrite = { first ->
+                if (requests.size == 1) first.correctionAt = { _, _, _, _ ->
+                    write(aac48Request, ApplyEngine.Mode.APPLICATION)
+                } else afterCorrection()
+            }
+        }
 
     private fun apply(
         device: Simulated,
@@ -472,17 +604,23 @@ class ApplyEngineTest {
         val tags = mutableListOf<Long?>()
         val requests = mutableListOf<CodecRequest>()
         var readError: Exception? = null
+        var onRead: () -> Unit = {}
+        var onConnected: () -> Unit = {}
         fun read(): CodecState? {
+            onRead()
             readError?.let { throw it }
             return reportDirect
         }
-        override fun connected() = true
+        override fun connected(): Boolean {
+            onConnected()
+            return true
+        }
         override fun sessionLhdcTag(id: CodecId) = sessionTag
-        override fun write(request: CodecRequest): ApplyEngine.PendingWrite? {
+        override fun write(request: CodecRequest, mode: ApplyEngine.Mode): ApplyEngine.PendingWrite? {
             requests += request
             val submitted = submit(prepare(request)) ?: return null
             tags += submitted.lhdcQuality?.tag
-            pending = TestPendingWrite(submitted, reportDirect, clock, ::read)
+            pending = TestPendingWrite(submitted, reportDirect, clock, direct = ::read)
             reportDirect = negotiate(submitted)
             afterWrite(pending)
             return object : ApplyEngine.PendingWrite by pending {

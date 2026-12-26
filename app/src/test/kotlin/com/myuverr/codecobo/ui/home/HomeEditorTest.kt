@@ -25,7 +25,7 @@ class HomeEditorTest {
     @Test
     fun explicitPreferencesBlockRequestsUntilSupportedAgain() {
         val actual = CodecState(unknownHigh, 8, 2, 2)
-        val edited = HomeEditor(sampleRate = 32, bitsPerSample = 2)
+        val edited = HomeEditor(sampleRate = 32, bitsPerSample = 2, implicitParameterCodec = unknownHigh)
         assertEquals(CodecRequest(unknownHigh, 32, 2, 2), edited.request(actual, rows))
 
         val other = actual.copy(id = unknownLow, sampleRate = 2, bitsPerSample = 1, channelMode = 1)
@@ -51,12 +51,13 @@ class HomeEditorTest {
     }
 
     @Test
-    fun anEmptyOptionSetOmitsTheParameterWithoutConsumingItsDraft() {
+    fun anEmptyOptionSetOmitsOnlyAnImplicitParameterAndKeepsTheExplicitDraft() {
         val capability = CodecCapability(unknownLow, 2, 0, 2)
         val actual = CodecState(unknownLow, 2, 1, 2)
-        val editor = HomeEditor(bitsPerSample = 2)
+        val editor = HomeEditor(bitsPerSample = 2, implicitParameterCodec = unknownLow)
 
-        assertEquals(CodecRequest(unknownLow, 2, channelMode = 2), editor.request(actual, listOf(capability)))
+        assertEquals(CodecRequest(unknownLow, 2, channelMode = 2), HomeEditor().request(actual, listOf(capability)))
+        assertNull(editor.request(actual, listOf(capability)))
         assertEquals(2, editor.bitsPerSample)
         assertEquals(CodecRequest(unknownLow, 2, 2, 2), editor.request(actual, listOf(capability.copy(bitsPerSampleMask = 2))))
     }
@@ -64,7 +65,8 @@ class HomeEditorTest {
     @Test
     fun anInvalidLiveConfigurationDoesNotInventADifferentTarget() {
         assertNull(HomeEditor().request(CodecState(ldac, 2, 1, 2), rows))
-        assertNull(HomeEditor(sampleRate = 32).request(CodecState(unknownLow, 4, 1, 2), rows))
+        assertNull(HomeEditor(sampleRate = 32, implicitParameterCodec = unknownLow)
+            .request(CodecState(unknownLow, 4, 1, 2), rows))
     }
 
     @Test
@@ -72,7 +74,8 @@ class HomeEditorTest {
         val capabilities = listOf(CodecCapability(ldac, 2 or 8, 1, 2))
         for (observed in listOf(0L, 1009L)) {
             val actual = CodecState(ldac, 2, 1, 2, CodecSpecific(one = observed))
-            val request = checkNotNull(HomeEditor(sampleRate = 8).request(actual, capabilities))
+            val editor = HomeEditor(sampleRate = 8, implicitParameterCodec = ldac)
+            val request = checkNotNull(editor.request(actual, capabilities))
             assertEquals(CodecRequest(ldac, 8, 1, 2), request)
             assertEquals(request, CodecRules.confirmedRequest(request, actual.copy(sampleRate = 8)))
         }

@@ -3,6 +3,7 @@
 package com.myuverr.codecobo.core
 
 import com.myuverr.codecobo.core.ApplyEngine.Status
+import java.util.concurrent.CancellationException
 
 /** Reads before submission; SAVE does not write Bluetooth parameters. */
 internal class ManualSubmission(private val engine: ApplyEngine = ApplyEngine()) {
@@ -16,6 +17,11 @@ internal class ManualSubmission(private val engine: ApplyEngine = ApplyEngine())
         if (!current() || !device.connected()) return cancelled()
         val actual = try {
             device.read()
+        } catch (_: InterruptedException) {
+            Thread.currentThread().interrupt()
+            return cancelled()
+        } catch (_: CancellationException) {
+            return cancelled()
         } catch (failure: Exception) {
             if (!intent.applies) throw failure
             null

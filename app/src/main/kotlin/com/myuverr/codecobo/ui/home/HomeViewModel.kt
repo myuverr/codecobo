@@ -8,6 +8,7 @@ import androidx.compose.runtime.setValue
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import com.myuverr.codecobo.controller.ScreenState
+import com.myuverr.codecobo.controller.SubmissionFeedback.Status
 import com.myuverr.codecobo.core.CodecId
 import com.myuverr.codecobo.core.CodecRequest
 import com.myuverr.codecobo.core.SubmissionIntent
@@ -18,11 +19,15 @@ internal class HomeViewModel(private val savedState: SavedStateHandle) : ViewMod
     var state by mutableStateOf(HomeState(draft = savedState[DraftKey] ?: EmptyDraft))
         private set
 
+    private data class SubmittedEditor(val transactionId: Long, val editor: HomeEditor)
+
     private var editorRevision: Long? = null
+    private var submittedEditor: SubmittedEditor? = null
 
     fun attachController() {
         // Revisions and in-flight operations belong to the Activity's controller instance.
         editorRevision = null
+        submittedEditor = null
         if (state.screen?.probeInProgress == true) return
         val draft = if (state.screen?.savePending == true) EmptyDraft else state.draft
         publish(HomeState(draft = draft))
@@ -41,9 +46,32 @@ internal class HomeViewModel(private val savedState: SavedStateHandle) : ViewMod
             val revision = screen.editorRevision
             val invalidated = editorRevision != null && editorRevision != revision
             editorRevision = revision
-            state.draft.reconcile(screen, facts, invalidated)
+            reconcileDraft(screen, facts, invalidated)
         } else state.draft
         publish(HomeState(screen, facts, draft))
+    }
+
+    private fun reconcileDraft(screen: ScreenState, facts: ProfileFacts?, invalidated: Boolean): HomeDraft {
+        val draft = state.draft.reconcile(screen, facts, invalidated)
+        val submitted = submittedEditor ?: return draft
+        // The immutable editor instance distinguishes a newer edit even when its values match.
+        if (invalidated || !screen.bluetoothPermission || submitted.editor !== draft.editor) {
+            submittedEditor = null
+            return draft
+        }
+        val feedback = screen.submissionFeedback?.takeIf {
+            it.id == submitted.transactionId && it.address == screen.selectedAddress
+        } ?: return draft
+        if (feedback.status == Status.RUNNING) return draft
+        submittedEditor = null
+        return when (feedback.status) {
+            Status.APPLIED, Status.SAVED -> draft.copy(editor = HomeEditor(deviceAddress = screen.selectedAddress))
+            else -> draft
+        }
+    }
+
+    fun submissionAccepted(id: Long, editor: HomeEditor) {
+        if (state.editor === editor) submittedEditor = SubmittedEditor(id, editor)
     }
 
     fun selectDevice(address: String): Boolean {
@@ -73,10 +101,20 @@ internal class HomeViewModel(private val savedState: SavedStateHandle) : ViewMod
 
     fun selectCodec(id: CodecId) = edit {
         val target = state.capabilities.firstOrNull { it.id.key == id.key } ?: return@edit this
-        if (target.id.key == codecId?.key) this else copy(codecId = target.id)
+        if (target.id.key == codecId?.key) return@edit this
+        val switched = copy(codecId = target.id, implicitParameterCodec = null)
+        if (target.lhdcBitrateCodec != null && lhdcLevel != null) switched.withLhdcLevel(lhdcLevel, target.id)
+        else switched
     }
 
-    fun selectParameter(selection: ParameterEdit) = edit { selection(state.parameters, this) }
+    fun selectParameter(selection: ParameterEdit) = edit {
+        val selected = selection(state.parameters, this)
+        if (selected == this || codecId != null) selected else selected.copy(
+            implicitParameterCodec = if (selected.hasParameterEdits) {
+                implicitParameterCodec ?: state.parameters.codecId?.key
+            } else null,
+        )
+    }
 
     private fun edit(update: HomeEditor.() -> HomeEditor) {
         if (!state.canEditDraft) return
@@ -114,9 +152,12 @@ internal class HomeViewModel(private val savedState: SavedStateHandle) : ViewMod
     // The in-memory draft drives the UI; an interrupted operation starts from readback on recreation.
     private fun HomeState.recoveryDraft() = draft.takeUnless { it == EmptyDraft || screen?.savePending == true }
 
-    private companion object {
-        const val DraftKey = "draft"
-        val EmptyDraft = HomeDraft()
+    companion object {
+        // AndroidX restores the entire handle for this key. Bump it when the saved draft becomes incompatible.
+        const val SavedDraftViewModelKey = "codecobo.home.v4"
+
+        private const val DraftKey = "draft"
+        private val EmptyDraft = HomeDraft()
     }
 }
 

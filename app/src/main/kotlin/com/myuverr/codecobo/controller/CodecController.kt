@@ -42,6 +42,10 @@ import com.myuverr.codecobo.platform.ShizukuSelection
 import java.util.concurrent.Executors
 import java.util.function.Consumer
 
+// A fallback can refresh the display, but may repeat the very evidence that verified the write.
+internal fun BluetoothRepository.Snapshot.confirmFinalTarget(target: CodecRequest): CodecRequest? =
+    if (direct) CodecRules.confirmedRequest(target, actual) else null
+
 /** Owns connection and operation state on the main thread and Bluetooth work on a single worker. */
 internal class CodecController(
     context: Context,
@@ -148,7 +152,8 @@ internal class CodecController(
         submissionFeedback = null
         operations.invalidate()
         if (saving?.writeStarted == true) {
-            editorRevision++
+            // A failed transaction needs fresh output, but only a context change invalidates edits.
+            if (reason != null) editorRevision++
             snapshot = null
         }
         releaseSave()
@@ -345,7 +350,9 @@ internal class CodecController(
     }
 
     fun submit(request: CodecRequest, intent: SubmissionIntent, explicitLhdcEdit: Boolean,
-        probeSource: LhdcReportRevision?, pending: Consumer<IntentSender>, completed: Consumer<String>) {
+        probeSource: LhdcReportRevision?, pending: Consumer<IntentSender>, completed: Consumer<String>,
+        accepted: (Long) -> Unit,
+    ) {
         val current = state()
         if (!current.canEdit || !CodecRules.valid(request, current.snapshot?.capabilities.orEmpty())) {
             RestoreTrace.event(app, null, "manual", "submission.not_admitted", current.selectedAddress) {
@@ -360,7 +367,7 @@ internal class CodecController(
         val address = checkNotNull(current.selectedAddress)
         val activeRevision = current.probeReport?.takeUnless { it.needsRetest }?.revision
         val source = probeSource?.takeIf { it == activeRevision }
-        beginSave(address, SaveAction.Configure(request, intent, explicitLhdcEdit, source), pending, completed)
+        beginSave(address, SaveAction.Configure(request, intent, explicitLhdcEdit, source), pending, completed, accepted)
     }
 
     fun dismissProbeIntro(address: String) {
@@ -411,7 +418,8 @@ internal class CodecController(
     }
 
     private fun beginSave(address: String, action: SaveAction,
-        pending: Consumer<IntentSender>, completed: Consumer<String>): Boolean {
+        pending: Consumer<IntentSender>, completed: Consumer<String>, accepted: ((Long) -> Unit)? = null,
+    ): Boolean {
         val diagnostic = DiagnosticOperation(app, "manual", address)
         if (closed || saving != null || profileChanging || selectingShizuku || probeBusy) {
             diagnostic.event("submission.not_admitted") { code("reason", if (closed) "controller_closed" else "busy") }
@@ -448,6 +456,8 @@ internal class CodecController(
         }
         retainOutcome = false
         detail = ""
+        // Bind the editor at acceptance, before any synchronous state or completion callback.
+        accepted?.invoke(transaction.id)
         if (action is SaveAction.RestorePreference && !action.enabled) {
             completeAuthorized(transaction)
             return true
@@ -694,7 +704,7 @@ internal class CodecController(
             if (error == null) error = describe(failure)
             null
         }
-        val confirmed = fresh?.let { CodecRules.confirmedRequest(request, it.actual) }
+        val confirmed = fresh?.confirmFinalTarget(request)
         diagnostic.event("submission.final_readback") {
             flag("matches", confirmed != null); flag("last_known", fresh?.lastKnown); actual(fresh?.actual)
         }
@@ -731,7 +741,7 @@ internal class CodecController(
                 ProfileCommit.UNCONFIRMED
             }
         }
-        val observed = fresh?.actual ?: outcome?.actual
+        val observed = fresh?.takeIf { it.direct }?.actual
         if (profileCommit != ProfileCommit.COMMITTED && observed != null && current(transaction)) {
             try {
                 profiles.rememberQualityTag(address, observed) { current(transaction) }
@@ -740,7 +750,7 @@ internal class CodecController(
             }
         }
         val display = fresh ?: if (current(transaction)) bluetooth.lastReported(address) else null
-        val notAchieved = intent.applies && confirmed == null && fresh != null && when (outcome?.status) {
+        val notAchieved = intent.applies && fresh != null && !CodecRules.matches(request, fresh.actual) && when (outcome?.status) {
             ApplyEngine.Status.DIFFERENT -> true
             ApplyEngine.Status.VERIFIED -> fresh.actual.id != null
             else -> false
@@ -774,13 +784,11 @@ internal class CodecController(
         val notice = transaction.takeNotice()
         operations.invalidate()
         releaseSave()
-        val keepSelection = intent.applies && !verified && explicitLhdcEdit
-        if (!keepSelection) editorRevision++
         snapshot = fresh
         retainOutcome = true
         messageId = when {
             outcome == null -> R.string.controller_operation_failed
-            !intent.applies && !verified -> if (fresh != null && !readbackMatches) {
+            !intent.applies && !verified -> if (fresh?.direct == true && !readbackMatches) {
                 R.string.controller_save_actual_changed
             } else {
                 R.string.controller_save_unverified

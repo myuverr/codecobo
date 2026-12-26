@@ -25,6 +25,67 @@ class ManualSubmissionTest {
     }
 
     @Test
+    fun manualLdacCorrectsStablePartialOutputWithinTheFirstWriteBudget() {
+        val id = CodecId.Legacy(4)
+        val target = CodecRequest(id, 8, 1, 2, ldacPolicy = LdacQuality.BALANCED)
+        val initial = CodecState(id, 2, 1, 2)
+        val device = FakeDevice(initial)
+        device.capabilities = listOf(CodecCapability(id, 2 or 8, 1, 2))
+        val start = device.clock.now
+        val dispatches = mutableListOf<Long>()
+        device.afterDispatch = {
+            dispatches += device.clock.millisSince(start)
+            device.actual = initial.copy(sampleRate = 8,
+                specific = CodecSpecific(one = if (device.writes.size == 1) 0L else 1001L))
+        }
+
+        val result = ManualSubmission(device.clock.engine).execute(device, target, SubmissionIntent(true)) { true }
+
+        assertEquals(ApplyEngine.Status.VERIFIED, result.outcome.status)
+        assertEquals(listOf(0L, 1_000L), dispatches)
+        assertEquals(2, result.outcome.stages.size)
+        assertEquals(1_000L, device.clock.millisSince(start))
+    }
+
+    @Test
+    fun interruptionPreparingACorrectionKeepsTheCompletedFirstWriteEvidence() {
+        val id = CodecId.Legacy(4)
+        val initial = CodecState(id, 2, 1, 2)
+        val partial = initial.copy(sampleRate = 8)
+        val target = CodecRequest(id, 8, 1, 2, ldacPolicy = LdacQuality.BALANCED)
+        val device = FakeDevice(initial).apply {
+            capabilities = listOf(CodecCapability(id, 2 or 8, 1, 2))
+            afterDispatch = { actual = partial }
+            beforePreparation = { if (writes.isNotEmpty()) throw InterruptedException() }
+        }
+        try {
+            val result = ManualSubmission(device.clock.engine).execute(device, target, SubmissionIntent(true)) { true }
+            assertEquals(ApplyEngine.Status.CANCELLED, result.outcome.status)
+            assertEquals(listOf(target), device.writes)
+            assertEquals(setOf(partial), result.outcome.stages.single().observations)
+            assertTrue(Thread.currentThread().isInterrupted)
+        } finally {
+            Thread.interrupted()
+        }
+    }
+
+    @Test
+    fun interruptedOrCancelledPreReadCannotTurnIntoAnApply() {
+        for (failure in listOf(InterruptedException(), java.util.concurrent.CancellationException())) {
+            val interrupted = object : ApplyEngine.ReadableDevice by device {
+                override fun read(): CodecState? = throw failure
+            }
+            try {
+                val result = ManualSubmission(device.clock.engine).execute(interrupted, aac48Request, SubmissionIntent(true)) { true }
+                assertEquals(ApplyEngine.Status.CANCELLED, result.outcome.status)
+                assertTrue(device.writes.isEmpty())
+            } finally {
+                Thread.interrupted()
+            }
+        }
+    }
+
+    @Test
     fun saveVerifiesActualOutputWithoutWritingBluetooth() {
         device.actual = aac48State
 
@@ -63,7 +124,7 @@ class ManualSubmissionTest {
     @Test
     fun skippedAacWriteReportsNoWriteWithoutLhdcAttribution() {
         val skipped = object : ApplyEngine.ReadableDevice by device {
-            override fun write(request: CodecRequest): ApplyEngine.PendingWrite? = null
+            override fun write(request: CodecRequest, mode: ApplyEngine.Mode): ApplyEngine.WritePreparation? = null
         }
         val result = ManualSubmission(device.clock.engine).execute(skipped, aac48Request, SubmissionIntent(true)) { true }
 
@@ -77,7 +138,7 @@ class ManualSubmissionTest {
     @Test
     fun aSkippedAacWriteIsCancellationWhenTheOperationWasInvalidated() {
         val skipped = object : ApplyEngine.ReadableDevice by device {
-            override fun write(request: CodecRequest): ApplyEngine.PendingWrite? {
+            override fun write(request: CodecRequest, mode: ApplyEngine.Mode): ApplyEngine.WritePreparation? {
                 gate.invalidate()
                 return null
             }
@@ -89,15 +150,6 @@ class ManualSubmissionTest {
         assertEquals(ApplyEngine.Status.CANCELLED, result.outcome.status)
         assertNull(result.outcome.issue)
         assertTrue(result.outcome.stages.isEmpty())
-    }
-
-    @Test
-    fun mismatchedReadbackDoesNotClaimSuccessOrRewrite() {
-        val result = submit(SubmissionIntent(true))
-
-        assertEquals(ApplyEngine.Status.DIFFERENT, result.outcome.status)
-        assertEquals(aac44State, result.outcome.actual)
-        assertEquals(listOf(aac48Request), device.writes)
     }
 
     @Test

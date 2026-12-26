@@ -47,6 +47,15 @@ class LhdcProbeRunTest {
         assertTrue(rig.lease.current())
     }
 
+    @Test fun cancellationBetweenAdmissionAndDispatchDoesNotRestoreAnUnchangedOutput() {
+        val rig = Rig()
+        rig.afterAdmission = { assertTrue(rig.task.cancel()) }
+        val result = rig.execute { _, _ -> error("Cancelled scans must not publish") }
+        assertEquals(LhdcProbeOutcome(ProbeReportOutcome.CANCELLED, ProbeRestoreOutcome.NO_WRITE), result)
+        assertTrue(rig.writes.isEmpty())
+        assertNull(rig.task.lastSetter)
+    }
+
     @Test fun cancellationBeforeTheFirstDispatchedSetterChangesOutputDoesNotVerifyRestoration() {
         val rig = Rig()
         var lateOutput: CodecState? = null
@@ -220,21 +229,23 @@ class LhdcProbeRunTest {
         var outputFor: (CodecRequest) -> CodecState = ::stateOf
         var beforeSetter: (CodecRequest) -> Unit = {}
         var setterObservation: (CodecRequest) -> CodecState? = { actual }
+        var afterAdmission: () -> Unit = {}
         var afterSetter: () -> Unit = {}
         val task = LhdcProbeRun({ ownsConnection && lease.current() }, { associated }, clock.engine)
         private val device = object : ApplyEngine.ReadableDevice {
             override fun connected() = task.operationCurrent()
             override fun read() = actual
-            override fun write(request: CodecRequest): ApplyEngine.PendingWrite? {
-                if (!task.authorized() || !task.admitSetter(clock.now)) return null
-                assertNull(arbiter.manual())
-                assertNull(arbiter.automatic(arbiter.probeVersion()))
+            override fun write(request: CodecRequest, mode: ApplyEngine.Mode): ApplyEngine.PendingWrite? {
+                if (!task.authorized()) return null
+                afterAdmission()
+                if (!task.operationCurrent()) return null
                 beforeSetter(request)
                 val before = setterObservation(request)
+                task.setterDispatched(clock.now)
                 writes += request
                 actual = outputFor(request)
                 afterSetter()
-                return TestPendingWrite(request, before, clock, ::read)
+                return TestPendingWrite(request, before, clock, direct = ::read)
             }
         }
 

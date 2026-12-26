@@ -88,7 +88,7 @@ internal class LhdcProbe(private val engine: ApplyEngine = ApplyEngine()) {
                     triedWithoutTag = true
                 }
                 progress(target, evidence.coveredCount, plan.size)
-                val result = engine.apply(device, request, before, shortLhdcWindow = true, current = ::active)
+                val result = engine.apply(device, request, before, mode = ApplyEngine.Mode.PROBE, current = ::active)
                 if (!active() || result.status == ApplyEngine.Status.CANCELLED) return null
                 check(!result.continuationFailed) { result.detail }
                 result.stages.forEach(evidence::record)

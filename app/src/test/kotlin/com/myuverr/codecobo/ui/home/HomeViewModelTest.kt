@@ -7,12 +7,14 @@ import android.bluetooth.BluetoothCodecConfig.SAMPLE_RATE_48000
 import androidx.lifecycle.SavedStateHandle
 import com.myuverr.codecobo.controller.ScreenState
 import com.myuverr.codecobo.controller.SubmissionFeedback
+import com.myuverr.codecobo.core.ApplyEngine
 import com.myuverr.codecobo.core.CodecCapability
 import com.myuverr.codecobo.core.CodecId
 import com.myuverr.codecobo.core.CodecRequest
 import com.myuverr.codecobo.core.CodecSpecific
 import com.myuverr.codecobo.core.CodecState
 import com.myuverr.codecobo.core.DeviceProfile
+import com.myuverr.codecobo.core.FakeDevice
 import com.myuverr.codecobo.core.LdacQuality
 import com.myuverr.codecobo.core.LhdcCodec
 import com.myuverr.codecobo.core.LhdcProbe
@@ -21,11 +23,13 @@ import com.myuverr.codecobo.core.LhdcProbeReport
 import com.myuverr.codecobo.core.LhdcProbeStatus
 import com.myuverr.codecobo.core.LhdcQuality
 import com.myuverr.codecobo.core.LhdcReportRevision
+import com.myuverr.codecobo.core.ManualSubmission
 import com.myuverr.codecobo.core.SubmissionIntent
 import com.myuverr.codecobo.core.SubmissionIntent.ProfileUpdate.DISABLE_RESTORE
 import com.myuverr.codecobo.core.SubmissionIntent.ProfileUpdate.SAVE_TARGET
 import com.myuverr.codecobo.core.aac44State
 import com.myuverr.codecobo.core.aac48Request
+import com.myuverr.codecobo.core.aac48State
 import com.myuverr.codecobo.core.aacCapabilities
 import com.myuverr.codecobo.platform.BluetoothRepository.DeviceInfo
 import com.myuverr.codecobo.platform.BluetoothRepository.Snapshot
@@ -36,7 +40,9 @@ import java.io.ObjectInputStream
 import java.io.ObjectOutputStream
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotSame
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -161,20 +167,82 @@ class HomeViewModelTest {
     }
 
     @Test
+    fun unknownDepthCapabilityDoesNotSilentlyDropAnExplicitDepthFromTheRequest() {
+        val viewModel = HomeViewModel(SavedStateHandle())
+        val rows = aacCapabilities.map { it.copy(bitsPerSampleMask = 3) }
+        viewModel.updateSources(screen(snapshot = Snapshot(aac44State, rows)), true, noProfiles)
+        viewModel.select(ParameterValues::sampleRate, aac48Request.sampleRate)
+        viewModel.select(ParameterValues::bitsPerSample, 2)
+        assertEquals(aac48Request.copy(bitsPerSample = 2), (viewModel.submission() as HomeSubmission.Submit).request)
+
+        val missingDepth = rows.map { it.copy(bitsPerSampleMask = 0) }
+        viewModel.updateSources(screen(snapshot = Snapshot(aac44State, missingDepth)), true, noProfiles)
+        assertEquals(2, viewModel.state.editor.bitsPerSample)
+        assertNull(viewModel.submission())
+        viewModel.updateSources(screen(snapshot = Snapshot(aac44State, rows)), true, noProfiles)
+        assertEquals(aac48Request.copy(bitsPerSample = 2), (viewModel.submission() as HomeSubmission.Submit).request)
+    }
+
+    @Test
+    fun explicitlyDiscardingUnavailableDepthAndChannelAllowsTheRetainedRateToBeSubmitted() {
+        val viewModel = HomeViewModel(SavedStateHandle())
+        val rows = aacCapabilities.map { it.copy(bitsPerSampleMask = 3, channelModeMask = 3) }
+        viewModel.updateSources(screen(snapshot = Snapshot(aac44State, rows), connected = listOf(first)), true, profiles)
+        viewModel.select(ParameterValues::sampleRate, aac48Request.sampleRate)
+        viewModel.select(ParameterValues::bitsPerSample, 2)
+        viewModel.select(ParameterValues::channelMode, 1)
+
+        val missingAudio = rows.map { it.copy(bitsPerSampleMask = 0, channelModeMask = 0) }
+        viewModel.updateSources(screen(snapshot = Snapshot(aac44State, missingAudio), connected = listOf(first)), true, noProfiles)
+        assertTrue(viewModel.state.parameters.bitsPerSample.canDiscard)
+        assertTrue(viewModel.state.parameters.channelMode.canDiscard)
+        assertNull(viewModel.submission())
+
+        viewModel.selectParameter(discardParameter(ParameterValues::bitsPerSample))
+        assertNull(viewModel.submission())
+        viewModel.selectParameter(discardParameter(ParameterValues::channelMode))
+        assertEquals(aac48Request.copy(bitsPerSample = 0, channelMode = 0),
+            (viewModel.submission() as HomeSubmission.Submit).request)
+    }
+
+    @Test
+    fun discardingTheLastImplicitEditLetsAChangedCodecProvideTheNextParameters() {
+        val viewModel = HomeViewModel(SavedStateHandle())
+        val rows = aacCapabilities.map { it.copy(bitsPerSampleMask = 3) }
+        viewModel.updateSources(screen(snapshot = Snapshot(aac44State, rows)), true, noProfiles)
+        viewModel.select(ParameterValues::bitsPerSample, 2)
+
+        val other = CodecId.Legacy(0)
+        val actual = aac44State.copy(id = other)
+        viewModel.updateSources(screen(snapshot = Snapshot(actual, listOf(CodecCapability(other, 3, 0, 2)))), true, noProfiles)
+        viewModel.selectParameter(discardParameter(ParameterValues::bitsPerSample))
+        assertNull(viewModel.state.editor.implicitParameterCodec)
+        viewModel.select(ParameterValues::sampleRate, aac48Request.sampleRate)
+        assertEquals(aac48Request.copy(id = other, bitsPerSample = 0),
+            (viewModel.submission() as HomeSubmission.Submit).request)
+    }
+
+    @Test
     fun libraryTargetWaitsForCapabilitiesAndKeepsTheExactSavedRequestUntilValid() {
+        val id = CodecId.Extended(0x7A_1234_5678L)
+        val quality = LhdcQuality(LhdcCodec.V5, 6)
+        val request = CodecRequest(id, 8, 1, 2, lhdcQuality = quality.copy(tag = 0x4000))
+        val facts = ProfileFacts(listOf(enabled.copy(request = request)), paused = false)
         val handle = SavedStateHandle()
         val original = HomeViewModel(handle)
-        original.updateSources(screen(snapshot = null), true, profiles)
+        original.updateSources(screen(snapshot = null), true, facts)
         assertEquals(EditSavedResult.OpenHome(deviceToSelect = null), original.editSaved(first))
 
         val restored = HomeViewModel(handle.restored())
-        restored.updateSources(screen(address = null), false, profiles)
+        restored.updateSources(screen(address = null), false, facts)
         restored.updateSources(screen(snapshot = limited), true, noProfiles)
+        assertEquals(request, restored.state.draft.pendingSaved?.request)
         assertTrue(restored.state.savedDraftUnavailable)
         assertNull(restored.submission())
-        restored.updateSources(screen(), true, noProfiles)
+        val rows = aacCapabilities + CodecCapability(id, 8, 1, 2, "LHDC V5")
+        restored.updateSources(screen(snapshot = Snapshot(aac44State, rows)), true, noProfiles)
         assertFalse(restored.state.savedDraftUnavailable)
-        assertEquals(aac48Request, (restored.submission() as HomeSubmission.Submit).request)
+        assertEquals(request.copy(lhdcQuality = quality), (restored.submission() as HomeSubmission.Submit).request)
     }
 
     @Test
@@ -217,7 +285,7 @@ class HomeViewModelTest {
         original.updateSources(screen(), true, noProfiles)
         original.select(ParameterValues::sampleRate, aac48Request.sampleRate)
         original.setRestore(true)
-        val running = SubmissionFeedback(1, first, aac48Request, SubmissionIntent(true, SAVE_TARGET), SubmissionFeedback.Status.RUNNING)
+        val running = original.acceptSubmission()
         original.updateSources(screen(feedback = running), true, noProfiles)
         assertTrue(original.state.submitting)
         assertNull(original.submission())
@@ -344,6 +412,167 @@ class HomeViewModelTest {
     }
 
     @Test
+    fun partialLdacReadbackRetainsExplicitRateAndQualityUntilTheRetrySucceeds() {
+        val id = CodecId.Legacy(4)
+        val rows = listOf(CodecCapability(id, 2 or 8, 1 or 2, 2))
+        val initial = CodecState(id, 2, 1, 2)
+        val viewModel = HomeViewModel(SavedStateHandle())
+        viewModel.updateSources(screen(snapshot = Snapshot(initial, rows)), true, noProfiles)
+        viewModel.select(ParameterValues::sampleRate, 8)
+        viewModel.select(ParameterValues::ldacPolicy, LdacQuality.BALANCED)
+        val editor = viewModel.state.editor
+        val running = viewModel.acceptSubmission()
+        viewModel.updateSources(screen(snapshot = Snapshot(initial, rows), feedback = running), true, noProfiles)
+
+        val partial = initial.copy(sampleRate = 8)
+        val device = FakeDevice(initial).apply {
+            capabilities = rows
+            afterDispatch = { actual = partial }
+        }
+        val submission = ManualSubmission(device.clock.engine)
+        val failedApplication = submission.execute(device, running.request, running.intent) { true }
+        assertEquals(ApplyEngine.Status.DIFFERENT, failedApplication.outcome.status)
+        val failed = running.completed(verified = false, profileUpdated = false, notAchieved = true)
+        val readback = partial.copy(bitsPerSample = 2)
+        device.actual = readback
+        viewModel.updateSources(screen(snapshot = Snapshot(readback, rows), feedback = failed), true, noProfiles)
+        assertEquals(readback, viewModel.state.actual)
+        assertEquals(editor, viewModel.state.editor)
+        val retry = viewModel.submission() as HomeSubmission.Submit
+        assertEquals(running.request.copy(bitsPerSample = 2), retry.request)
+        assertEquals(SubmissionIntent(true), retry.intent)
+
+        val retryRunning = viewModel.acceptSubmission(id = 2)
+        viewModel.updateSources(screen(snapshot = Snapshot(readback, rows), feedback = retryRunning), true, noProfiles)
+        val applied = readback.copy(specific = CodecSpecific(one = 1001))
+        device.afterDispatch = { device.actual = applied }
+        val successfulApplication = submission.execute(device, retry.request, retry.intent) { true }
+        assertEquals(ApplyEngine.Status.VERIFIED, successfulApplication.outcome.status)
+        val succeeded = retryRunning.completed(verified = true, profileUpdated = false, notAchieved = false)
+        viewModel.updateSources(screen(snapshot = Snapshot(applied, rows), feedback = succeeded), true, noProfiles)
+        assertEquals(HomeEditor(deviceAddress = first), viewModel.state.editor)
+        assertEquals(applied, viewModel.state.actual)
+        assertTrue(viewModel.state.completedTargetMatches)
+        assertNull(viewModel.submission())
+    }
+
+    @Test
+    fun verifiedOutputWithFailedProfileCommitCanBeSavedWithoutWritingAgain() {
+        val viewModel = HomeViewModel(SavedStateHandle())
+        viewModel.updateSources(screen(), true, noProfiles)
+        viewModel.select(ParameterValues::sampleRate, aac48Request.sampleRate)
+        viewModel.setRestore(true)
+        val editor = viewModel.state.editor
+        val running = viewModel.acceptSubmission()
+        assertEquals(SubmissionIntent(true, SAVE_TARGET), running.intent)
+        viewModel.updateSources(screen(feedback = running), true, noProfiles)
+
+        val applied = Snapshot(aac48State, aacCapabilities)
+        val notSaved = running.completed(verified = true, profileUpdated = false, notAchieved = false)
+        viewModel.updateSources(screen(snapshot = applied, feedback = notSaved), true, noProfiles)
+        assertEquals(editor, viewModel.state.editor)
+        val retry = viewModel.submission() as HomeSubmission.Submit
+        assertEquals(HomeSubmission.Submit(running.request, SubmissionIntent(false, SAVE_TARGET)), retry)
+
+        val device = FakeDevice(applied.actual)
+        val execution = ManualSubmission(device.clock.engine).execute(device, retry.request, retry.intent) { true }
+        assertEquals(ManualSubmission.Path.ALREADY_MATCHED, execution.path)
+        assertTrue(device.writes.isEmpty())
+
+        val retryRunning = viewModel.acceptSubmission(id = 2)
+        viewModel.updateSources(screen(snapshot = applied, feedback = retryRunning), true, noProfiles)
+        val saved = retryRunning.completed(verified = true, profileUpdated = true, notAchieved = false)
+        viewModel.updateSources(screen(snapshot = applied, feedback = saved), true, profiles)
+        assertEquals(HomeEditor(deviceAddress = first), viewModel.state.editor)
+        assertFalse(viewModel.state.restorePending)
+        assertNull(viewModel.submission())
+    }
+
+    @Test
+    fun deletingTheProfileAndLosingFinalReadbackDoNotClearTheEditor() {
+        val viewModel = HomeViewModel(SavedStateHandle())
+        viewModel.updateSources(screen(), true, profiles)
+        viewModel.select(ParameterValues::sampleRate, aac48Request.sampleRate)
+        val editor = viewModel.state.editor
+        val running = viewModel.acceptSubmission()
+        viewModel.updateSources(screen(feedback = running), true, profiles)
+        val failure = running.completed(verified = false, profileUpdated = false, notAchieved = false)
+        viewModel.updateSources(screen(snapshot = null, feedback = failure), true, profiles)
+        assertNull(viewModel.state.actual)
+        assertEquals(editor, viewModel.state.editor)
+        viewModel.updateSources(screen(feedback = failure), true, noProfiles)
+        assertEquals(editor, viewModel.state.editor)
+        assertEquals(running.request, (viewModel.submission() as HomeSubmission.Submit).request)
+    }
+
+    @Test
+    fun leavingAndReturningToTheSameDeviceDoesNotTransferReceiptOwnership() {
+        val viewModel = HomeViewModel(SavedStateHandle())
+        val connected = listOf(first, second)
+        viewModel.updateSources(screen(connected = connected), true, noProfiles)
+        viewModel.select(ParameterValues::sampleRate, aac48Request.sampleRate)
+        val running = viewModel.acceptSubmission()
+        viewModel.updateSources(screen(feedback = running, connected = connected), true, noProfiles)
+        viewModel.updateSources(screen(address = second, connected = connected), true, noProfiles)
+        viewModel.updateSources(screen(connected = connected), true, noProfiles)
+        viewModel.select(ParameterValues::sampleRate, aac48Request.sampleRate)
+        val newEditor = viewModel.state.editor
+        val stale = running.completed(verified = true, profileUpdated = false, notAchieved = false)
+        viewModel.updateSources(screen(feedback = stale, connected = connected), true, noProfiles)
+        assertSame(newEditor, viewModel.state.editor)
+        assertEquals(aac48Request, (viewModel.submission() as HomeSubmission.Submit).request)
+    }
+
+    @Test
+    fun aSynchronousCompletionConsumesOnlyTheAcceptedEditorAndIgnoresOlderReceipts() {
+        val viewModel = HomeViewModel(SavedStateHandle())
+        viewModel.updateSources(screen(), true, noProfiles)
+        viewModel.select(ParameterValues::sampleRate, aac48Request.sampleRate)
+        val applied = Snapshot(aac48State, aacCapabilities)
+        val editor = viewModel.state.editor
+        val receipt = viewModel.acceptSubmission(id = 2).copy(status = SubmissionFeedback.Status.APPLIED)
+        viewModel.updateSources(screen(snapshot = applied, feedback = receipt.copy(id = 1)), true, noProfiles)
+        assertSame(editor, viewModel.state.editor)
+        viewModel.updateSources(screen(snapshot = applied, feedback = receipt), true, noProfiles)
+        assertEquals(HomeEditor(deviceAddress = first), viewModel.state.editor)
+    }
+
+    @Test
+    fun editingBackToTheSameValuesDoesNotGiveAnOlderReceiptOwnership() {
+        val viewModel = HomeViewModel(SavedStateHandle())
+        viewModel.updateSources(screen(), true, noProfiles)
+        viewModel.select(ParameterValues::sampleRate, aac48Request.sampleRate)
+        val original = viewModel.state.editor
+        val running = viewModel.acceptSubmission()
+
+        viewModel.select(ParameterValues::sampleRate, aac44State.sampleRate)
+        viewModel.select(ParameterValues::sampleRate, aac48Request.sampleRate)
+        val edited = viewModel.state.editor
+        assertEquals(original, edited)
+        assertNotSame(original, edited)
+        val applied = Snapshot(aac48State, aacCapabilities)
+        val receipt = running.copy(status = SubmissionFeedback.Status.APPLIED)
+        viewModel.updateSources(screen(snapshot = applied, feedback = receipt), true, noProfiles)
+        assertSame(edited, viewModel.state.editor)
+    }
+
+    @Test
+    fun controllerReplacementRevokesReceiptOwnershipEvenIfTheSameEditorIsRetained() {
+        val viewModel = HomeViewModel(SavedStateHandle())
+        viewModel.updateSources(screen(), true, noProfiles)
+        viewModel.select(ParameterValues::sampleRate, aac48Request.sampleRate)
+        val editor = viewModel.state.editor
+        val running = viewModel.acceptSubmission()
+
+        // No running state was delivered by the old controller, so attaching preserves the exact editor.
+        viewModel.attachController()
+        viewModel.updateSources(screen(feedback = running), true, noProfiles)
+        val completed = running.completed(verified = true, profileUpdated = false, notAchieved = false)
+        viewModel.updateSources(screen(snapshot = Snapshot(aac48State, aacCapabilities), feedback = completed), true, noProfiles)
+        assertSame(editor, viewModel.state.editor)
+    }
+
+    @Test
     fun lhdcSelectionFollowsReadbackOnConnectAndAfterDraftReset() {
         val id = CodecId.Extended(0x4C35053AFF)
         val live = CodecState(id, 2, 1, 2, CodecSpecific(one = 0x4000))
@@ -362,9 +591,12 @@ class HomeViewModelTest {
         assertEquals(LhdcQuality(LhdcCodec.V5, 9), viewModel.state.request?.lhdcQuality)
 
         val submission = viewModel.submission() as HomeSubmission.Submit
-        val receipt = SubmissionFeedback(1, first, submission.request, submission.intent, SubmissionFeedback.Status.APPLIED)
+        val running = SubmissionFeedback(1, first, submission.request, submission.intent, SubmissionFeedback.Status.RUNNING)
+        viewModel.submissionAccepted(running.id, viewModel.state.editor)
+        viewModel.updateSources(screen(snapshot = Snapshot(live, rows), feedback = running), true, noProfiles)
+        val receipt = running.completed(verified = true, profileUpdated = false, notAchieved = false)
         val applied = live.copy(specific = CodecSpecific(one = 0x4009))
-        viewModel.updateSources(screen(snapshot = Snapshot(applied, rows), revision = 2, feedback = receipt), true, noProfiles)
+        viewModel.updateSources(screen(snapshot = Snapshot(applied, rows), feedback = receipt), true, noProfiles)
 
         assertTrue(viewModel.state.completedTargetMatches)
         assertEquals(9, viewModel.state.parameters.lhdcLevel.selected)
@@ -421,6 +653,38 @@ class HomeViewModelTest {
     }
 
     @Test
+    fun temporaryLossOfLhdcIdentificationCannotSubmitARateOnlyRequestForTheSameCodec() {
+        val id = CodecId.Legacy(19)
+        val live = CodecState(id, 2, 1, 2, CodecSpecific(one = 0x4000), "LHDC V5")
+        val row = CodecCapability(id, 2 or 8, 1, 2, live.systemName)
+        val handle = SavedStateHandle()
+        val original = HomeViewModel(handle)
+        original.updateSources(screen(snapshot = Snapshot(live, listOf(row))), true, noProfiles)
+        original.select(ParameterValues::sampleRate, 8)
+        original.select(ParameterValues::lhdcLevel, 6)
+
+        val viewModel = HomeViewModel(handle.restored())
+        val unknown = Snapshot(live.copy(systemName = null), listOf(row.copy(systemName = null)))
+        viewModel.updateSources(screen(snapshot = unknown), true, noProfiles)
+        assertEquals(id, viewModel.state.editor.lhdcLevelCodec)
+        assertEquals(6, viewModel.state.editor.lhdcLevel)
+        assertNull(viewModel.submission())
+        viewModel.selectCodec(id)
+        assertNull(viewModel.submission())
+
+        viewModel.updateSources(screen(snapshot = Snapshot(live, listOf(row))), true, noProfiles)
+        assertEquals(LhdcQuality(LhdcCodec.V5, 6), viewModel.state.request?.lhdcQuality)
+
+        viewModel.updateSources(screen(snapshot = unknown), true, noProfiles)
+        assertTrue(viewModel.state.parameters.lhdcLevel.canDiscard)
+        viewModel.selectParameter(discardParameter(ParameterValues::lhdcLevel))
+        val submitted = viewModel.submission() as HomeSubmission.Submit
+        assertEquals(8, submitted.request.sampleRate)
+        assertFalse(submitted.explicitLhdcEdit)
+        assertNull(submitted.request.lhdcQuality)
+    }
+
+    @Test
     fun anLhdcLevelDraftSurvivesCodecsThatCannotCarryIt() {
         val v34 = CodecId.Extended(0x4C33053AFF)
         val v5 = CodecId.Extended(0x4C35053AFF)
@@ -453,6 +717,28 @@ class HomeViewModelTest {
     }
 
     @Test
+    fun implicitCodecDriftRequiresAnExplicitCodecChoiceBeforeSubmittingTheRetainedRate() {
+        val other = CodecId.Legacy(0)
+        val rows = aacCapabilities + CodecCapability(other, 3, 1, 2)
+        val handle = SavedStateHandle()
+        val original = HomeViewModel(handle)
+        original.updateSources(screen(snapshot = Snapshot(aac44State, rows)), true, noProfiles)
+        original.select(ParameterValues::sampleRate, aac48Request.sampleRate)
+        assertEquals(aac48Request, (original.submission() as HomeSubmission.Submit).request)
+
+        val viewModel = HomeViewModel(handle.restored())
+        val drifted = Snapshot(aac44State.copy(id = other), rows)
+        viewModel.updateSources(screen(snapshot = drifted), true, noProfiles)
+        assertEquals(drifted.actual, viewModel.state.actual)
+        assertEquals(aac48Request.id, viewModel.state.editor.implicitParameterCodec)
+        assertEquals(aac48Request.sampleRate, viewModel.state.editor.sampleRate)
+        assertNull(viewModel.submission())
+
+        viewModel.selectCodec(other)
+        assertEquals(aac48Request.copy(id = other), (viewModel.submission() as HomeSubmission.Submit).request)
+    }
+
+    @Test
     fun actualCodecChangesDoNotTurnAProprietaryEditIntoASaveForTheNewCodec() {
         val id = CodecId.Extended(0x4C35053AFF)
         val live = CodecState(id, 2, 1, 2, CodecSpecific(one = 0x4009))
@@ -462,7 +748,7 @@ class HomeViewModelTest {
         viewModel.select(ParameterValues::lhdcLevel, 6)
 
         viewModel.updateSources(screen(snapshot = Snapshot(aac44State, rows)), true, profiles)
-        assertEquals(aac48Request.copy(sampleRate = 1), viewModel.state.request)
+        assertNull(viewModel.state.request)
         assertNull(viewModel.submission())
         assertEquals(6, viewModel.state.editor.lhdcLevel)
 
@@ -642,6 +928,12 @@ class HomeViewModelTest {
         ObjectOutputStream(bytes).use { it.writeObject(get<Any>(key)) }
         ObjectInputStream(ByteArrayInputStream(bytes.toByteArray())).use { it.readObject() }
     })
+
+    private fun HomeViewModel.acceptSubmission(id: Long = 1): SubmissionFeedback {
+        val submission = submission() as HomeSubmission.Submit
+        submissionAccepted(id, state.editor)
+        return SubmissionFeedback(id, first, submission.request, submission.intent, SubmissionFeedback.Status.RUNNING)
+    }
 
     private fun screen(
         address: String? = first,

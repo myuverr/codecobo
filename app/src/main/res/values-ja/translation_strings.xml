@@ -103,6 +103,7 @@
     <string name="home_switching_device">選択したデバイスを読み取り中</string>
     <string name="home_saved_unavailable">保存済みの目標設定を利用できません。対応する設定を選び直してください。</string>
     <string name="home_target_unavailable">現在の設定の組み合わせは利用できません。</string>
+    <string name="home_discard_parameter">変更を破棄：%1$s</string>
     <string name="home_submitting">変更を送信中</string>
     <string name="home_completed_saved">設定を保存し、確認しました</string>
     <string name="home_completed_applied">設定を適用し、確認しました</string>

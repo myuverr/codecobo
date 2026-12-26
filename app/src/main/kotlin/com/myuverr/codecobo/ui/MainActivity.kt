@@ -49,8 +49,7 @@ import kotlinx.coroutines.launch
 
 internal class MainActivity : ComponentActivity(), LibraryPanel.Actions, SettingsPanel.Actions {
     private val uiTraceId = RestoreTrace.id()
-    // AndroidX eagerly restores the old handle; a new field key cannot bypass an incompatible HomeEditor.
-    private val home by lazy { ViewModelProvider(this)["codecobo.home.v3", HomeViewModel::class] }
+    private val home by lazy { ViewModelProvider(this)[HomeViewModel.SavedDraftViewModelKey, HomeViewModel::class] }
     private val probe by lazy { ViewModelProvider(this)[LhdcProbeViewModel::class] }
     private val diagnostics by lazy { ViewModelProvider(this)[DiagnosticsViewModel::class] }
     private lateinit var library: LibraryPanel
@@ -148,8 +147,11 @@ internal class MainActivity : ComponentActivity(), LibraryPanel.Actions, Setting
     private fun submit(submission: HomeSubmission) = when (submission) {
         HomeSubmission.Prepare -> controller.prepareEdit(::openAssociation, ::submissionCompleted)
         is HomeSubmission.DisableRestore -> enabled(submission.address, false)
-        is HomeSubmission.Submit -> controller.submit(submission.request, submission.intent, submission.explicitLhdcEdit, submission.probeSource,
-            ::openAssociation, ::submissionCompleted)
+        is HomeSubmission.Submit -> {
+            val editor = home.state.editor
+            controller.submit(submission.request, submission.intent, submission.explicitLhdcEdit, submission.probeSource,
+                ::openAssociation, ::submissionCompleted) { id -> home.submissionAccepted(id, editor) }
+        }
     }
 
     private fun submissionCompleted(text: String) {

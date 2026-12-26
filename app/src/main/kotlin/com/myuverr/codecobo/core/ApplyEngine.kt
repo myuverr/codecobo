@@ -9,6 +9,7 @@ import java.util.function.LongSupplier
 /** Verifies every write by bounded readback, including staged codec quality changes. */
 class ApplyEngine(private val clock: LongSupplier = LongSupplier(System::nanoTime)) {
     enum class Status { VERIFIED, DIFFERENT, UNVERIFIED, CANCELLED }
+    enum class Mode { APPLICATION, PROTOCOL, PROBE }
 
     /** A cancelled setter window does not count as probe coverage. */
     data class StageEvidence(
@@ -43,7 +44,7 @@ class ApplyEngine(private val clock: LongSupplier = LongSupplier(System::nanoTim
         fun connected(): Boolean
         /** Arms a new observation window before invoking the setter; null means no write was sent. */
         @Throws(Exception::class)
-        fun write(request: CodecRequest): PendingWrite?
+        fun write(request: CodecRequest, mode: Mode): WritePreparation?
         fun sessionLhdcTag(id: CodecId): Long? = null
     }
 
@@ -66,11 +67,7 @@ class ApplyEngine(private val clock: LongSupplier = LongSupplier(System::nanoTim
 
     sealed interface WritePreparation {
         data class Confirmed(val actual: CodecState) : WritePreparation
-    }
-
-    interface LdacContinuation : AutoCloseable {
-        fun prepare(deadline: CodecState): WritePreparation?
-        override fun close()
+        data object Unsupported : WritePreparation
     }
 
     interface PendingWrite : AutoCloseable, WritePreparation {
@@ -78,8 +75,8 @@ class ApplyEngine(private val clock: LongSupplier = LongSupplier(System::nanoTim
         /** Usable current output immediately before invoking the setter, if available. */
         val before: CodecState?
         val startedAtNanos: Long
-        /** Called before the deadline query, only when this dispatch can supply trusted LDAC evidence. */
-        fun watchLdac(): LdacContinuation? = null
+        /** The writer must revalidate this observation, eligibility and the cutoff before dispatch. */
+        fun correct(actual: CodecState, at: Long, late: Boolean, cutoff: Long): WritePreparation? = null
         fun isCurrent(): Boolean
         @Throws(Exception::class)
         fun readDirect(): CodecState?
@@ -95,74 +92,16 @@ class ApplyEngine(private val clock: LongSupplier = LongSupplier(System::nanoTim
         override fun close()
     }
 
-    /** A short LHDC window requires a matching audio configuration immediately before dispatch. */
     fun apply(
         device: Device,
         target: CodecRequest,
         before: CodecState?,
         saved: CodecRequest? = null,
-        shortLhdcWindow: Boolean = false,
+        mode: Mode = Mode.APPLICATION,
         current: () -> Boolean,
     ): Result {
         val stages = mutableListOf<StageEvidence>()
-        return applyStages(device, target, before, saved, shortLhdcWindow, current, stages).copy(stages = stages.toList())
-    }
-
-    internal fun applyForRestore(
-        device: Device, target: CodecRequest, ready: CodecState?, current: () -> Boolean,
-    ): Result {
-        if (target.ldacPolicy == null || target.lhdcQuality != null || ready == null || !LdacQuality.isDefault(ready) ||
-            ready.id?.key != target.id.key
-        ) return apply(device, target, ready, current = current)
-
-        val stages = mutableListOf<StageEvidence>()
-        var continuation: LdacContinuation? = null
-        try {
-            val first = writeAndRead(device, false, current, stages, { device.write(target) },
-                beforeDeadlineRead = { continuation = it.watchLdac() },
-            ) { CodecRules.matches(target, it) }
-            val result = continuation?.let { continueLdacRestore(device, target, first, it, current, stages) } ?: first
-            return result.copy(stages = stages.toList())
-        } finally {
-            continuation?.close()
-        }
-    }
-
-    private fun continueLdacRestore(
-        device: Device, target: CodecRequest, first: Result, continuation: LdacContinuation,
-        current: () -> Boolean, stages: MutableList<StageEvidence>,
-    ): Result {
-        if (first.status != Status.DIFFERENT) return first
-        val stage = stages.single()
-        val before = stage.before ?: return first
-        val rateChanged = AudioParameters.isRate(before.sampleRate) && before.sampleRate != target.sampleRate
-        val depthChanged = AudioParameters.isBitDepth(before.bitsPerSample) && target.unmetBitDepth(before.bitsPerSample) != null
-        if (before.id?.key != target.id.key || !LdacQuality.isDefault(before) || (!rateChanged && !depthChanged)) return first
-
-        val deadline = stage.deadlineDirect ?: return first
-        if (!LdacQuality.isDefault(deadline) || !CodecRules.matches(target.copy(ldacPolicy = null), deadline) ||
-            stage.observations.any { it.id?.key == target.id.key && !LdacQuality.isDefault(it) }
-        ) return first
-
-        val second = try {
-            writeAndRead(device, false, current, stages, { continuation.prepare(deadline) }) {
-                CodecRules.matches(target, it)
-            }
-        } catch (failure: InterruptedException) {
-            throw failure
-        } catch (failure: CancellationException) {
-            throw failure
-        } catch (failure: Exception) {
-            return first.copy(stageError = failure)
-        } catch (failure: LinkageError) {
-            return first.copy(stageError = failure)
-        }
-        return when {
-            second.issue == Issue.NO_WRITE -> first
-            second.status == Status.CANCELLED -> second
-            second.actual == null -> second.copy(actual = deadline, stageOutput = deadline)
-            else -> second
-        }
+        return applyStages(device, target, before, saved, mode, current, stages).copy(stages = stages.toList())
     }
 
     private fun applyStages(
@@ -170,21 +109,20 @@ class ApplyEngine(private val clock: LongSupplier = LongSupplier(System::nanoTim
         target: CodecRequest,
         before: CodecState?,
         saved: CodecRequest?,
-        shortLhdcWindow: Boolean,
+        mode: Mode,
         current: () -> Boolean,
         stages: MutableList<StageEvidence>,
     ): Result {
-        fun attempt(
-            request: CodecRequest,
-            matches: (CodecState) -> Boolean = { CodecRules.matches(request, it) },
-        ): Result =
-            writeAndRead(device, shortLhdcWindow, current, stages, { device.write(request) }, matches = matches)
-
         if (!current()) return Result.cancelled()
-        val quality = target.lhdcQuality ?: return attempt(target)
-        if (quality.codec == LhdcCodec.V34) return attempt(
-            target.copy(lhdcQuality = quality.copy(tag = LhdcCodec.STANDARD_TAG)),
-        )
+        val quality = target.lhdcQuality
+        if (quality?.codec?.negotiatesTag != true) {
+            val request = if (quality != null) target.copy(lhdcQuality = quality.copy(tag = LhdcCodec.STANDARD_TAG)) else target
+            return writeAndRead(device, request, mode, current, stages) { CodecRules.matches(target, it) }
+        }
+
+        val protocol = if (mode == Mode.PROBE) Mode.PROBE else Mode.PROTOCOL
+        fun attempt(request: CodecRequest, matches: (CodecState) -> Boolean = { CodecRules.matches(request, it) }) =
+            writeAndRead(device, request, protocol, current, stages, matches)
 
         val activeTag = target.observedLhdcTag(before)
         val prepared = target.withLhdcTag(before, device.sessionLhdcTag(target.id), saved)
@@ -244,23 +182,64 @@ class ApplyEngine(private val clock: LongSupplier = LongSupplier(System::nanoTim
 
     private fun writeAndRead(
         device: Device,
-        shortLhdcWindow: Boolean,
+        request: CodecRequest,
+        mode: Mode,
         current: () -> Boolean,
         stages: MutableList<StageEvidence>,
-        write: () -> WritePreparation?,
-        beforeDeadlineRead: ((PendingWrite) -> Unit)? = null,
         matches: (CodecState) -> Boolean,
     ): Result {
         if (!current() || !device.connected() || !current()) return Result.cancelled()
-        val pending = when (val prepared = write()) {
+        var pending = when (val prepared = device.write(request, mode)) {
             is PendingWrite -> prepared
             is WritePreparation.Confirmed -> return if (current())
-                Result(Status.VERIFIED, prepared.actual, "Target confirmed before the LDAC follow-up")
+                Result(Status.VERIFIED, prepared.actual, "Actual output verified")
             else Result.cancelled()
-            null -> return if (current() && device.connected())
+            WritePreparation.Unsupported, null -> return if (current() && device.connected())
                 Result(Status.UNVERIFIED, null, "No codec write was sent", issue = Issue.NO_WRITE)
             else Result.cancelled()
         }
+        val schedule = if (mode == Mode.APPLICATION) OrdinaryWindow(pending.startedAtNanos) else null
+        var previous: CodecState? = null
+        while (true) when (val stage = verify(pending, device, mode, current, stages, matches, schedule)) {
+            is Readback.Next -> {
+                previous = stage.actual
+                pending = stage.pending
+            }
+            is Readback.Finished -> return stage.result.let {
+                if (it.status == Status.CANCELLED || it.actual != null) it
+                else it.copy(actual = previous, stageOutput = previous)
+            }
+        }
+    }
+
+    private sealed interface Readback {
+        data class Finished(val result: Result) : Readback
+        data class Next(val pending: PendingWrite, val actual: CodecState) : Readback
+    }
+
+    private class OrdinaryWindow(val start: Long) {
+        val end = start + MILLISECONDS.toNanos(4_000)
+        private var slot = 0
+
+        data class Opportunity(val late: Boolean, val cutoff: Long)
+
+        fun opportunity(startedRead: Long, now: Long): Opportunity? {
+            while (slot < 2) {
+                val late = slot == 1
+                val opens = start + MILLISECONDS.toNanos(if (late) 3_000 else 1_000)
+                if (startedRead - opens < 0) return null
+                slot++
+                val cutoff = opens + MILLISECONDS.toNanos(500)
+                if (now - cutoff < 0) return Opportunity(late, cutoff)
+            }
+            return null
+        }
+    }
+
+    private fun verify(
+        pending: PendingWrite, device: Device, mode: Mode, current: () -> Boolean,
+        stages: MutableList<StageEvidence>, matches: (CodecState) -> Boolean, ordinary: OrdinaryWindow?,
+    ): Readback {
         val before = pending.before
         val observations = linkedSetOf<CodecState>()
         var outcome: Status? = null
@@ -274,15 +253,20 @@ class ApplyEngine(private val clock: LongSupplier = LongSupplier(System::nanoTim
         var lastReadFailure: Throwable? = null
         var lastDirectRead: DirectRead? = null
         var outputAt: Long? = null
+        fun finish(result: Result, deadlineDirect: CodecState? = null): Readback.Finished {
+            stages += StageEvidence(pending.submitted, observations, deadlineDirect, before)
+            outcome = result.status
+            return Readback.Finished(result)
+        }
         try {
             pending.use {
-                val short = shortLhdcWindow && pending.submitted.isSameLhdcGroup(before)
+                val short = mode == Mode.PROBE && pending.submitted.isSameLhdcGroup(before)
                 val window = MILLISECONDS.toNanos(if (short) WARM_LHDC_WINDOW_MS else VERIFY_WINDOW_MS)
-                val step = window / 3
-                val start = pending.startedAtNanos
-                val end = start + window
-                var nextRead = start
-                var lastDirectAt = start
+                val step = if (ordinary == null) window / 3 else MILLISECONDS.toNanos(1_000)
+                val start = ordinary?.start ?: pending.startedAtNanos
+                val end = ordinary?.end ?: start + window
+                var nextRead = minOf(end, pending.startedAtNanos)
+                var lastDirectAt = pending.startedAtNanos
                 var lastBroadcast: Report? = null
                 var error = "No verifiable state returned"
                 fun valid() = current() && pending.isCurrent()
@@ -290,12 +274,15 @@ class ApplyEngine(private val clock: LongSupplier = LongSupplier(System::nanoTim
                     val wait = nextRead - clock.asLong
                     if (wait > 0 && !pending.awaitReport(minOf(wait, MILLISECONDS.toNanos(CURRENT_CHECK_MS)))) continue
                     if (!valid() || !device.connected() || !valid()) break
-                    val atDeadline = clock.asLong - end >= 0
-                    reads++
-                    val direct = try {
-                        if (atDeadline) beforeDeadlineRead?.invoke(pending)
+                    val startedRead = clock.asLong
+                    val atDeadline = startedRead - end >= 0
+                    val readDue = ordinary == null || startedRead - nextRead >= 0
+                    val direct = if (!readDue) null else try {
+                        reads++
                         pending.readDirect().also { lastDirectRead = if (it == null) DirectRead.NO_OUTPUT else DirectRead.OUTPUT }
                     } catch (failure: InterruptedException) {
+                        throw failure
+                    } catch (failure: CancellationException) {
                         throw failure
                     } catch (failure: Exception) {
                         lastReadFailure = failure
@@ -306,19 +293,25 @@ class ApplyEngine(private val clock: LongSupplier = LongSupplier(System::nanoTim
                     val readAt = clock.asLong
                     val reports = pending.drainReports()
                     if (!valid()) break
+                    var lateConflict = false
                     for (report in reports) {
-                        if (report.receivedAtNanos - end > 0) continue
-                        lastBroadcast = report
+                        val late = report.receivedAtNanos - end > 0
+                        if (late && (ordinary == null || matches(report.actual))) continue
+                        if (lastBroadcast?.let { report.receivedAtNanos < it.receivedAtNanos } != true) lastBroadcast = report
                         observations += report.actual
                         acceptedReports++
-                        if (direct == null && report.receivedAtNanos > lastDirectAt) {
+                        if (late && direct != null && report.receivedAtNanos >= startedRead && matches(direct)) {
+                            lateConflict = true
+                        }
+                        val newer = report.receivedAtNanos > (outputAt ?: lastDirectAt)
+                        if ((direct == null || lateConflict) && newer) {
                             actual = report.actual
                             source = ObservationSource.CODEC_REPORT
                             outputAt = report.receivedAtNanos
-                            pending.rememberBroadcastTag(report.actual)
+                            if (!late) pending.rememberBroadcastTag(report.actual)
                         }
                     }
-                    if (direct != null) {
+                    if (direct != null && !lateConflict) {
                         actual = direct
                         source = ObservationSource.DIRECT_READ
                         outputAt = readAt
@@ -333,36 +326,75 @@ class ApplyEngine(private val clock: LongSupplier = LongSupplier(System::nanoTim
                         if (outputObservations <= 3) pending.outputObserved(actual, source, outputObservations)
                     }
                     val matched = actual?.let(matches) == true
-                    if (matched || atDeadline) {
+                    if ((matched && !lateConflict) || atDeadline || ordinary != null && readAt - end >= 0) {
                         val broadcast = lastBroadcast
                         val deadlineDirect = direct?.takeIf {
                             atDeadline && (broadcast == null || if (LdacQuality.supports(it.id)) {
                                 it.sameLdacOutput(broadcast.actual)
                             } else it.sameOutput(broadcast.actual))
                         }
-                        stages += StageEvidence(pending.submitted, observations, deadlineDirect, before)
-                        val result = when {
-                            matched -> Result(Status.VERIFIED, actual, "Applied and verified")
+                        return finish(when {
+                            matched && !lateConflict -> Result(Status.VERIFIED, actual, "Applied and verified")
                             actual == null -> Result(Status.UNVERIFIED, null, error)
                             else -> Result(Status.DIFFERENT, actual, "Negotiated output differs from target")
-                        }
-                        outcome = result.status
-                        return result
+                        }, deadlineDirect)
                     }
-                    // Event-triggered reads do not postpone the sparse fallback schedule.
-                    if (readAt >= nextRead) nextRead = minOf(end, start + ((readAt - start) / step + 1) * step)
+                    val chance = if (readDue) ordinary?.opportunity(startedRead, readAt) else null
+                    if (chance != null && direct != null) {
+                        val different = Result(Status.DIFFERENT, direct, "Negotiated output differs from target")
+                        val correction = try {
+                            pending.correct(direct, readAt, chance.late, chance.cutoff)
+                        } catch (_: InterruptedException) {
+                            Thread.currentThread().interrupt()
+                            finish(different)
+                            return Readback.Finished(Result.cancelled())
+                        } catch (_: CancellationException) {
+                            finish(different)
+                            return Readback.Finished(Result.cancelled())
+                        } catch (failure: Exception) {
+                            return finish(different.copy(stageError = failure))
+                        } catch (failure: LinkageError) {
+                            return finish(different.copy(stageError = failure))
+                        }
+                        when (correction) {
+                            is PendingWrite -> {
+                                finish(different)
+                                return Readback.Next(correction, direct)
+                            }
+                            is WritePreparation.Confirmed -> {
+                                finish(different)
+                                return Readback.Finished(if (current()) Result(Status.VERIFIED, correction.actual, "Actual output verified")
+                                    else Result.cancelled())
+                            }
+                            WritePreparation.Unsupported -> return finish(different)
+                            null -> if (!valid()) {
+                                finish(different)
+                                return Readback.Finished(Result.cancelled())
+                            }
+                        }
+                    }
+                    // Event-triggered observations do not postpone the sparse fallback schedule.
+                    if (readDue) nextRead = minOf(end, start + ((readAt - start) / step + 1) * step)
                 }
             }
             outcome = Status.CANCELLED
         } catch (_: InterruptedException) {
             outcome = Status.CANCELLED
             Thread.currentThread().interrupt()
+        } catch (_: CancellationException) {
+            outcome = Status.CANCELLED
+        } catch (failure: Exception) {
+            if (ordinary == null) throw failure
+            return finish(Result(Status.UNVERIFIED, actual, failure.toString(), stageError = failure))
+        } catch (failure: LinkageError) {
+            if (ordinary == null) throw failure
+            return finish(Result(Status.UNVERIFIED, actual, failure.toString(), stageError = failure))
         } finally {
             pending.verificationFinished(Verification(outcome, actual, source, reads, usableReads, acceptedReports,
                 observations.size, outputObservations, clock.asLong - pending.startedAtNanos, lastReadFailure,
                 outputAt?.minus(pending.startedAtNanos), lastDirectRead))
         }
-        return Result.cancelled()
+        return Readback.Finished(Result.cancelled())
     }
 
     private fun CodecRequest.isSameLhdcGroup(before: CodecState?): Boolean =

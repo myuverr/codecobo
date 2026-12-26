@@ -103,6 +103,7 @@
     <string name="home_switching_device">正在讀取所選裝置</string>
     <string name="home_saved_unavailable">已儲存的目標設定無法使用，請重新選擇支援的設定。</string>
     <string name="home_target_unavailable">目前的參數組合無法使用。</string>
+    <string name="home_discard_parameter">捨棄變更：%1$s</string>
     <string name="home_submitting">正在送出變更</string>
     <string name="home_completed_saved">已儲存並驗證設定</string>
     <string name="home_completed_applied">已套用並驗證設定</string>
