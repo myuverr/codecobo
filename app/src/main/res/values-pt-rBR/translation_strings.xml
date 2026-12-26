@@ -103,6 +103,7 @@
     <string name="home_switching_device">Lendo o dispositivo selecionado</string>
     <string name="home_saved_unavailable">As configurações salvas não estão disponíveis. Escolha novamente opções compatíveis.</string>
     <string name="home_target_unavailable">Essa combinação de configurações não está disponível.</string>
+    <string name="home_discard_parameter">Descartar alteração: %1$s</string>
     <string name="home_submitting">Enviando alterações</string>
     <string name="home_completed_saved">Configuração salva e verificada</string>
     <string name="home_completed_applied">Configuração aplicada e verificada</string>

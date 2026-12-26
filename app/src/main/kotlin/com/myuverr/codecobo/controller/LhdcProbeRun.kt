@@ -70,12 +70,9 @@ internal class LhdcProbeRun(
         return owned()
     }
 
-    @Synchronized
-    fun admitSetter(at: Long): Boolean {
-        if (!operationCurrent()) return false
-        // A setter that throws after admission may already have changed the output.
+    fun setterDispatched(at: Long) {
+        // A setter that throws after dispatch may already have changed the output.
         lastSetter = at
-        return true
     }
 
     fun execute(
@@ -144,7 +141,7 @@ internal class LhdcProbeRun(
             attempt("probe.restore_failed", { ProbeRestoreOutcome.UNVERIFIED }) {
                 if (!owned() || !device.connected() || !authorized()) return@attempt ProbeRestoreOutcome.UNVERIFIED
                 val target = checkNotNull(origin)
-                val result = engine.apply(device, target, device.readProbePosition(), current = ::operationCurrent)
+                val result = engine.apply(device, target, device.readProbePosition(), mode = ApplyEngine.Mode.PROTOCOL, current = ::operationCurrent)
                 if (result.status != ApplyEngine.Status.VERIFIED) return@attempt ProbeRestoreOutcome.UNVERIFIED
 
                 // After an interrupted scan, matching the original output does not rule out a late scan write.

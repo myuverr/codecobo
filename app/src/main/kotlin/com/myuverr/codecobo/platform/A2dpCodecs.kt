@@ -8,7 +8,6 @@ import android.os.Build
 import com.myuverr.codecobo.core.CodecCapability
 import com.myuverr.codecobo.core.CodecId
 import com.myuverr.codecobo.core.CodecRequest
-import com.myuverr.codecobo.core.CodecRules
 import com.myuverr.codecobo.core.CodecSpecific
 import com.myuverr.codecobo.core.CodecState
 import org.lsposed.hiddenapibypass.HiddenApiBypass
@@ -60,32 +59,22 @@ internal object A2dpCodecs {
         return rows.filterNot { it.capability.id.key in ambiguous }
     }
 
-    fun preference(request: CodecRequest, actual: CodecState?, candidates: List<Candidate>): BluetoothCodecConfig? {
-        val matching = candidates.firstOrNull { it.capability.supports(request) }
-        require(matching != null && CodecRules.sane(request)) {
-            "Device capabilities changed; select again after the state updates"
-        }
-        val old = actual?.takeIf { it.id?.key == request.id.key }
-        val inherited = request.copy(
-            bitsPerSample = if (request.bitsPerSample == 0) old?.bitsPerSample ?: 0 else request.bitsPerSample,
-            channelMode = if (request.channelMode == 0) old?.channelMode ?: 0 else request.channelMode,
-        )
-        // Inherited optional values must not turn a supported request into an unsupported combination.
-        val preferred = inherited.takeIf { candidates.any { row -> row.capability.supports(it) } } ?: request
+    fun preference(preferred: CodecRequest, actual: CodecState?, row: Candidate): BluetoothCodecConfig? {
+        val old = actual?.takeIf { it.id?.key == preferred.id.key }
         val base = old?.specific ?: CodecSpecific()
         val specific = when {
-            request.lhdcQuality != null -> request.lhdcQuality.applyTo(base) ?: return null
-            request.ldacPolicy != null -> request.ldacPolicy.applyTo(base)
+            preferred.lhdcQuality != null -> preferred.lhdcQuality.applyTo(base) ?: return null
+            preferred.ldacPolicy != null -> preferred.ldacPolicy.applyTo(base)
             else -> base
         }
         return BluetoothCodecConfig.Builder().apply {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.VANILLA_ICE_CREAM) {
-                setExtendedCodecType(checkNotNull(matching.config.extendedCodecType))
+                setExtendedCodecType(checkNotNull(row.config.extendedCodecType))
             } else {
-                setCodecType(matching.config.codecType)
+                setCodecType(row.config.codecType)
             }
             setCodecPriority(BluetoothCodecConfig.CODEC_PRIORITY_HIGHEST)
-            setSampleRate(request.sampleRate)
+            setSampleRate(preferred.sampleRate)
             setBitsPerSample(preferred.bitsPerSample)
             setChannelMode(preferred.channelMode)
             setCodecSpecific1(specific.one)

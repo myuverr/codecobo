@@ -126,8 +126,7 @@ class RestoreEngine(private val pause: Pause, private val engine: ApplyEngine) {
     private fun restoreReady(target: CodecRequest, device: ApplyEngine.Device, current: () -> Boolean, ready: Ready): Result {
         if (!CodecRules.valid(target, ready.capabilities)) return Result(Status.FAILED, ready.actual, Reason.TARGET_UNSUPPORTED)
         if (CodecRules.matches(target, ready.actual)) return Result(Status.MATCHED, ready.actual, Reason.ALREADY_MATCHED)
-        val result = if (ready.direct) engine.applyForRestore(device, target, ready.actual, current)
-        else engine.apply(device, target, ready.actual, current = current)
+        val result = engine.apply(device, target, ready.actual, current = current)
         val status = when (result.status) {
             ApplyEngine.Status.VERIFIED -> Status.VERIFIED
             ApplyEngine.Status.DIFFERENT -> Status.DIFFERENT

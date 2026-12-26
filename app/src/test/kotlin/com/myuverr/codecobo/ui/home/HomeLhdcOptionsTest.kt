@@ -20,7 +20,7 @@ class HomeLhdcOptionsTest {
     )
     private val group = LhdcProbeGroup(id, 2, 1, 2)
     private val actual = CodecState(id, 1, 1, 2, CodecSpecific(one = 0x8007))
-    private val editor = HomeEditor(sampleRate = 2, lhdcLevel = 3)
+    private val editor = HomeEditor(sampleRate = 2, lhdcLevel = 3, implicitParameterCodec = id, lhdcLevelCodec = id)
     private val levels = LhdcCodec.V34.levels
 
     @Test fun matchesTheWholeEditingTargetRatherThanActualOutput() {
@@ -34,7 +34,7 @@ class HomeLhdcOptionsTest {
         assertEquals(9, parameterEdit(ParameterValues::lhdcLevel, 9)(values, editor)
             .resolve(actual, rows, probeReport = report).request()?.lhdcQuality?.level)
 
-        for (other in listOf(editor.copy(codecId = otherId), editor.copy(sampleRate = 1),
+        for (other in listOf(editor.copy(codecId = otherId, implicitParameterCodec = null), editor.copy(sampleRate = 1),
             editor.copy(bitsPerSample = 2), editor.copy(channelMode = 1))) {
             assertEquals(levels, other.resolve(actual, rows, probeReport = report).lhdcLevel.options)
         }

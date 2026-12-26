@@ -109,7 +109,11 @@ private fun <T : Any> AudioParameterGroup(
     format: (T) -> ParameterOption<T>,
 ) {
     val parameter = field(state.parameters)
-    ParameterGroup(kind, title, parameter.options.size, targetUnavailable = parameter.unavailable) {
+    ParameterGroup(kind, title, parameter.options.size, targetUnavailable = parameter.unavailable,
+        trailing = if (parameter.canDiscard) {
+            { DiscardParameter(state, actions, title, field) }
+        } else null,
+    ) {
         ParameterChoices(kind, parameter.options.map(format), parameter.selected, parameter.observed, state.canEditDraft,
             { actions.onParameterSelected(parameterEdit(field, it)) })
     }
@@ -117,22 +121,27 @@ private fun <T : Any> AudioParameterGroup(
 
 @Composable
 private fun LhdcParameterGroup(state: HomeState, actions: HomeActions, audio: AudioText) {
-    val codec = state.parameters.lhdcCodec ?: return
+    val codec = state.parameters.lhdcCodec
     val parameter = state.parameters.lhdcLevel
+    if (codec == null && !parameter.canDiscard) return
     val title = stringResource(R.string.home_target_bitrate)
-    val filterAddress = state.selectedAddress?.takeIf { state.canDiscoverProbe }
+    val filterAddress = state.selectedAddress?.takeIf { codec != null && state.canDiscoverProbe }
     key(codec) {
         ParameterGroup(
             ParameterKind.QUALITY, title, parameter.options.size,
             targetUnavailable = parameter.unavailable,
-            trailing = if (filterAddress != null) {
+            trailing = if (filterAddress != null || parameter.canDiscard) {
                 {
-                    LhdcFilterButton(state.parameters.lhdcFilterStatus, state.canOpenProbe) {
-                        actions.onOpenProbe(filterAddress)
+                    if (parameter.canDiscard) DiscardParameter(state, actions, title, ParameterValues::lhdcLevel)
+                    if (filterAddress != null) {
+                        LhdcFilterButton(state.parameters.lhdcFilterStatus, state.canOpenProbe) {
+                            actions.onOpenProbe(filterAddress)
+                        }
                     }
                 }
             } else null,
         ) {
+            if (codec == null) return@ParameterGroup
             val (fixedLevels, adaptiveLevels) = parameter.options.partition { it != LHDC_ADAPTIVE_LEVEL }
             val unit = stringResource(R.string.audio_bitrate_unit)
             val fixedOptions = fixedLevels.sorted().map { level ->
@@ -152,6 +161,15 @@ private fun LhdcParameterGroup(state: HomeState, actions: HomeActions, audio: Au
                 onSelected = { actions.onParameterSelected(parameterEdit(ParameterValues::lhdcLevel, it)) },
             )
         }
+    }
+}
+
+@Composable
+private fun DiscardParameter(
+    state: HomeState, actions: HomeActions, title: String, field: (ParameterValues) -> ParameterValue<*>,
+) {
+    TextButton(enabled = state.canEditDraft, onClick = { actions.onParameterSelected(discardParameter(field)) }) {
+        Text(stringResource(R.string.home_discard_parameter, title))
     }
 }
 

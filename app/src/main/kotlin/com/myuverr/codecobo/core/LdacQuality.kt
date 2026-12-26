@@ -26,21 +26,6 @@ enum class LdacQuality(val code: Long) {
     }
 }
 
-internal fun CodecState.sameLdacAudio(other: CodecState): Boolean =
-    id?.key == other.id?.key && sampleRate == other.sampleRate &&
-        bitsPerSample == other.bitsPerSample && channelMode == other.channelMode
-
 // The normal output equivalence cannot distinguish default from an unrecognized nonzero policy.
 internal fun CodecState.sameLdacOutput(other: CodecState): Boolean =
-    sameLdacAudio(other) && specific.one == other.specific.one
-
-internal fun LdacQuality.followUpRequest(
-    deadline: CodecState, before: CodecState, capabilities: List<CodecCapability>,
-): CodecRequest? {
-    val id = before.id ?: return null
-    if (!before.sameLdacAudio(deadline) || (before.specific.one != 0L && before.specific.one != code) ||
-        !AudioParameters.isBitDepth(before.bitsPerSample) || !AudioParameters.isChannel(before.channelMode)
-    ) return null
-    val request = CodecRequest(id, before.sampleRate, before.bitsPerSample, before.channelMode, ldacPolicy = this)
-    return request.takeIf { CodecRules.valid(it, capabilities) }
-}
+    sameOutput(other) && specific.one == other.specific.one
