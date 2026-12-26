@@ -34,6 +34,9 @@ internal data class RestoreCandidate(
 internal inline fun deviceRestoreEnabled(paused: Boolean, profile: () -> DeviceProfile?): Boolean =
     !paused && profile()?.enabled == true
 
+internal fun restoreProfileCurrent(paused: Boolean, profile: DeviceProfile?, revision: Long): Boolean =
+    deviceRestoreEnabled(paused) { profile?.takeIf { it.revision == revision } }
+
 /** Synchronous operations belong on workers; UI consumes facts() and never waits for database I/O. */
 class ProfileStore(context: Context) {
     private val persistence = ProfilePersistence.get(context)
@@ -180,6 +183,10 @@ class ProfileStore(context: Context) {
         }
     }
 
+    /** Fast final dispatch guard. Room remains authoritative before admission and at finalization. */
+    internal fun publishedRestoreCurrent(address: String, revision: Long): Boolean =
+        persistence.publishedFacts?.restoreCurrent(address, revision) == true
+
     internal fun pendingRestore(value: String, generation: Long, revision: Long): Boolean {
         val address = normalizeBluetoothAddress(value) ?: return false
         return persistence.access { dao ->
@@ -290,7 +297,7 @@ private fun restoreCandidate(profile: StoredProfile, session: StoredSession?): R
 }
 
 private fun ProfileDao.currentSession(profile: DeviceProfile?, generation: Long, revision: Long): StoredSession? {
-    if (profile == null || !profile.enabled || profile.revision != revision || checkNotNull(state()).paused) return null
+    if (profile == null || !restoreProfileCurrent(checkNotNull(state()).paused, profile, revision)) return null
     return session(profile.address)?.takeIf { it.connectedIn(generation) }
 }
 

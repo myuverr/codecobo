@@ -279,7 +279,7 @@ class LhdcProbeTest {
 
         override fun connected() = true
         override fun read() = readBefore()
-        override fun write(request: CodecRequest): ApplyEngine.PendingWrite {
+        override fun write(request: CodecRequest, mode: ApplyEngine.Mode): ApplyEngine.PendingWrite {
             writes += request
             var after: CodecState? = null
             val pending = TestPendingWrite(request, setterBefore(), clock) { after }

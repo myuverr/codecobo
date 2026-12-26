@@ -146,6 +146,9 @@ internal abstract class ProfileDatabase : RoomDatabase() {
 /** Immutable committed facts; the observable holder belongs to ProfilePersistence. */
 data class ProfileFacts(val profiles: List<DeviceProfile>, val paused: Boolean) {
     fun profile(address: String?): DeviceProfile? = profiles.firstOrNull { it.address == address }
+
+    internal fun restoreCurrent(address: String, revision: Long): Boolean =
+        restoreProfileCurrent(paused, profile(address), revision)
 }
 
 internal data class ProfileObservation(val facts: ProfileFacts? = null, val readFailed: Boolean = false)
@@ -159,6 +162,7 @@ internal class ProfilePersistence private constructor(private val context: Conte
     private var database: ProfileDatabase? = null
     private val committed = MutableStateFlow(ProfileObservation())
     private val observations = committed.asStateFlow()
+    val publishedFacts get() = committed.value.facts
 
     private fun database(): ProfileDatabase {
         database?.let { return it }

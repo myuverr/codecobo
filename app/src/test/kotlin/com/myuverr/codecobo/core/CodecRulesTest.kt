@@ -38,6 +38,24 @@ class CodecRulesTest {
     }
 
     @Test
+    fun correctionInheritsBothWildcardsOnlyFromOneSelectableRow() {
+        val target = CodecRequest(aac48Request.id, 2)
+        val actual = aac48State.copy(bitsPerSample = 2, channelMode = 1)
+        val split = listOf(CodecCapability(target.id, 2, 2, 2), CodecCapability(target.id, 2, 1, 1))
+        assertEquals(CodecRules.WriteChoice.Unsupported, CodecRules.selectWrite(target, actual, split, true))
+        assertEquals(CodecRules.WriteChoice.Unknown, CodecRules.selectWrite(target, actual, emptyList(), true))
+        assertEquals(CodecRules.WriteChoice.Unknown,
+            CodecRules.selectWrite(target, actual.copy(bitsPerSample = 0), split, true))
+        assertEquals(CodecRules.WriteChoice.Unknown, CodecRules.selectWrite(target, actual,
+            listOf(CodecCapability(target.id, 2, 2, 0)), true))
+        assertEquals(CodecRules.WriteChoice.Unsupported, CodecRules.selectWrite(target, actual,
+            listOf(CodecCapability(target.id, 8, 2, 0)), true))
+        val sameRow = split + CodecCapability(target.id, 2, 2, 1)
+        assertEquals(CodecRules.WriteChoice.Selected(target.copy(bitsPerSample = 2, channelMode = 1), 2),
+            CodecRules.selectWrite(target, actual, sameRow, true))
+    }
+
+    @Test
     fun explicitlySelectedFieldsMustMatchReadback() {
         assertTrue(CodecRules.matches(aac48Request, aac48State))
         assertFalse(CodecRules.matches(aac48Request, CodecState(CodecId.Legacy(1), 2, 2, 2)))
@@ -94,6 +112,11 @@ class CodecRulesTest {
         assertTrue(CodecRules.valid(target, listOf(row)))
         assertFalse(CodecRules.valid(target, listOf(row.copy(systemName = "LHDC"))))
         assertFalse(CodecRules.valid(target, listOf(row.copy(systemName = "LHDC V3"))))
+        val actual = CodecState(id, 2, 1, 2)
+        assertEquals(CodecRules.WriteChoice.Unknown,
+            CodecRules.selectWrite(target, actual, listOf(row.copy(systemName = null)), true))
+        assertEquals(CodecRules.WriteChoice.Unsupported,
+            CodecRules.selectWrite(target, actual, listOf(row.copy(systemName = "LHDC V3")), true))
     }
 
     @Test

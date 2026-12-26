@@ -391,7 +391,8 @@ class RestoreService : Service() {
                         trace.event("restore.target_disconnected")
                     }, setterReturned = lease::finishAutomaticSetter, diagnostic = trace,
                     dispatchCurrent = BooleanSupplier {
-                        !batch.cancelled && lease.current() && modeRevision != null && mode.dispatchRevision === modeRevision
+                        !batch.cancelled && lease.current() && modeRevision != null && mode.dispatchRevision === modeRevision &&
+                            profiles.publishedRestoreCurrent(address, revision)
                     }, current = runtimeCurrent)
         }
         val result = RestoreEngine({ Thread.sleep(500) }, ApplyEngine())

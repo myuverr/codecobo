@@ -3,7 +3,6 @@
 package com.myuverr.codecobo.core
 
 import com.myuverr.codecobo.platform.CodecWriteReports
-import com.myuverr.codecobo.platform.LdacFollowUp
 import java.util.concurrent.TimeUnit.NANOSECONDS
 
 // AOSP masks: rates 1/2 = 44.1/48 kHz; depth 1 = 16 bit; channel 2 = stereo.
@@ -18,94 +17,87 @@ internal class FakeDevice(var actual: CodecState? = aac44State) : RestoreEngine.
     var isAssociated = true
     var capabilities = aacCapabilities
     var readyDirect = true
-    var prepareDirect = true
     var beforePreparation: () -> Unit = {}
     var beforeAuthorization: () -> Unit = {}
-    var admitSetter: () -> Boolean = { true }
-    var setterReturned: () -> Unit = {}
     var afterDispatch: () -> Unit = {}
     val writes = mutableListOf<CodecRequest>()
     var lastPending: TestPendingWrite? = null
         private set
     val clock = VerificationClock()
     val reports = CodecWriteReports<CodecState>()
-    var setterSequence = 0L
 
     override fun connected() = isConnected
     override fun associated() = isAssociated
     override fun snapshot() = RestoreEngine.Ready(actual, capabilities, direct = readyDirect)
     override fun operation(authorize: () -> Boolean, onWriteDisconnected: () -> Unit) = object : ApplyEngine.Device by this {
-        override fun write(request: CodecRequest) = prepare(request) as ApplyEngine.PendingWrite?
+        override fun write(request: CodecRequest, mode: ApplyEngine.Mode) =
+            prepare(request, mode == ApplyEngine.Mode.APPLICATION, authorize, onWriteDisconnected)
+    }
 
-        private fun prepare(
-            request: CodecRequest, followUp: LdacFollowUp<CodecState>? = null, deadline: CodecState? = null,
-        ): ApplyEngine.WritePreparation? {
-            val sinceSetter = setterSequence
-            val sampling = followUp?.let { it.prepare(sinceSetter, checkNotNull(deadline)) ?: return null }
-            beforePreparation()
-            val before = actual
-            val directBefore = before.takeIf { prepareDirect }
-            val submitted = if (followUp != null) {
-                if (directBefore == null) return null
-                reports.observedDirect("A", 1, clock.now, clock.now, directBefore) { followUp.sampled(checkNotNull(sampling), it) }
-                checkNotNull(request.ldacPolicy).followUpRequest(checkNotNull(deadline), directBefore, capabilities) ?: return null
-            } else request
-            beforeAuthorization()
-            check(connectedForWrite) {
-                onWriteDisconnected()
-                "Device disconnected"
+    override fun read() = actual
+    override fun write(request: CodecRequest, mode: ApplyEngine.Mode) =
+        prepare(request, mode == ApplyEngine.Mode.APPLICATION, { true }, {})
+
+    private fun prepare(
+        request: CodecRequest, ordinary: Boolean, authorize: () -> Boolean, disconnected: () -> Unit,
+        previous: CodecWriteReports<CodecState>.Window? = null, correction: CodecCorrection? = null,
+        proof: CodecCorrection.Sample? = null, cutoff: Long? = null,
+    ): ApplyEngine.WritePreparation? {
+        beforePreparation()
+        val direct = actual
+        if (previous != null) {
+            if (direct == null) return null
+            reports.observedDirect("A", 1, clock.now, clock.now, direct) {
+                previous.whileCurrent { checkNotNull(correction).sampled(checkNotNull(proof), it) }
             }
-            if (!authorize() || sinceSetter != setterSequence) return null
-            if (followUp != null && CodecRules.matches(request, directBefore)) {
-                val confirmed = checkNotNull(directBefore)
-                return if (followUp.canConfirm(setterSequence, confirmed) { sinceSetter == setterSequence }) {
-                    ApplyEngine.WritePreparation.Confirmed(confirmed)
-                } else null
+        }
+        beforeAuthorization()
+        check(connectedForWrite) {
+            disconnected()
+            "Device disconnected"
+        }
+        if (!authorize()) return null
+        fun templateAdmitted() = previous == null || direct != null && checkNotNull(correction).admits(direct)
+        if (ordinary && direct != null && CodecRules.matches(request, direct)) {
+            return ApplyEngine.WritePreparation.Confirmed(direct).takeIf {
+                previous == null || previous.whileCurrent(::templateAdmitted) == true
             }
-            if (!admitSetter()) return null
-            return try {
-                val observation = reports.begin("A", 1, clock.now)
-                val nextSetter = setterSequence + 1
-                if (followUp == null) {
-                    observation.markDispatched(nextSetter)
-                } else if (!observation.markFollowUpDispatched(nextSetter,
-                    evidenceCurrent = { followUp.canDispatch(setterSequence, checkNotNull(directBefore)) },
-                    runtimeCurrent = { sinceSetter == setterSequence },
-                )) {
-                    observation.close()
-                    return null
+        }
+        val selected = if (previous == null) request else when (val choice = CodecRules.selectWrite(request, direct, capabilities, true)) {
+            is CodecRules.WriteChoice.Selected -> choice.request
+            CodecRules.WriteChoice.Unknown -> return null
+            CodecRules.WriteChoice.Unsupported -> return ApplyEngine.WritePreparation.Unsupported
+        }
+        val progress = correction ?: if (ordinary) CodecCorrection(request, direct) else null
+        val window = reports.dispatch("A", 1, { clock.now }, progress?.let { it::observed }, cutoff,
+            previous = previous, onDispatch = { progress?.dispatched(it) }, admit = ::templateAdmitted,
+        ) ?: return null
+        return try {
+            dispatch(request, selected, direct, window)
+        } catch (failure: Throwable) {
+            window.close()
+            throw failure
+        }.apply {
+            if (progress != null) correctionAt = { state, at, late, expires ->
+                window.whileCurrent { progress.prepare(state, at, late) }?.let {
+                    prepare(request, true, authorize, disconnected, window, progress, it, expires)
                 }
-                setterSequence = nextSetter
-                val watch: (() -> ApplyEngine.LdacContinuation?)? =
-                    if (followUp == null && request.ldacPolicy != null && directBefore != null && LdacQuality.isDefault(directBefore)) {
-                        {
-                            val receipt = LdacFollowUp(request.ldacPolicy, observation) { it }
-                            if (!receipt.start()) null else object : ApplyEngine.LdacContinuation {
-                                override fun prepare(deadline: CodecState) = prepare(request, receipt, deadline)
-                                override fun close() = receipt.close()
-                            }
-                        }
-                    } else null
-                dispatch(submitted, before, watch, observation)
-            } finally {
-                setterReturned()
             }
         }
     }
-    override fun read() = actual
-    override fun write(request: CodecRequest): ApplyEngine.PendingWrite = dispatch(request, actual)
 
     private fun dispatch(
-        request: CodecRequest, before: CodecState?, watch: (() -> ApplyEngine.LdacContinuation?)? = null,
-        observation: CodecWriteReports<CodecState>.Window? = null,
-    ): ApplyEngine.PendingWrite {
+        request: CodecRequest, submitted: CodecRequest, before: CodecState?, observation: CodecWriteReports<CodecState>.Window,
+    ): TestPendingWrite {
         writes += request
         afterDispatch()
-        return TestPendingWrite(request, before, clock) {
-            read()?.also { if (observation != null) reports.observedDirect("A", 1, clock.now, clock.now, it) }
+        return TestPendingWrite(submitted, before, clock, observation) {
+            read()?.also {
+                val sampleTime = maxOf(clock.now, observation.floor + 1)
+                reports.observedDirect("A", 1, sampleTime, sampleTime, it)
+            }
         }.apply {
-            startLdacWatch = watch
-            onClose = { observation?.close() }
+            publish = { at, state -> reports.report("A", 1, at, state) }
             lastPending = this
         }
     }
@@ -122,12 +114,13 @@ internal class TestPendingWrite(
     override val submitted: CodecRequest,
     override val before: CodecState?,
     private val clock: VerificationClock,
+    private val window: CodecWriteReports<CodecState>.Window? = null,
     private val direct: () -> CodecState?,
 ) : ApplyEngine.PendingWrite {
-    override val startedAtNanos = clock.now
-    var startLdacWatch: (() -> ApplyEngine.LdacContinuation?)? = null
-    override fun watchLdac() = startLdacWatch?.invoke()
-    var onClose: () -> Unit = {}
+    override val startedAtNanos = window?.floor ?: clock.now
+    var publish: ((Long, CodecState) -> Unit)? = null
+    var correctionAt: (CodecState, Long, Boolean, Long) -> ApplyEngine.WritePreparation? = { _, _, _, _ -> null }
+    override fun correct(actual: CodecState, at: Long, late: Boolean, cutoff: Long) = correctionAt(actual, at, late, cutoff)
     val reads = mutableListOf<Long>()
     var verification: ApplyEngine.Verification? = null
         private set
@@ -136,23 +129,27 @@ internal class TestPendingWrite(
     private var closed = false
 
     fun report(actual: CodecState) {
-        reports += ApplyEngine.Report(actual, clock.now.coerceAtLeast(startedAtNanos + 1))
+        val at = clock.now.coerceAtLeast(startedAtNanos + 1)
+        publish?.invoke(at, actual) ?: reports.add(ApplyEngine.Report(actual, at))
     }
 
-    override fun isCurrent() = !closed
+    override fun isCurrent() = !closed && (window?.isCurrent() != false)
     override fun readDirect(): CodecState? {
         reads += clock.millisSince(startedAtNanos)
         return direct()
     }
 
-    override fun drainReports() = reports.toList().also { reports.clear() }
+    override fun drainReports() = window?.drain()?.map { ApplyEngine.Report(it.value, it.receivedAt) }
+        ?: reports.toList().also { reports.clear() }
+
+    private fun hasReports() = window?.awaitReport(0) ?: reports.isNotEmpty()
 
     override fun awaitReport(timeoutNanos: Long): Boolean {
-        if (reports.isEmpty()) {
+        if (!hasReports()) {
             clock.now += timeoutNanos
             clock.afterWait()
         }
-        return reports.isNotEmpty()
+        return hasReports()
     }
 
     override fun outputObserved(actual: CodecState, source: ApplyEngine.ObservationSource, index: Int) {
@@ -163,6 +160,6 @@ internal class TestPendingWrite(
 
     override fun close() {
         closed = true
-        onClose()
+        window?.close()
     }
 }

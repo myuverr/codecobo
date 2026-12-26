@@ -47,13 +47,16 @@ data class CodecCapability(
     internal val lhdcBitrateCodec get() = lhdc?.takeIf { it.supportsBitrate }
     internal val lhdcLevels get() = lhdcBitrateCodec?.levels.orEmpty()
 
-    internal fun supports(request: CodecRequest): Boolean =
-        id.key == request.id.key &&
+    internal fun supports(request: CodecRequest, allowUnknown: Boolean = false): Boolean {
+        fun covers(mask: Int, value: Int?) = value == null || mask and value == value || allowUnknown && mask == 0
+        return id.key == request.id.key &&
             (request.ldacPolicy == null || LdacQuality.supports(id)) &&
-            (request.lhdcQuality == null || lhdc == request.lhdcQuality.codec) &&
-            sampleRateMask and request.sampleRate == request.sampleRate &&
-            bitsPerSampleMask and request.bitsPerSample == request.bitsPerSample &&
-            channelModeMask and request.channelMode == request.channelMode
+            (request.lhdcQuality == null || lhdc == request.lhdcQuality.codec ||
+                allowUnknown && (lhdc == null || lhdc == LhdcCodec.UNKNOWN)) &&
+            covers(sampleRateMask, request.sampleRate) &&
+            covers(bitsPerSampleMask, request.specifiedBitDepth) &&
+            covers(channelModeMask, request.specifiedChannelMode)
+    }
 }
 
 data class CodecSpecific(
@@ -85,6 +88,10 @@ data class CodecRequest(
     val ldacPolicy: LdacQuality? = null,
     val lhdcQuality: LhdcQuality? = null,
 ) : Serializable
+
+// Zero leaves the field unconstrained in a request, not in an output or a capability row.
+internal val CodecRequest.specifiedBitDepth get() = bitsPerSample.takeUnless { it == 0 }
+internal val CodecRequest.specifiedChannelMode get() = channelMode.takeUnless { it == 0 }
 
 data class DeviceProfile(
     val address: String,

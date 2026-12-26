@@ -24,10 +24,9 @@ import com.myuverr.codecobo.core.CodecId
 import com.myuverr.codecobo.core.CodecRequest
 import com.myuverr.codecobo.core.CodecRules
 import com.myuverr.codecobo.core.CodecState
-import com.myuverr.codecobo.core.LdacQuality
-import com.myuverr.codecobo.core.followUpRequest
+import com.myuverr.codecobo.core.CodecCorrection
 import com.myuverr.codecobo.core.normalizeBluetoothAddress
-import com.myuverr.codecobo.core.sameLdacOutput
+import com.myuverr.codecobo.core.sameCodecTemplate
 import com.myuverr.codecobo.core.sameOutput
 import com.myuverr.codecobo.core.v5Tag
 import com.myuverr.codecobo.core.withLhdcTag
@@ -285,11 +284,19 @@ class BluetoothRepository(context: Context, private val changed: Runnable) : Aut
         }
     }
 
-    // current must not perform blocking reads: setter admission rechecks it under the shared lock.
+    private data class CorrectionAttempt(
+        val previous: CodecWriteReports<BluetoothCodecStatus>.Window,
+        val evidence: CodecCorrection,
+        val sample: CodecCorrection.Sample,
+        val cutoff: Long,
+    )
+
+    // When no separate dispatchCurrent is supplied, current must be safe to recheck under setter admission.
     internal fun operation(
         address: String,
         authorized: (() -> Boolean)? = null,
-        admitSetter: ((Long) -> Boolean)? = null,
+        admitSetter: (() -> Boolean)? = null,
+        setterDispatched: ((Long) -> Unit)? = null,
         onDisconnected: (() -> Unit)? = null,
         onWriteDisconnected: (() -> Unit)? = onDisconnected,
         setterReturned: (() -> Unit)? = null,
@@ -311,163 +318,149 @@ class BluetoothRepository(context: Context, private val changed: Runnable) : Aut
             override fun sessionLhdcTag(id: CodecId): Long? = v5Tags[address]
                 ?.takeIf { it.generation == generation && it.id == id.key && operationCurrent() }?.tag
 
-            override fun write(request: CodecRequest): ApplyEngine.PendingWrite? =
-                prepareAndWrite(request, null) as ApplyEngine.PendingWrite?
+            override fun write(request: CodecRequest, mode: ApplyEngine.Mode): ApplyEngine.WritePreparation? =
+                prepareAndWrite(request, mode)
 
             private fun prepareAndWrite(
-                request: CodecRequest, followUp: LdacFollowUp<BluetoothCodecStatus>?, deadline: CodecState? = null,
+                request: CodecRequest, mode: ApplyEngine.Mode, correction: CorrectionAttempt? = null,
             ): ApplyEngine.WritePreparation? {
                 check(Looper.myLooper() != Looper.getMainLooper()) { "Apply must run off the receiver thread" }
-                fun DiagnosticFields.stage() {
-                    if (followUp != null) {
-                        code("stage", "ldac_quality"); number("previous_setter_ns", followUp.previousSetterNanos)
-                    }
-                }
                 fun skipped(reason: String, observed: CodecState? = null): ApplyEngine.PendingWrite? {
                     diagnostic.event("codec.setter_skipped") {
-                        stage(); code("reason", reason); number("generation", generation)
-                        observed?.let(::actual)
+                        code("reason", reason); number("generation", generation); observed?.let(::actual)
                     }
                     return null
                 }
-                // Use only local config fields: this comparison also runs at setter admission.
-                fun localOutput(status: BluetoothCodecStatus) = A2dpCodecs.state(status.requireActual(), includeSystemName = false)
+                fun localOutput(status: BluetoothCodecStatus) =
+                    A2dpCodecs.state(status.requireActual(), includeSystemName = false)
                 fun authorizationFailure(): String? = when {
                     authorized?.invoke() == false || !operationCurrent() -> "authorization_denied_or_stale"
-                    followUp != null && !hasPermission() -> "permission_lost"
+                    !hasPermission() -> "permission_lost"
                     else -> null
                 }
-                if (!operationCurrent()) return skipped("operation_stale")
-                diagnostic.event("codec.write_preparing") {
-                    stage(); number("generation", generation)
-                    if (followUp == null) target(request) else {
-                        choice("target_ldac", request.ldacPolicy); actual(deadline)
-                    }
-                }
+                if (!operationCurrent() || correction?.let { System.nanoTime() - it.cutoff >= 0 } == true)
+                    return skipped("operation_stale")
+                diagnostic.event("codec.write_preparing") { number("generation", generation); target(request) }
+                if (correction?.previous?.isCurrent() == false) return skipped("preparation_superseded")
                 val sinceSetter = synchronized(setterLock) { setterGeneration }
-                val onSample: ((BluetoothCodecStatus) -> Unit)? = followUp?.let { receipt ->
-                    val sampling = receipt.prepare(sinceSetter, checkNotNull(deadline)) ?: return skipped("ldac_evidence_superseded")
-                    val recordSample: (BluetoothCodecStatus) -> Unit = { raw -> receipt.sampled(sampling, raw) }
-                    recordSample
-                }
-                if (!operationCurrent()) return skipped("operation_stale")
                 val binding = proxyBinding
-                fun preparationCurrent(proxy: BluetoothA2dp) =
-                    sinceSetter == setterGeneration && proxyBinding.service === proxy && operationCurrent()
-                // No preferences, permission check, or other blocking work under the reports lock.
-                fun followUpCurrent(proxy: BluetoothA2dp) = locallyCurrent() &&
-                    binding.service === proxy && proxyBinding === binding && dispatchCurrent?.asBoolean == true
+                fun eligible() = locallyCurrent() && proxyBinding === binding && setterGeneration == sinceSetter &&
+                    (dispatchCurrent?.asBoolean ?: current.asBoolean)
                 val proxy: BluetoothA2dp
                 val before: CodecState?
-                val trustedBefore: CodecState?
+                val trusted: CodecState?
                 val preparedAt: Long
+                fun agreesWithRecentOutput(actual: CodecState, preparedAt: Long, admit: () -> Boolean = { true }) =
+                    reports.recentOutputAgrees(address, generation, preparedAt, admit) { actual.sameCodecTemplate(localOutput(it)) }
+                fun admitsCorrection(actual: CodecState?) =
+                    correction == null || actual != null && correction.evidence.admits(actual)
+                fun preparedOutputCurrent(actual: CodecState, preparedAt: Long) = synchronized(setterLock) {
+                    if (correction == null) agreesWithRecentOutput(actual, preparedAt, ::eligible)
+                    else correction.previous.whileCurrent { admitsCorrection(actual) && eligible() } == true
+                }
                 val config: BluetoothCodecConfig
-                val confirmedTarget: CodecRequest
+                val submitted: CodecRequest
                 val peer: BluetoothDevice
                 try {
                     proxy = requireProxy()
-                    // A superseded report supplies candidates, not an output to inherit private bits from.
                     preparedAt = System.nanoTime()
-                    val prepared = status(address, generation, CodecWriteReports.Age.SUPERSEDED, onWriteDisconnected, proxy, onSample)
+                    val sampled: ((BluetoothCodecStatus) -> Unit)? = correction?.let { attempt ->
+                        { output -> attempt.previous.whileCurrent { attempt.evidence.sampled(attempt.sample, localOutput(output)) } }
+                    }
+                    // A superseded report supplies candidates, not a private template or proof of current output.
+                    val prepared = status(address, generation, CodecWriteReports.Age.SUPERSEDED, onWriteDisconnected, proxy, sampled)
                     if (!operationCurrent()) return skipped("operation_stale")
                     before = prepared.currentOutput?.let { A2dpCodecs.state(it.requireActual()) }
-                    trustedBefore = before.takeIf { prepared.direct }
-                    val candidates = A2dpCodecs.candidates(prepared.status)
-                    val submitted = if (followUp == null) {
-                        if (before != null) rememberTag(address, generation, before)
-                        request.withLhdcTag(before)
-                    } else {
-                        if (trustedBefore == null) return skipped("ldac_direct_output_unavailable")
-                        val quality = checkNotNull(request.ldacPolicy)
-                        val exactRequest = quality.followUpRequest(checkNotNull(deadline), trustedBefore, candidates.map { it.capability })
-                            ?: return skipped("ldac_output_changed_or_unsupported", trustedBefore)
-                        if (CodecRules.matches(request, trustedBefore)) {
-                            authorizationFailure()?.let { return skipped(it) }
-                            val confirmed = synchronized(setterLock) {
-                                followUp.canConfirm(setterGeneration, trustedBefore) { followUpCurrent(proxy) }
-                            }
-                            if (!confirmed) return skipped("ldac_evidence_superseded")
-                            diagnostic.event("codec.setter_skipped") {
-                                stage(); code("reason", "ldac_already_matched"); number("generation", generation)
-                                choice("observed_via", ApplyEngine.ObservationSource.DIRECT_READ); actual(trustedBefore)
-                            }
-                            return ApplyEngine.WritePreparation.Confirmed(trustedBefore)
+                    trusted = before.takeIf { prepared.direct }
+                    if (mode == ApplyEngine.Mode.APPLICATION && CodecRules.matches(request, trusted)) {
+                        val matched = checkNotNull(trusted)
+                        authorizationFailure()?.let { return skipped(it) }
+                        if (!preparedOutputCurrent(matched, preparedAt)) return skipped("preparation_superseded")
+                        diagnostic.event("codec.setter_skipped") {
+                            code("reason", "already_matched"); number("generation", generation)
+                            choice("observed_via", ApplyEngine.ObservationSource.DIRECT_READ); actual(matched)
                         }
-                        exactRequest
+                        return ApplyEngine.WritePreparation.Confirmed(matched)
                     }
-                    config = A2dpCodecs.preference(submitted, before, candidates)
-                        ?: return skipped("no_usable_preference")
-                    confirmedTarget = submitted.copy(bitsPerSample = config.bitsPerSample, channelMode = config.channelMode)
+                    if (correction != null) {
+                        if (trusted == null) return skipped("direct_output_unavailable")
+                        if (correction.previous.whileCurrent { admitsCorrection(trusted) } != true)
+                            return skipped("preparation_superseded")
+                    }
+                    if (before != null) rememberTag(address, generation, before)
+                    val target = request.withLhdcTag(before)
+                    val candidates = A2dpCodecs.candidates(prepared.status)
+                    val choice = CodecRules.selectWrite(target, before, candidates.map { it.capability }, preserveAudio = correction != null)
+                    when (choice) {
+                        CodecRules.WriteChoice.Unknown -> return skipped("no_usable_preference")
+                        CodecRules.WriteChoice.Unsupported -> {
+                            require(correction != null) { "Device capabilities changed; select again after the state updates" }
+                            skipped("no_usable_preference")
+                            return ApplyEngine.WritePreparation.Unsupported.takeIf {
+                                trusted != null && preparedOutputCurrent(trusted, preparedAt)
+                            }
+                        }
+                        is CodecRules.WriteChoice.Selected -> {
+                            submitted = choice.request
+                            config = A2dpCodecs.preference(submitted, before, candidates[choice.rowIndex])
+                                ?: return skipped("no_usable_preference")
+                        }
+                    }
                     peer = device(address)
                 } catch (failure: Exception) {
-                    diagnostic.failure("codec.write_preparation_failed", failure) { stage() }
+                    diagnostic.failure("codec.write_preparation_failed", failure)
                     throw failure
                 } catch (failure: LinkageError) {
-                    diagnostic.failure("codec.write_preparation_failed", failure) { stage() }
+                    diagnostic.failure("codec.write_preparation_failed", failure)
                     throw failure
                 }
                 authorizationFailure()?.let { return skipped(it) }
 
-                val ldacBefore = trustedBefore?.takeIf {
-                    followUp == null && dispatchCurrent != null && request.ldacPolicy != null && LdacQuality.isDefault(it)
+                val evidence = correction?.evidence ?: if (mode == ApplyEngine.Mode.APPLICATION) CodecCorrection(request, trusted) else null
+                val observe: ((BluetoothCodecStatus, Long, Boolean) -> Unit)? = evidence?.let { progress ->
+                    { raw, at, direct -> progress.observed(localOutput(raw), at, direct) }
                 }
-                var canContinueLdac = false
-                var skippedReason = "preparation_superseded"
                 var invokedAt = -1L
                 var returnedAt = -1L
                 var setterFloor = 0L
                 var setterError: Throwable? = null
                 val window = try {
                     synchronized(setterLock) {
-                        // No platform reads under the process-wide gate. Don't use evidence spanning another setter.
-                        if (!preparationCurrent(proxy)) return@synchronized null
-                        val floor = System.nanoTime()
-                        val observation = reports.begin(address, generation, floor)
+                        if (!eligible() || admitSetter?.invoke() == false) return@synchronized null
                         try {
-                            if (!operationCurrent() || !observation.isCurrent() || admitSetter?.invoke(floor) == false) {
-                                observation.close()
-                                skippedReason = "setter_not_admitted"
-                                return@synchronized null
-                            }
+                            // Final admission runs after waiting for both locks. No permission, Room or Binder reads here.
+                            val observation = reports.dispatch(address, generation, System::nanoTime, observe,
+                                cutoff = correction?.cutoff, previous = correction?.previous, onDispatch = { evidence?.dispatched(it) },
+                            ) {
+                                if (evidence != null && correction == null && trusted != null &&
+                                    !agreesWithRecentOutput(trusted, preparedAt)
+                                ) evidence.disqualify()
+                                admitsCorrection(trusted) && eligible()
+                            } ?: return@synchronized null
                             try {
-                                val nextSetter = setterGeneration + 1
-                                if (followUp == null) {
-                                    observation.markDispatched(nextSetter) {
-                                        canContinueLdac = ldacBefore != null && reports.outputAgreesSince(address, generation, preparedAt) {
-                                            ldacBefore.sameLdacOutput(localOutput(it))
-                                        }
-                                    }
-                                } else if (!observation.markFollowUpDispatched(nextSetter,
-                                    evidenceCurrent = { followUp.canDispatch(setterGeneration, checkNotNull(trustedBefore)) },
-                                    runtimeCurrent = { followUpCurrent(proxy) },
-                                )) {
-                                    observation.close()
-                                    skippedReason = "ldac_evidence_superseded"
-                                    return@synchronized null
-                                }
-                                setterGeneration = nextSetter
-                                setterFloor = floor
+                                setterGeneration++
+                                setterFloor = observation.floor
                                 invokedAt = SystemClock.elapsedRealtime()
+                                setterDispatched?.invoke(setterFloor)
                                 HiddenApiBypass.invoke(BluetoothA2dp::class.java, proxy, "setCodecConfigPreference", peer, config)
                                 returnedAt = SystemClock.elapsedRealtime()
-                            } finally {
-                                setterReturned?.invoke()
+                            } catch (failure: Throwable) {
+                                observation.close()
+                                throw failure
                             }
-                        } catch (failure: Throwable) {
-                            observation.close()
-                            throw failure
+                            observation
+                        } finally {
+                            setterReturned?.invoke()
                         }
-                        observation
                     }
                 } catch (failure: Throwable) {
                     setterError = failure
                     throw failure
                 } finally {
                     if (invokedAt >= 0) {
-                        // The receipt is published after the gate, not between markDispatched and Binder.
                         diagnostic.event("codec.setter_called") {
-                            stage(); number("setter_ns", setterFloor); number("call_elapsed_ms", invokedAt); number("generation", generation)
-                            code("backend", "bluetooth_a2dp"); target(confirmedTarget); actual(before)
+                            number("setter_ns", setterFloor); number("call_elapsed_ms", invokedAt); number("generation", generation)
+                            code("backend", "bluetooth_a2dp"); target(submitted); actual(before)
                         }
                         val error = setterError
                         if (returnedAt >= 0) diagnostic.event("codec.setter_returned") {
@@ -476,20 +469,18 @@ class BluetoothRepository(context: Context, private val changed: Runnable) : Aut
                             diagnostic.failure("codec.setter_failed", error) { number("setter_ns", setterFloor) }
                         }
                     }
-                } ?: return skipped(skippedReason, before.takeIf { followUp != null })
+                } ?: return skipped("setter_not_admitted", before.takeIf { correction != null })
                 return object : ApplyEngine.PendingWrite {
-                    override val submitted = confirmedTarget
+                    override val submitted = submitted
                     override val before = before
                     override val startedAtNanos = window.floor
-                    override fun watchLdac(): ApplyEngine.LdacContinuation? {
-                        if (!canContinueLdac) return null
-                        val receipt = LdacFollowUp(checkNotNull(request.ldacPolicy), window, ::localOutput)
-                        if (!receipt.start()) return null
-                        return object : ApplyEngine.LdacContinuation {
-                            override fun prepare(deadline: CodecState) = prepareAndWrite(request, receipt, deadline)
-                            override fun close() = receipt.close()
-                        }
+
+                    override fun correct(actual: CodecState, at: Long, late: Boolean, cutoff: Long): ApplyEngine.WritePreparation? {
+                        val progress = evidence ?: return null
+                        val proof = window.whileCurrent { progress.prepare(actual, at, late) } ?: return null
+                        return prepareAndWrite(request, ApplyEngine.Mode.APPLICATION, CorrectionAttempt(window, progress, proof, cutoff))
                     }
+
                     override fun isCurrent() = window.isCurrent() && operationCurrent()
                     override fun awaitReport(timeoutNanos: Long) = window.awaitReport(timeoutNanos)
                     override fun drainReports() = window.drain().map {

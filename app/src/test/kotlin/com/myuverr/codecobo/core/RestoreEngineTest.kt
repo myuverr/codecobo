@@ -292,8 +292,8 @@ class RestoreEngineTest {
             override fun operation(authorize: () -> Boolean, onWriteDisconnected: () -> Unit): ApplyEngine.Device {
                 val operation = device.operation(authorize, onWriteDisconnected)
                 return object : ApplyEngine.Device by operation {
-                    override fun write(request: CodecRequest) =
-                        if (device.writes.isEmpty()) operation.write(request) else null
+                    override fun write(request: CodecRequest, mode: ApplyEngine.Mode) =
+                        if (device.writes.isEmpty()) operation.write(request, mode) else null
                 }
             }
         }
