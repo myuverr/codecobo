@@ -1,0 +1,3 @@
+- Fixed LDAC playback quality being dropped on some devices when saving settings or restoring them on reconnect.
+- Rebuilt diagnostic logging and added anonymized ZIP export.
+- Kept the selected Shizuku mode when the service or permission is temporarily unavailable.
