@@ -51,6 +51,14 @@ internal class HomeAssociationChecks(restoredConsentAddress: String? = null) {
         pending = target != null
     }
 
+    fun requestRetry(address: String, clearPause: (String) -> Unit) {
+        val selected = target ?: return
+        if (selected.address != address || (selected.shizuku && !selected.shizukuReady)) return
+        // The explicit choice supersedes older consent even if a new check cannot start yet.
+        clearPause(address)
+        requestCheck()
+    }
+
     fun acceptRealResult(forTarget: Target): Boolean {
         if (target !== forTarget) return false
         pending = false

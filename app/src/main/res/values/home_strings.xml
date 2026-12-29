@@ -31,6 +31,7 @@
     <string name="home_state_none">Not selected</string>
     <string name="home_saved_caption">Saved: %1$s · %2$s</string>
     <string name="home_options_unavailable">Audio options unavailable</string>
+    <string name="home_audio_options">Audio options</string>
     <string name="home_association_required">Device association required</string>
     <string name="home_association_requesting">Requesting device association…</string>
     <string name="home_association_paused">Device not associated</string>
@@ -41,6 +42,7 @@
     <string name="home_bluetooth_off">Bluetooth is off</string>
     <string name="home_bluetooth_unavailable">Bluetooth unavailable</string>
     <string name="home_devices_read_failed">Couldn’t read connected devices</string>
+    <string name="home_restart_bluetooth">Turn Bluetooth off and back on to reconnect.</string>
     <string name="home_profiles_loading">Reading saved configurations</string>
     <string name="home_profiles_read_failed">Couldn’t read saved configurations</string>
     <string name="home_retry">Retry</string>

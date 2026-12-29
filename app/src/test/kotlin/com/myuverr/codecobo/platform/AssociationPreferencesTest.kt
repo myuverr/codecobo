@@ -5,6 +5,7 @@ package com.myuverr.codecobo.platform
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import androidx.datastore.preferences.core.Preferences
+import com.myuverr.codecobo.controller.HomeAssociationChecks
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -21,7 +22,7 @@ import org.junit.rules.TemporaryFolder
 class AssociationPreferencesTest {
     @get:Rule val folder = TemporaryFolder()
 
-    @Test fun `a late rejection applies to its original address but cannot undo a newer retry`() = runBlocking {
+    @Test fun `explicit Home retry clears the pause while inspection is pending and wins over an older rejection`() = runBlocking {
         val first = "AA:BB:CC:DD:EE:01"
         val second = "AA:BB:CC:DD:EE:02"
         val disk = Job()
@@ -37,7 +38,26 @@ class AssociationPreferencesTest {
                 assertFalse(preferences.paused(second))
 
                 val older = preferences.pauseRevision(first)
-                preferences.setPaused(first, false)
+                val checks = HomeAssociationChecks()
+                val unavailable = HomeAssociationChecks.Target(first, shizuku = true, shizukuReady = false)
+                fun retry() = checks.requestRetry(first) { preferences.setPaused(it, false) }
+
+                checks.updateTarget(unavailable)
+                retry()
+                assertTrue(preferences.paused(first))
+
+                checks.updateTarget(unavailable.copy(shizukuReady = true))
+                val inspection = checkNotNull(checks.start())
+                // Returning from access settings starts only an automatic check.
+                assertTrue(preferences.paused(first))
+                retry()
+                assertTrue(checks.current(inspection))
+                assertFalse(preferences.paused(first))
+
+                // Finishing a check or leaving Home does not own the user's pause choice.
+                checks.navigationHidden()
+                checks.finish(inspection)
+                assertFalse(preferences.paused(first))
                 preferences to older
             }
             // The later retry still wins after its pending write has been removed.

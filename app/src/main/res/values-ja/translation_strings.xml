@@ -90,6 +90,7 @@
     <string name="home_state_none">未選択</string>
     <string name="home_saved_caption">保存済み：%1$s · %2$s</string>
     <string name="home_options_unavailable">オーディオ設定を取得できません</string>
+    <string name="home_audio_options">音声設定</string>
     <string name="home_association_required">デバイスの関連付けが必要です</string>
     <string name="home_association_requesting">デバイスの関連付けをリクエスト中…</string>
     <string name="home_association_paused">デバイスが関連付けられていません</string>
@@ -100,6 +101,7 @@
     <string name="home_bluetooth_off">Bluetooth がオフです</string>
     <string name="home_bluetooth_unavailable">Bluetooth を利用できません</string>
     <string name="home_devices_read_failed">接続中のデバイスを取得できませんでした</string>
+    <string name="home_restart_bluetooth">Bluetooth を一度オフにしてから、もう一度オンにしてください。</string>
     <string name="home_profiles_loading">保存済みの設定を読み込んでいます</string>
     <string name="home_profiles_read_failed">保存済みの設定を読み込めませんでした</string>
     <string name="home_retry">再試行</string>

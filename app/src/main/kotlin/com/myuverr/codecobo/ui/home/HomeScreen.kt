@@ -85,7 +85,7 @@ internal fun HomeScreen(
                                             ParameterPane(state, actions, names)
                                         }
                                     } else {
-                                        state.deviceNotice?.let { HomeEmptyState(it, state, actions, viewportHeight) }
+                                        state.emptyNotice?.let { HomeEmptyState(it, state, actions, viewportHeight) }
                                     }
                                 }
                             }

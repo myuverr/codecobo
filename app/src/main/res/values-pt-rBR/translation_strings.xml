@@ -90,6 +90,7 @@
     <string name="home_state_none">Não selecionado</string>
     <string name="home_saved_caption">Salvo: %1$s · %2$s</string>
     <string name="home_options_unavailable">Opções de áudio indisponíveis</string>
+    <string name="home_audio_options">Opções de áudio</string>
     <string name="home_association_required">É preciso associar o dispositivo</string>
     <string name="home_association_requesting">Solicitando a associação do dispositivo…</string>
     <string name="home_association_paused">Dispositivo não associado</string>
@@ -100,6 +101,7 @@
     <string name="home_bluetooth_off">Bluetooth desativado</string>
     <string name="home_bluetooth_unavailable">Bluetooth indisponível</string>
     <string name="home_devices_read_failed">Não foi possível consultar os dispositivos conectados</string>
+    <string name="home_restart_bluetooth">Desative e reative o Bluetooth para reconectar.</string>
     <string name="home_profiles_loading">Carregando configurações salvas</string>
     <string name="home_profiles_read_failed">Não foi possível ler as configurações salvas</string>
     <string name="home_retry">Tentar novamente</string>

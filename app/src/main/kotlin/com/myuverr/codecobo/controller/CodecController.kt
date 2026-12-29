@@ -20,6 +20,7 @@ import com.myuverr.codecobo.core.OperationGate
 import com.myuverr.codecobo.core.SubmissionIntent
 import com.myuverr.codecobo.core.SubmissionIntent.ProfileUpdate
 import com.myuverr.codecobo.core.WriteArbiter
+import com.myuverr.codecobo.platform.A2dpProxy
 import com.myuverr.codecobo.platform.AdapterState
 import com.myuverr.codecobo.platform.AssociationPreferences
 import com.myuverr.codecobo.platform.BluetoothRepository
@@ -100,7 +101,8 @@ internal class CodecController(
     private var detail = ""
 
     private var deviceListStatus = DeviceListStatus.UNREAD
-    private var readingAudioOptions = false
+    private var connectionReadToken: Long? = null
+    private val readingAudioOptions get() = selected != null && connectionReadToken?.let(reads::isCurrent) == true
 
     private fun onBluetoothChanged() {
         if (closed) return
@@ -164,7 +166,9 @@ internal class CodecController(
 
     fun homeFocusLost() = homeChecks.revokeDispatch()
 
-    fun refreshHomeAssociation() {
+    fun refreshHomeAssociation() = prepareHomeAssociation()
+
+    private fun prepareHomeAssociation(retryAddress: String? = null) {
         if (closed) return
         val target = if (homeVisible() && deviceListStatus.known) state().let { screen ->
             screen.connectedSelection?.let {
@@ -175,6 +179,9 @@ internal class CodecController(
             homeAssociation = HomeAssociation.UNCHECKED
             emit()
         }
+        if (retryAddress != null && !profileChangeBlocked && homeInteractive()) {
+            homeChecks.requestRetry(retryAddress) { associationPreferences.setPaused(it, false) }
+        }
         if (!associationAccess.requesting && canCheckHome()) homeChecks.start()?.let(::checkHomeAssociation)
     }
 
@@ -182,17 +189,13 @@ internal class CodecController(
         bluetooth.hasPermission() && observedConnection == bluetooth.connectionGeneration
 
     fun reloadAudioOptions(address: String) {
-        if (!closed && canCheckHome() && state().connectedSelection == address && homeAssociation == HomeAssociation.ASSOCIATED) {
+        if (!readingAudioOptions && canCheckHome() && state().connectedSelection == address &&
+            homeAssociation == HomeAssociation.ASSOCIATED) {
             refresh()
         }
     }
 
-    fun retryHomeAssociation(address: String) {
-        if (closed || saving != null || !homeVisible() || !homeInteractive() || state().connectedSelection != address) return
-        associationPreferences.setPaused(address, false)
-        homeChecks.requestCheck()
-        refreshHomeAssociation()
-    }
+    fun retryHomeAssociation(address: String) = prepareHomeAssociation(retryAddress = address)
 
     fun consentHomeTarget(address: String): HomeAssociationChecks.Target? = homeChecks.target?.takeIf {
         it.address == address && !it.shizuku && homeVisible()
@@ -224,6 +227,8 @@ internal class CodecController(
             finish(HomeAssociation.FAILED)
             return
         }
+        setHomeAssociation(target.address, HomeAssociation.CHECKING)
+        emit()
         associationAccess.ensure(AssociationAccess.Client(
             target.address, target.shizuku, associationPlatform.attempt(target.address, generation, diagnostic),
             current = ::current,
@@ -256,8 +261,8 @@ internal class CodecController(
                 emit()
             },
             onAuthorized = { requested ->
-                finish(HomeAssociation.ASSOCIATED)
                 if (requested || check.consentResult == ConsentResult.ACCEPTED) refresh()
+                finish(HomeAssociation.ASSOCIATED)
             },
             onStopped = { stop, _ ->
                 // A topology or foreground change may have overtaken preflight. Do not retry a
@@ -316,7 +321,6 @@ internal class CodecController(
         reads.invalidate()
         selected = address
         snapshot = null
-        readingAudioOptions = true
         probeAssociated = false
         retainOutcome = false
         refresh()
@@ -396,6 +400,7 @@ internal class CodecController(
         }
         val probeVersion = arbiter.probeVersion()
         val token = reads.issue()
+        connectionReadToken = token
         val requested = selected
         val previousReport = reportRead
         worker.execute {
@@ -410,9 +415,11 @@ internal class CodecController(
                 reportRead = report
                 probeReadingBack = false
                 observedConnection = connection
+                connectionReadToken = null
                 showConnection(result)
             }
         }
+        if (requested != null && snapshot?.capabilities.isNullOrEmpty()) emit()
     }
 
     private data class ReportRead(val address: String, val version: Long, val report: LhdcProbeReport?)
@@ -446,11 +453,13 @@ internal class CodecController(
         var value: BluetoothRepository.Snapshot? = null
         val error = try {
             val adapterState = if (bluetooth.hasPermission()) bluetooth.adapterState() else null
+            val proxyWait = bluetooth.a2dpWait
             listStatus = when {
                 !bluetooth.hasAdapter -> DeviceListStatus.NO_ADAPTER
                 adapterState == AdapterState.OFF -> DeviceListStatus.BLUETOOTH_OFF
                 adapterState == AdapterState.TURNING_OFF || adapterState == AdapterState.TURNING_ON ||
-                    bluetooth.awaitingA2dpProxy -> DeviceListStatus.WAITING_FOR_BLUETOOTH
+                    proxyWait == A2dpProxy.Wait.WAITING -> DeviceListStatus.WAITING_FOR_BLUETOOTH
+                proxyWait == A2dpProxy.Wait.RESTART_REQUIRED -> DeviceListStatus.PROXY_TIMED_OUT
                 else -> {
                     // A2DP can also return an empty list on error; only thrown failures are distinguishable here.
                     found = bluetooth.devices()
@@ -491,18 +500,23 @@ internal class CodecController(
             selected = result.address
         }
         deviceListStatus = result.deviceListStatus
-        readingAudioOptions = false
         devices = result.devices
         snapshot = result.snapshot
         probeAssociated = result.probeAssociated
         when {
-            result.error.isNotEmpty() -> {
+            result.error.isNotEmpty() || result.deviceListStatus == DeviceListStatus.PROXY_TIMED_OUT -> {
                 // Preserve the completed result when a later refresh fails.
                 if (!retainOutcome) {
                     messageId = R.string.controller_read_failed
                     detail = result.error
-                } else if (result.error !in detail) {
+                } else if (result.error.isNotEmpty() && result.error !in detail) {
                     detail += "\nRead details: ${result.error}"
+                }
+            }
+            result.deviceListStatus == DeviceListStatus.WAITING_FOR_BLUETOOTH -> {
+                if (!retainOutcome) {
+                    messageId = R.string.controller_reading
+                    detail = ""
                 }
             }
             devices.isEmpty() -> {

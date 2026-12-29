@@ -90,6 +90,7 @@
     <string name="home_state_none">未選取</string>
     <string name="home_saved_caption">已儲存：%1$s · %2$s</string>
     <string name="home_options_unavailable">暫時無法讀取音訊選項</string>
+    <string name="home_audio_options">音訊選項</string>
     <string name="home_association_required">需要關聯裝置</string>
     <string name="home_association_requesting">正在要求關聯裝置…</string>
     <string name="home_association_paused">裝置尚未關聯</string>
@@ -100,6 +101,7 @@
     <string name="home_bluetooth_off">藍牙已關閉</string>
     <string name="home_bluetooth_unavailable">藍牙無法使用</string>
     <string name="home_devices_read_failed">無法讀取已連線的裝置</string>
+    <string name="home_restart_bluetooth">請關閉藍牙後再開啟，以重新連線。</string>
     <string name="home_profiles_loading">正在讀取已儲存的設定</string>
     <string name="home_profiles_read_failed">無法讀取已儲存的設定</string>
     <string name="home_retry">重試</string>

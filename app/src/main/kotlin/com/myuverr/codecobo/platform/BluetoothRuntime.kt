@@ -2,31 +2,55 @@
 
 package com.myuverr.codecobo.platform
 
+import android.annotation.SuppressLint
+import android.bluetooth.BluetoothA2dp
+import android.bluetooth.BluetoothManager
+import android.bluetooth.BluetoothProfile
 import android.content.Context
 import android.os.Handler
 import android.os.Looper
 import java.util.IdentityHashMap
 
-/** Shares one A2DP proxy and cache across process-local clients. */
+/** Shares the A2DP registration and, while it is leased, one connection cache. */
+@SuppressLint("MissingPermission")
 object BluetoothRuntime {
     private val main = Handler(Looper.getMainLooper())
     private val entries = IdentityHashMap<Context, Entry>()
+    private const val ProxyDeliveryTimeoutMillis = 15_000L
 
-    internal class Entry(val context: Context) {
+    internal class Entry(private val context: Context) {
         val owners = mutableListOf<Lease>()
-        val repository = BluetoothRepository(context, ::changed)
+        var repository: BluetoothRepository? = null
+        private val adapter = context.getSystemService(BluetoothManager::class.java)?.adapter
+        private val profile = A2dpProxy<BluetoothA2dp>(
+            request = { callbacks ->
+                adapter?.getProfileProxy(context, object : BluetoothProfile.ServiceListener {
+                    override fun onServiceConnected(profile: Int, service: BluetoothProfile) =
+                        callbacks.connected(service as BluetoothA2dp)
+                    override fun onServiceDisconnected(profile: Int) = callbacks.disconnected()
+                }, BluetoothProfile.A2DP) == true
+            },
+            release = { adapter?.closeProfileProxy(BluetoothProfile.A2DP, it) },
+            schedule = { main.postDelayed(it, ProxyDeliveryTimeoutMillis) },
+            cancel = main::removeCallbacks,
+        )
 
-        private fun changed() {
-            val snapshot = synchronized(entries) { owners.toList() }
+        fun getOrCreateRepository() = repository ?: BluetoothRepository(context, adapter, profile, ::changed)
+            .also { repository = it }
+
+        private fun changed(source: BluetoothRepository) {
+            val snapshot = synchronized(entries) { if (source === repository) owners.toList() else emptyList() }
             for (owner in snapshot) owner.notifyChanged()
         }
     }
 
-    class Lease internal constructor(private val entry: Entry, private val changed: Runnable) : AutoCloseable {
+    class Lease internal constructor(
+        private val entry: Entry, private val repository: BluetoothRepository, private val changed: Runnable,
+    ) : AutoCloseable {
         @Volatile private var closed = false
         internal var expiry: Runnable? = null
 
-        fun repository(): BluetoothRepository = entry.repository
+        fun repository(): BluetoothRepository = repository
 
         internal fun notifyChanged() {
             if (!closed) changed.run()
@@ -39,8 +63,8 @@ object BluetoothRuntime {
                 entry.owners.remove(this)
                 expiry?.let(main::removeCallbacks)
                 if (entry.owners.isEmpty()) {
-                    entries.remove(entry.context)
-                    entry.repository.close()
+                    entry.repository = null
+                    repository.close()
                 }
             }
         }
@@ -63,7 +87,7 @@ object BluetoothRuntime {
         val app = context.applicationContext
         return synchronized(entries) {
             val entry = entries.computeIfAbsent(app, ::Entry)
-            val owner = Lease(entry, changed)
+            val owner = Lease(entry, entry.getOrCreateRepository(), changed)
             entry.owners.add(owner)
             for (previous in entry.owners.toList()) {
                 if (previous.expiry != null) previous.close()

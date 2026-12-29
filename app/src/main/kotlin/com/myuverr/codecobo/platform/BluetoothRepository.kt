@@ -8,8 +8,6 @@ import android.bluetooth.BluetoothAdapter
 import android.bluetooth.BluetoothCodecConfig
 import android.bluetooth.BluetoothCodecStatus
 import android.bluetooth.BluetoothDevice
-import android.bluetooth.BluetoothManager
-import android.bluetooth.BluetoothProfile
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
@@ -36,7 +34,12 @@ import java.util.function.BooleanSupplier
 import org.lsposed.hiddenapibypass.HiddenApiBypass
 
 @SuppressLint("MissingPermission")
-class BluetoothRepository(context: Context, private val changed: Runnable) : AutoCloseable {
+class BluetoothRepository internal constructor(
+    context: Context,
+    private val adapter: BluetoothAdapter?,
+    private val a2dp: A2dpProxy<BluetoothA2dp>,
+    private val changed: (BluetoothRepository) -> Unit,
+) : AutoCloseable {
     data class DeviceInfo(val address: String, val name: String, val active: Boolean, val hasName: Boolean = true) {
         val knownName: String? get() = name.takeIf { hasName }
     }
@@ -58,7 +61,6 @@ class BluetoothRepository(context: Context, private val changed: Runnable) : Aut
     private data class ConnectionHint(val state: A2dpState?, val receivedAt: Long)
 
     private val app = context.applicationContext
-    private val adapter = app.getSystemService(BluetoothManager::class.java)?.adapter
     private val main = Handler(Looper.getMainLooper())
     private val reports = CodecWriteReports<BluetoothCodecStatus> { a, b ->
         A2dpCodecs.state(a.requireActual()).sameOutput(A2dpCodecs.state(b.requireActual()))
@@ -70,18 +72,16 @@ class BluetoothRepository(context: Context, private val changed: Runnable) : Aut
     val connectionGeneration: Long get() = connections.get()
     // Activity changes invalidate observations, not connection-bound save transactions.
     val activityGeneration: Long get() = activity.get()
-    private data class ProxyBinding(val service: BluetoothA2dp?, val generation: Long)
-    @Volatile private var proxyBinding = ProxyBinding(null, 0L)
+    private val proxyBinding get() = a2dp.snapshot
     internal val proxyGeneration get() = proxyBinding.generation
-    private val proxy get() = proxyBinding.service
 
     private var activityAddress: String? = null
     private var activityReported = false
     @Volatile private var closed = false
-    @Volatile private var binding = false
 
     private val receiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
+            if (closed) return
             val receivedAt = System.nanoTime()
             val generation = connectionGeneration
             val address = intent.bluetoothDevice?.address
@@ -92,7 +92,9 @@ class BluetoothRepository(context: Context, private val changed: Runnable) : Aut
                 }
                 BluetoothAdapter.ACTION_STATE_CHANGED -> {
                     invalidateConnection(null)
-                    if (AdapterState.from(intent.adapterStateCode) == AdapterState.ON) bind()
+                    if (AdapterState.from(intent.adapterStateCode) == AdapterState.ON && enabled()) {
+                        a2dp.bind(radioRestarted = true)
+                    }
                 }
                 BluetoothA2dp.ACTION_CONNECTION_STATE_CHANGED -> if (address != null) {
                     val state = A2dpState.from(intent.a2dpStateCode)
@@ -119,6 +121,12 @@ class BluetoothRepository(context: Context, private val changed: Runnable) : Aut
         }
         // Bluetooth broadcasts come from another process.
         app.registerReceiver(receiver, filter, Context.RECEIVER_EXPORTED)
+        a2dp.attach { lostService ->
+            if (!closed) {
+                if (lostService) invalidateConnection(null)
+                notifyChanged()
+            }
+        }
     }
 
     fun disconnectedHint(address: String): Boolean {
@@ -143,7 +151,7 @@ class BluetoothRepository(context: Context, private val changed: Runnable) : Aut
     }
 
     internal fun notifyChanged() {
-        main.post { if (!closed) changed.run() }
+        main.post { if (!closed) changed(this) }
     }
 
     fun hasPermission(): Boolean = BackgroundStatus.hasNearbyPermission(app)
@@ -152,36 +160,10 @@ class BluetoothRepository(context: Context, private val changed: Runnable) : Aut
 
     internal val hasAdapter get() = adapter != null
     internal fun adapterState(): AdapterState? = adapter?.state?.let(AdapterState::from)
-    internal val awaitingA2dpProxy get() = binding && proxy == null
+    internal val a2dpWait get() = proxyBinding.wait
 
     fun bind() {
-        val adapter = adapter ?: return
-        if (closed || binding || proxy != null || !enabled()) return
-        val listener = object : BluetoothProfile.ServiceListener {
-            override fun onServiceConnected(profile: Int, service: BluetoothProfile) {
-                if (closed) {
-                    adapter.closeProfileProxy(profile, service)
-                    return
-                }
-                proxyBinding = ProxyBinding(service as BluetoothA2dp, proxyGeneration + 1)
-                binding = false
-                notifyChanged()
-            }
-
-            override fun onServiceDisconnected(profile: Int) {
-                proxyBinding = ProxyBinding(null, proxyGeneration + 1)
-                binding = false
-                invalidateConnection(null)
-                notifyChanged()
-            }
-        }
-        binding = true
-        var requested = false
-        try {
-            requested = adapter.getProfileProxy(app, listener, BluetoothProfile.A2DP)
-        } finally {
-            if (!requested) binding = false
-        }
+        if (!closed && enabled()) a2dp.bind()
     }
 
     fun devices(): List<DeviceInfo> {
@@ -546,19 +528,20 @@ class BluetoothRepository(context: Context, private val changed: Runnable) : Aut
         if (!hasPermission()) throw SecurityException("Nearby devices permission required")
         check(adapter != null) { "No Bluetooth adapter" }
         check(adapter.isEnabled) { "Bluetooth is disabled" }
-        return checkNotNull(proxy) { "Waiting for A2DP service" }
+        val service = proxyBinding.service
+        check(!closed) { "Bluetooth repository closed" }
+        return checkNotNull(service) { "Waiting for A2DP service" }
     }
 
     override fun close() {
+        if (closed) return
         closed = true
-        val service = proxy
-        proxyBinding = ProxyBinding(null, proxyGeneration + 1)
+        a2dp.detach()
         app.unregisterReceiver(receiver)
         reports.forget(null)
         reports.invalidate()
         v5Tags.clear()
         connectionStates.clear()
-        if (service != null) adapter?.closeProfileProxy(BluetoothProfile.A2DP, service)
     }
 
     companion object {

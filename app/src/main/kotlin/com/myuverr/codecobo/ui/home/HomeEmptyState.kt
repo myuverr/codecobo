@@ -46,7 +46,8 @@ internal fun HomeEmptyState(notice: HomeNotice, state: HomeState, actions: HomeA
                         horizontalAlignment = Alignment.CenterHorizontally,
                     ) {
                         CircularProgressIndicator()
-                        Text(stringResource(notice.title), style = MaterialTheme.typography.bodyMedium,
+                        Text(stringResource(notice.title), Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                            style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
                     }
                 } else {
@@ -64,7 +65,10 @@ internal fun HomeEmptyState(notice: HomeNotice, state: HomeState, actions: HomeA
                         }
                     }
                     Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text(stringResource(notice.title), Modifier.semantics { heading() },
+                        Text(stringResource(notice.title), Modifier.semantics {
+                            heading()
+                            liveRegion = LiveRegionMode.Polite
+                        },
                             style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.SemiBold,
                             textAlign = TextAlign.Center)
                         notice.description?.let {
@@ -72,9 +76,8 @@ internal fun HomeEmptyState(notice: HomeNotice, state: HomeState, actions: HomeA
                                 color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
                         }
                     }
-                    HomeRecoveryActions(notice, state, actions, prominent = true)
+                    notice.action?.let { HomeRecoveryAction(it, state, actions, prominent = true) }
                 }
-                state.profileNotice?.let { HomeInlineNotice(it, state, actions) }
             }
         }
     }
@@ -88,37 +91,35 @@ internal fun HomeInlineNotice(notice: HomeNotice, state: HomeState, actions: Hom
             PageNote(stringResource(notice.title))
             notice.description?.let { PageNote(stringResource(it)) }
         }
-        HomeRecoveryActions(notice, state, actions, prominent = false)
+        notice.action?.let { HomeRecoveryAction(it, state, actions, prominent = false) }
     }
 }
 
 @Composable
-private fun HomeRecoveryActions(notice: HomeNotice, state: HomeState, actions: HomeActions, prominent: Boolean) {
-    notice.actions.forEachIndexed { index, recovery ->
-        val address = state.selectedAddress
-        val onClick: () -> Unit = when (recovery) {
-            HomeRecovery.BLUETOOTH_SETTINGS -> actions.onOpenBluetooth
-            HomeRecovery.NEARBY_ACCESS -> actions.onOpenSettings
-            HomeRecovery.DEVICE_ACCESS -> actions.onOpenDeviceAccess
-            HomeRecovery.ASSOCIATE, HomeRecovery.RETRY_ASSOCIATION -> { { actions.onAssociateDevice(checkNotNull(address)) } }
-            HomeRecovery.RELOAD_AUDIO -> { { actions.onReloadAudioOptions(checkNotNull(address)) } }
-            HomeRecovery.RETRY_BLUETOOTH -> actions.onRetryBluetooth
-            HomeRecovery.RETRY_PROFILES -> actions.onRetryProfiles
-        }
-        val enabled = when (recovery) {
-            HomeRecovery.ASSOCIATE, HomeRecovery.RETRY_ASSOCIATION, HomeRecovery.RELOAD_AUDIO, HomeRecovery.RETRY_BLUETOOTH -> !state.busy
-            else -> true
-        }
-        if (prominent && index == 0) {
-            Button(onClick, Modifier.heightIn(min = 48.dp), enabled = enabled) {
-                Text(stringResource(recovery.label), Modifier.weight(1f, fill = false), textAlign = TextAlign.Center)
-                if (recovery == HomeRecovery.BLUETOOTH_SETTINGS) {
-                    Spacer(Modifier.width(ButtonDefaults.IconSpacing))
-                    Icon(painterResource(R.drawable.ic_home_external), null, Modifier.size(ButtonDefaults.IconSize))
-                }
+private fun HomeRecoveryAction(recovery: HomeRecovery, state: HomeState, actions: HomeActions, prominent: Boolean) {
+    val address = state.selectedAddress
+    val onClick: () -> Unit = when (recovery) {
+        HomeRecovery.BLUETOOTH_SETTINGS -> actions.onOpenBluetooth
+        HomeRecovery.NEARBY_ACCESS -> actions.onOpenSettings
+        HomeRecovery.DEVICE_ACCESS -> actions.onOpenDeviceAccess
+        HomeRecovery.ASSOCIATE, HomeRecovery.RETRY_ASSOCIATION -> { { actions.onAssociateDevice(checkNotNull(address)) } }
+        HomeRecovery.RELOAD_AUDIO -> { { actions.onReloadAudioOptions(checkNotNull(address)) } }
+        HomeRecovery.RETRY_BLUETOOTH -> actions.onRetryBluetooth
+        HomeRecovery.RETRY_PROFILES -> actions.onRetryProfiles
+    }
+    val enabled = when (recovery) {
+        HomeRecovery.ASSOCIATE, HomeRecovery.RETRY_ASSOCIATION, HomeRecovery.RELOAD_AUDIO, HomeRecovery.RETRY_BLUETOOTH -> !state.busy
+        else -> true
+    }
+    if (prominent) {
+        Button(onClick, Modifier.heightIn(min = 48.dp), enabled = enabled) {
+            Text(stringResource(recovery.label), Modifier.weight(1f, fill = false), textAlign = TextAlign.Center)
+            if (recovery == HomeRecovery.BLUETOOTH_SETTINGS) {
+                Spacer(Modifier.width(ButtonDefaults.IconSpacing))
+                Icon(painterResource(R.drawable.ic_home_external), null, Modifier.size(ButtonDefaults.IconSize))
             }
-        } else {
-            TextButton(onClick, enabled = enabled) { Text(stringResource(recovery.label)) }
         }
+    } else {
+        TextButton(onClick, enabled = enabled) { Text(stringResource(recovery.label)) }
     }
 }
