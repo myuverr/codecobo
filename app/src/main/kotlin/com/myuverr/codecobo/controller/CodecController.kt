@@ -20,6 +20,7 @@ import com.myuverr.codecobo.core.OperationGate
 import com.myuverr.codecobo.core.SubmissionIntent
 import com.myuverr.codecobo.core.SubmissionIntent.ProfileUpdate
 import com.myuverr.codecobo.core.WriteArbiter
+import com.myuverr.codecobo.platform.AdapterState
 import com.myuverr.codecobo.platform.AssociationPreferences
 import com.myuverr.codecobo.platform.BluetoothRepository
 import com.myuverr.codecobo.platform.BluetoothRuntime
@@ -98,8 +99,8 @@ internal class CodecController(
     private var messageId = R.string.controller_reading
     private var detail = ""
 
-    var deviceListKnown = false
-        private set
+    private var deviceListStatus = DeviceListStatus.UNREAD
+    private var readingAudioOptions = false
 
     private fun onBluetoothChanged() {
         if (closed) return
@@ -142,6 +143,9 @@ internal class CodecController(
         probeAuthorizing = saving?.authorizingProbe == true,
         authorization = authorization,
         homeAssociation = homeAssociation.takeIf { homeChecks.target?.address == selected } ?: HomeAssociation.UNCHECKED,
+        deviceListStatus = deviceListStatus,
+        readingAudioOptions = readingAudioOptions,
+        restorePreferencePendingAddress = saving?.takeIf { it.action is SaveAction.RestorePreference }?.address,
     )
 
     private fun emit() {
@@ -162,7 +166,7 @@ internal class CodecController(
 
     fun refreshHomeAssociation() {
         if (closed) return
-        val target = if (homeVisible() && deviceListKnown) state().let { screen ->
+        val target = if (homeVisible() && deviceListStatus.known) state().let { screen ->
             screen.connectedSelection?.let {
                 HomeAssociationChecks.Target(it, screen.shizukuRequested, screen.shizukuRequested && screen.shizukuReady)
             }
@@ -312,6 +316,7 @@ internal class CodecController(
         reads.invalidate()
         selected = address
         snapshot = null
+        readingAudioOptions = true
         probeAssociated = false
         retainOutcome = false
         refresh()
@@ -381,7 +386,14 @@ internal class CodecController(
             return
         }
         if (saving != null || selectingShizuku || profileChanging) return
-        bluetooth.bind()
+        val bindingError = try {
+            bluetooth.bind()
+            null
+        } catch (error: RuntimeException) {
+            describe(error)
+        } catch (error: LinkageError) {
+            describe(error)
+        }
         val probeVersion = arbiter.probeVersion()
         val token = reads.issue()
         val requested = selected
@@ -389,7 +401,7 @@ internal class CodecController(
         worker.execute {
             if (!reads.isCurrent(token) || probeVersion != arbiter.probeVersion()) return@execute
             val connection = bluetooth.connectionGeneration
-            val result = readConnection(requested) { probeVersion == arbiter.probeVersion() }
+            val result = readConnection(requested, bindingError) { probeVersion == arbiter.probeVersion() }
             val report = readProbeReport(result, probeVersion, previousReport)
             main.post {
                 if (closed || !reads.isCurrent(token) || connection != bluetooth.connectionGeneration ||
@@ -419,7 +431,7 @@ internal class CodecController(
     }
 
     private data class ConnectionRead(
-        val devicesKnown: Boolean,
+        val deviceListStatus: DeviceListStatus,
         val devices: List<BluetoothRepository.DeviceInfo>,
         val address: String?,
         val snapshot: BluetoothRepository.Snapshot?,
@@ -427,24 +439,32 @@ internal class CodecController(
         val probeAssociated: Boolean,
     )
 
-    private fun readConnection(requested: String?, learnTag: () -> Boolean): ConnectionRead {
-        var known = false
+    private fun readConnection(requested: String?, bindingError: String?, learnTag: () -> Boolean): ConnectionRead {
+        var listStatus = DeviceListStatus.FAILED
         var found = emptyList<BluetoothRepository.DeviceInfo>()
         var address: String? = null
         var value: BluetoothRepository.Snapshot? = null
         val error = try {
-            // A disabled radio is conclusive; a missing proxy or permission is not.
-            known = bluetooth.hasPermission() && !bluetooth.enabled()
-            found = bluetooth.devices()
-            known = true
+            val adapterState = if (bluetooth.hasPermission()) bluetooth.adapterState() else null
+            listStatus = when {
+                !bluetooth.hasAdapter -> DeviceListStatus.NO_ADAPTER
+                adapterState == AdapterState.OFF -> DeviceListStatus.BLUETOOTH_OFF
+                adapterState == AdapterState.TURNING_OFF || adapterState == AdapterState.TURNING_ON ||
+                    bluetooth.awaitingA2dpProxy -> DeviceListStatus.WAITING_FOR_BLUETOOTH
+                else -> {
+                    // A2DP can also return an empty list on error; only thrown failures are distinguishable here.
+                    found = bluetooth.devices()
+                    DeviceListStatus.READ
+                }
+            }
             address = found.firstOrNull { it.address == requested }?.address
                 ?: (found.firstOrNull { it.active } ?: found.singleOrNull())?.address
             if (address != null) value = bluetooth.readForDisplay(address, learnTag)
             ""
         } catch (error: Exception) {
-            describe(error)
+            bindingError ?: describe(error)
         } catch (error: LinkageError) {
-            describe(error)
+            bindingError ?: describe(error)
         }
         val candidates = value?.takeUnless { it.lastKnown }?.capabilities.orEmpty()
         val associated = if (address != null && candidates.any { it.lhdcBitrateCodec != null }) {
@@ -456,11 +476,11 @@ internal class CodecController(
                 false
             }
         } else false
-        return ConnectionRead(known, found, address, value, error, associated)
+        return ConnectionRead(listStatus, found, address, value, error, associated)
     }
 
     private fun showConnection(result: ConnectionRead) {
-        if (result.devicesKnown) {
+        if (result.deviceListStatus.known) {
             if (selected != result.address) {
                 homeChecks.revokeDispatch()
                 invalidateSave("connection_selection_changed")
@@ -470,7 +490,8 @@ internal class CodecController(
             }
             selected = result.address
         }
-        deviceListKnown = result.devicesKnown
+        deviceListStatus = result.deviceListStatus
+        readingAudioOptions = false
         devices = result.devices
         snapshot = result.snapshot
         probeAssociated = result.probeAssociated

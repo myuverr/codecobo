@@ -78,7 +78,7 @@ class BluetoothRepository(context: Context, private val changed: Runnable) : Aut
     private var activityAddress: String? = null
     private var activityReported = false
     @Volatile private var closed = false
-    private var binding = false
+    @Volatile private var binding = false
 
     private val receiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
@@ -150,18 +150,21 @@ class BluetoothRepository(context: Context, private val changed: Runnable) : Aut
 
     fun enabled(): Boolean = hasPermission() && adapter?.isEnabled == true
 
+    internal val hasAdapter get() = adapter != null
+    internal fun adapterState(): AdapterState? = adapter?.state?.let(AdapterState::from)
+    internal val awaitingA2dpProxy get() = binding && proxy == null
+
     fun bind() {
         val adapter = adapter ?: return
         if (closed || binding || proxy != null || !enabled()) return
-        binding = true
-        val requested = adapter.getProfileProxy(app, object : BluetoothProfile.ServiceListener {
+        val listener = object : BluetoothProfile.ServiceListener {
             override fun onServiceConnected(profile: Int, service: BluetoothProfile) {
-                binding = false
                 if (closed) {
                     adapter.closeProfileProxy(profile, service)
                     return
                 }
                 proxyBinding = ProxyBinding(service as BluetoothA2dp, proxyGeneration + 1)
+                binding = false
                 notifyChanged()
             }
 
@@ -171,8 +174,14 @@ class BluetoothRepository(context: Context, private val changed: Runnable) : Aut
                 invalidateConnection(null)
                 notifyChanged()
             }
-        }, BluetoothProfile.A2DP)
-        if (!requested) binding = false
+        }
+        binding = true
+        var requested = false
+        try {
+            requested = adapter.getProfileProxy(app, listener, BluetoothProfile.A2DP)
+        } finally {
+            if (!requested) binding = false
+        }
     }
 
     fun devices(): List<DeviceInfo> {

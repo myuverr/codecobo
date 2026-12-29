@@ -7,6 +7,7 @@ import com.myuverr.codecobo.core.*
 import com.myuverr.codecobo.platform.BluetoothRepository.DeviceInfo
 import com.myuverr.codecobo.platform.BluetoothRepository.Snapshot
 import com.myuverr.codecobo.platform.ProfileFacts
+import com.myuverr.codecobo.platform.ProfileObservation
 import com.myuverr.codecobo.core.LhdcProbeStatus.*
 import org.junit.Assert.*
 import org.junit.Test
@@ -141,7 +142,7 @@ class HomeLhdcOptionsTest {
             shizukuReady = false, messageId = 0, operationFailure = ScreenState.OperationFailure.NONE,
             detail = "", editorRevision = 0, savePending = false, submissionFeedback = null,
         )
-        val state = HomeState(screen, ProfileFacts(emptyList(), false))
+        val state = HomeState(screen, ProfileObservation(ProfileFacts(emptyList(), false)))
         assertEquals(current.id, state.selectedCodecId)
         assertTrue(state.showProbeIntro)
         assertTrue(state.canOpenProbe) // Association is not a requirement for opening the sheet.

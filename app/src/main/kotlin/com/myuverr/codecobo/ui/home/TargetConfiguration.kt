@@ -60,7 +60,6 @@ internal fun PendingTarget(state: HomeState, names: Map<CodecId, String>) {
 
 @Composable
 internal fun TargetConfiguration(state: HomeState, actions: HomeActions, names: Map<CodecId, String>) {
-    if (state.connection == null) return
     val resources = LocalResources.current
     val audio = AudioText(resources)
     val codecs = state.codecIds.map { id ->

@@ -14,6 +14,7 @@ import com.myuverr.codecobo.core.CodecRequest
 import com.myuverr.codecobo.core.SubmissionIntent
 import com.myuverr.codecobo.core.LhdcReportRevision
 import com.myuverr.codecobo.platform.ProfileFacts
+import com.myuverr.codecobo.platform.ProfileObservation
 import java.io.Serializable
 
 internal class HomeViewModel(private val savedState: SavedStateHandle) : ViewModel() {
@@ -51,22 +52,23 @@ internal class HomeViewModel(private val savedState: SavedStateHandle) : ViewMod
         publish(HomeState(draft = draft))
     }
 
-    fun updateSources(screen: ScreenState, devicesKnown: Boolean, facts: ProfileFacts?) {
+    fun updateSources(screen: ScreenState, profiles: ProfileObservation) {
         if (screen.probeInProgress) {
             val previous = state.screen?.takeIf { it.selectedAddress == screen.selectedAddress }
             val frozen = screen.copy(devices = previous?.devices ?: screen.devices, snapshot = previous?.snapshot,
+                deviceListStatus = previous?.deviceListStatus ?: screen.deviceListStatus,
                 probeReport = previous?.probeReport ?: screen.probeReport)
-            publish(state.copy(screen = frozen, facts = state.facts ?: facts))
+            publish(state.copy(screen = frozen, profiles = profiles))
             return
         }
         // An empty list before A2DP discovery is not a confirmed device change.
-        val draft = if (devicesKnown) {
+        val draft = if (screen.devicesKnown) {
             val revision = screen.editorRevision
             val invalidated = editorRevision != null && editorRevision != revision
             editorRevision = revision
-            reconcileDraft(screen, facts, invalidated)
+            reconcileDraft(screen, profiles.facts, invalidated)
         } else state.draft
-        publish(HomeState(screen, facts, draft))
+        publish(HomeState(screen, profiles, draft))
     }
 
     private fun reconcileDraft(screen: ScreenState, facts: ProfileFacts?, invalidated: Boolean): HomeDraft {
@@ -141,8 +143,8 @@ internal class HomeViewModel(private val savedState: SavedStateHandle) : ViewMod
     }
 
     fun setRestore(enabled: Boolean) {
-        if (state.busy || state.changingDevice) return
-        val address = state.selectedAddress ?: return
+        if (!state.canEditRestore) return
+        val address = checkNotNull(state.selectedAddress)
         val savedEnabled = state.saved?.enabled == true
         val restore = if (enabled == savedEnabled) null else RestoreDraft(address, enabled)
         changeDraft(state.draft.copy(restore = restore))

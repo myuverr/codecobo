@@ -91,6 +91,8 @@ internal fun AppNavigation(
     onHomeOccluded: () -> Unit,
     onAssociateDevice: (String) -> Unit,
     onReloadAudioOptions: (String) -> Unit,
+    onRetryBluetooth: () -> Unit,
+    onRetryProfiles: () -> Unit,
     onSubmit: (HomeSubmission) -> Unit,
     onOpenBluetooth: () -> Unit,
     onOpenProbe: (String) -> Unit,
@@ -124,11 +126,13 @@ internal fun AppNavigation(
     }
 
     val homeActions = remember(home, backStack, onSelectDevice, onAssociateDevice, onReloadAudioOptions, onOpenBluetooth,
-        onOpenProbe, onDismissProbeIntro, onHomeOccluded) {
+        onOpenProbe, onDismissProbeIntro, onHomeOccluded, onRetryBluetooth, onRetryProfiles) {
         HomeActions(
             onDeviceSelected = { address -> if (home.selectDevice(address)) onSelectDevice(address) },
             onAssociateDevice = onAssociateDevice,
             onReloadAudioOptions = onReloadAudioOptions,
+            onRetryBluetooth = onRetryBluetooth,
+            onRetryProfiles = onRetryProfiles,
             onCodecSelected = home::selectCodec,
             onParameterSelected = home::selectParameter,
             onOpenBluetooth = onOpenBluetooth,
@@ -206,7 +210,7 @@ internal fun AppNavigation(
                                 }
                             }
                             if (showingTabs) {
-                                val showAction = selectedTab == TopLevelPage.CONTROL && homeState.canShowEditor
+                                val showAction = selectedTab == TopLevelPage.CONTROL && homeState.showsSubmit
                                 AppNavigationBar(
                                     selected = selectedTab,
                                     showAction = showAction,

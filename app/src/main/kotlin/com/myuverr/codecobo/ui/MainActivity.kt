@@ -127,6 +127,8 @@ internal class MainActivity : ComponentActivity(), LibraryPanel.Actions, Setting
                 onHomeOccluded = controller::homeOccluded,
                 onAssociateDevice = controller::retryHomeAssociation,
                 onReloadAudioOptions = controller::reloadAudioOptions,
+                onRetryBluetooth = controller::refresh,
+                onRetryProfiles = ::retryProfiles,
                 onSubmit = ::submit,
                 onOpenBluetooth = ::openBluetooth,
                 onOpenProbe = ::openProbe,
@@ -143,9 +145,9 @@ internal class MainActivity : ComponentActivity(), LibraryPanel.Actions, Setting
 
     private fun render(state: ScreenState) {
         if (closed) return
-        probe.reconcileSelection(state, controller.deviceListKnown)
-        home.updateSources(state, devicesKnown = controller.deviceListKnown, facts = profileFacts.value.facts)
-        library.render(state, controller.deviceListKnown)
+        probe.reconcileSelection(state, state.devicesKnown)
+        home.updateSources(state, profileFacts.value)
+        library.render(state, state.devicesKnown)
         settings.render(state)
         if (::notificationControl.isInitialized) settings.renderNotification(notificationControl.state())
         val authorization = state.authorization
@@ -199,9 +201,14 @@ internal class MainActivity : ComponentActivity(), LibraryPanel.Actions, Setting
     }
 
     override fun refreshManagement() {
-        if (profileFacts.value.readFailed) ProfileStore(this).facts()
+        retryProfiles()
         management.refresh()
     }
+
+    private fun retryProfiles() {
+        if (profileFacts.value.readFailed) ProfileStore(this).facts()
+    }
+
     override fun mode(enabled: Boolean) = controller.setShizukuMode(enabled)
     override fun notification(enabled: Boolean) = notificationControl.setEnabled(enabled)
 

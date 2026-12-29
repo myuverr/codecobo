@@ -47,9 +47,7 @@ internal fun DeviceSelector(state: HomeState, modifier: Modifier = Modifier, onC
         },
         supportingContent = supporting,
         trailingContent = {
-            Icon(painterResource(R.drawable.ic_home_expand),
-                if (selected == null) stringResource(R.string.home_select_connected) else null,
-                Modifier.size(16.dp), tint = colors.onSurfaceVariant)
+            Icon(painterResource(R.drawable.ic_home_expand), null, Modifier.size(16.dp), tint = colors.onSurfaceVariant)
         },
         content = {
             Text(selected?.name ?: stringResource(R.string.home_select_device))
@@ -90,7 +88,7 @@ internal fun RestorePreference(state: HomeState, onRestoreChanged: (Boolean) -> 
         }
 
         Switch(
-            checked = state.restoreEnabled, enabled = !state.busy && !state.changingDevice,
+            checked = state.restoreEnabled, enabled = state.canEditRestore,
             onCheckedChange = onRestoreChanged,
             modifier = Modifier.testTag("auto-restore").semantics {
                 contentDescription = description

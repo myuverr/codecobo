@@ -29,6 +29,9 @@ internal data class ScreenState(
     val probeAuthorizing: Boolean = false,
     val authorization: Authorization = Authorization.IDLE,
     val homeAssociation: HomeAssociation = HomeAssociation.UNCHECKED,
+    val deviceListStatus: DeviceListStatus = DeviceListStatus.UNREAD,
+    val readingAudioOptions: Boolean = false,
+    val restorePreferencePendingAddress: String? = null,
 ) {
     enum class Authorization(@StringRes val failureMessage: Int = 0) {
         IDLE, REQUESTING,
@@ -39,6 +42,7 @@ internal data class ScreenState(
 
     enum class OperationFailure { NONE, RESTORE, PROFILE, PROFILE_CHANGED }
 
+    val devicesKnown get() = deviceListStatus.known
     val connectedSelection: String? get() = selectedAddress.takeIf { bluetoothPermission && hasSelectedDevice(it) }
     val canEdit: Boolean get() = !busy && connectedSelection != null && !snapshot?.capabilities.isNullOrEmpty()
 
@@ -61,6 +65,10 @@ internal data class ScreenState(
             else -> ProbeReadiness.ASSOCIATION_REQUIRED
         }
     }
+}
+
+internal enum class DeviceListStatus(val known: Boolean = false) {
+    UNREAD, WAITING_FOR_BLUETOOTH, BLUETOOTH_OFF(true), NO_ADAPTER(true), READ(true), FAILED,
 }
 
 internal enum class HomeAssociation { UNCHECKED, REQUIRED, REQUESTING, PAUSED, FAILED, ASSOCIATED }

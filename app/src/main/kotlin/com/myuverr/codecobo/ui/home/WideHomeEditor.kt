@@ -35,8 +35,7 @@ internal fun WideHomeEditor(
             FloatingScrollContent(navigationClearance + 16.dp) {
                 Column(Modifier.weight(.36f).fillMaxHeight().verticalScroll(rememberScrollState())
                     .padding(bottom = navigationClearance + 16.dp).testTag("readout-pane")) {
-                    if (state.selectedDevice != null) ActualOutputCard(state)
-                    PendingTarget(state, names)
+                    HomeReadout(state, actions, names)
                 }
             }
             Box(Modifier.weight(.64f).fillMaxHeight().testTag("parameter-pane")) {
