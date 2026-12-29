@@ -23,6 +23,7 @@ internal data class HomeState(
 
     val snapshot get() = connection?.snapshot
     val actual get() = snapshot?.actual
+    val currentOutput get() = actual.takeUnless { snapshot?.lastKnown == true }
     val capabilities get() = snapshot?.capabilities.orEmpty()
     val codecIds = capabilities.map { it.id }.distinctBy { it.key }
     val probeReport = connection?.probeReport?.takeIf { it.revision.address == selectedAddress }
@@ -44,7 +45,7 @@ internal data class HomeState(
     val restoreEnabled get() = restoreDraft ?: (saved?.enabled == true)
     val restorePending get() = restoreDraft != null && restoreDraft != (saved?.enabled == true)
     val request = if (draftAttached) parameters.request() else null
-    val submission = SubmissionIntent.choose(request, actual, saved,
+    val submission = SubmissionIntent.choose(request, currentOutput, saved,
         audioEdit = parameters.hasAudioIntent, restoreEdit = restoreDraft, targetLhdc = parameters.lhdcCodec)
     val canSubmit get() = !changingDevice && !busy && connection?.connectedSelection != null && submission != null
 

@@ -69,9 +69,23 @@ class SubmissionIntentTest {
     }
 
     @Test
-    fun missingTargetOrActualOutputCannotAuthorizeSavingAudio() {
+    fun missingTargetCannotAuthorizeSavingAudio() {
         assertNull(choose(null, aac48State, null, audioEdit = false, restoreEdit = true))
-        assertNull(choose(aac48Request, null, null, audioEdit = true, restoreEdit = true))
+    }
+
+    @Test
+    fun unknownOutputDoesNotMakeAValidAudioEditAnUnchangedTarget() {
+        assertEquals(SubmissionIntent(true, SAVE_TARGET),
+            choose(aac48Request, null, null, audioEdit = true, restoreEdit = true))
+        assertEquals(SubmissionIntent(true),
+            choose(aac48Request, null, saved, audioEdit = true, restoreEdit = null))
+    }
+
+    @Test
+    fun restoreOnlyWithUnknownOutputCanVerifyAndSaveButCannotWriteAudio() {
+        assertEquals(SubmissionIntent(false, SAVE_TARGET),
+            choose(aac48Request, null, null, audioEdit = false, restoreEdit = true))
+        assertNull(choose(aac48Request, null, saved, audioEdit = false, restoreEdit = null))
     }
 
     // These targets are identified by their id, so no capability supplies an LHDC bitrate codec.

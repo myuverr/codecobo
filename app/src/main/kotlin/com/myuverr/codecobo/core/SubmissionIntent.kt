@@ -24,8 +24,9 @@ data class SubmissionIntent(val applies: Boolean, val profile: ProfileUpdate = P
             val savedEnabled = saved?.enabled == true
             val restoreChanged = restoreEdit != null && restoreEdit != savedEnabled
             val restoreOn = restoreEdit ?: savedEnabled
-            val apply = audioEdit && target != null && actual != null && !CodecRules.matches(target, actual)
-            val save = restoreOn && (audioEdit || restoreChanged) && target != null && actual != null &&
+            // A restore-only edit still needs readback, but does not authorize changing audio.
+            val apply = audioEdit && target != null && !CodecRules.matches(target, actual)
+            val save = restoreOn && (audioEdit || restoreChanged) && target != null &&
                 (saved?.enabled != true || CodecRules.needsSave(target, actual, saved.request, targetLhdc))
             val profile = when {
                 restoreEdit == false && savedEnabled -> ProfileUpdate.DISABLE_RESTORE

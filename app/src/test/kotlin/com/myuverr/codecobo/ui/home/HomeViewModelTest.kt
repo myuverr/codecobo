@@ -925,6 +925,39 @@ class HomeViewModelTest {
     }
 
     @Test
+    fun anExplicitTargetMatchingTheLastReportStillNeedsSubmission() {
+        val viewModel = HomeViewModel(SavedStateHandle())
+        viewModel.updateSources(screen(), true, noProfiles)
+        viewModel.select(ParameterValues::sampleRate, aac48Request.sampleRate)
+        viewModel.updateSources(screen(snapshot = Snapshot(aac48State, aacCapabilities, lastKnown = true)), true, noProfiles)
+
+        assertEquals(aac48Request, viewModel.state.request)
+        assertNull(viewModel.state.parameters.sampleRate.observed)
+        assertFalse(viewModel.state.showCompletedPackage)
+        val submission = viewModel.submission() as HomeSubmission.Submit
+        assertEquals(SubmissionIntent(true), submission.intent)
+
+        val device = FakeDevice(aac48State)
+        val result = ManualSubmission(device.clock.engine).execute(device, submission.request, submission.intent) { true }
+        assertEquals(ManualSubmission.Path.ALREADY_MATCHED, result.path)
+        assertTrue(device.writes.isEmpty())
+    }
+
+    @Test
+    fun enablingRestoreFromTheLastReportDoesNotAuthorizeWritingBluetooth() {
+        val viewModel = HomeViewModel(SavedStateHandle())
+        viewModel.updateSources(screen(snapshot = Snapshot(aac48State, aacCapabilities, lastKnown = true)), true, noProfiles)
+        viewModel.setRestore(true)
+
+        assertEquals(HomeSubmission.Submit(aac48Request, SubmissionIntent(false, SAVE_TARGET)), viewModel.submission())
+        val submission = viewModel.submission() as HomeSubmission.Submit
+        val device = FakeDevice(aac44State)
+        val result = ManualSubmission(device.clock.engine).execute(device, submission.request, submission.intent) { true }
+        assertEquals(ManualSubmission.Path.SAVE_ONLY_OUTPUT_CHANGED, result.path)
+        assertTrue(device.writes.isEmpty())
+    }
+
+    @Test
     fun capturedQualityKeepsTheSaveReceiptOnlyWhileActualStillMatches() {
         val id = CodecId.Legacy(4)
         val request = CodecRequest(id, 2, 1, 2)
