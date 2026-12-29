@@ -49,7 +49,7 @@ internal data class HomeState(
     val hasDeviceContent get() = snapshot != null || showsRestorePreference
 
     val submission = if (facts != null) SubmissionIntent.choose(request, currentOutput, saved,
-        audioEdit = parameters.hasAudioIntent, restoreEdit = restoreDraft, targetLhdc = parameters.lhdcCodec) else null
+        targetIntent = parameters.targetIntent, restoreEdit = restoreDraft, targetLhdc = parameters.lhdcCodec) else null
     val canSubmit get() = !changingDevice && !busy && screen?.connectedSelection != null && submission != null
     val showsSubmit get() = hasAudioOptions || showsRestorePreference || submitting || showCompletedPackage
 

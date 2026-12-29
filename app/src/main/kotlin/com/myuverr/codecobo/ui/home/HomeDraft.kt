@@ -37,6 +37,6 @@ internal data class RestoreDraft(val address: String, val enabled: Boolean) : Se
 
 internal data class SavedDraft(val address: String, val request: CodecRequest) : Serializable {
     val target get() = HomeEditor(address, request.id, request.sampleRate,
-        request.bitsPerSample, request.channelMode, request.ldacPolicy)
+        request.bitsPerSample, request.channelMode, request.ldacPolicy, audioChanges = HomeEditor.Choice.entries.toSet())
         .withLhdcLevel(request.lhdcQuality?.level, request.id)
 }

@@ -531,9 +531,22 @@ class HomeViewModelTest {
         assertFalse(viewModel.state.canSubmit)
         assertNull(viewModel.submission())
 
+        viewModel.select(ParameterValues::sampleRate, aac48Request.sampleRate)
+        assertEquals(SubmissionIntent(true), viewModel.state.submission)
         viewModel.select(ParameterValues::sampleRate, aac44State.sampleRate)
         val request = aac48Request.copy(sampleRate = aac44State.sampleRate)
         assertTrue(viewModel.state.canSubmit)
+        assertEquals(HomeSubmission.Submit(request, SubmissionIntent(false, SAVE_TARGET)), viewModel.submission())
+
+        val lastReport = Snapshot(aac44State, aacCapabilities, lastKnown = true)
+        viewModel.updateSources(screen(snapshot = lastReport), true, profiles)
+        val submission = viewModel.submission() as HomeSubmission.Submit
+        val device = FakeDevice(aac48State)
+        val result = ManualSubmission(device.clock.engine).execute(device, submission.request, submission.intent) { true }
+        assertEquals(ManualSubmission.Path.SAVE_ONLY_OUTPUT_CHANGED, result.path)
+        assertTrue(device.writes.isEmpty())
+
+        viewModel.updateSources(screen(), true, profiles)
         assertEquals(HomeSubmission.Submit(request, SubmissionIntent(false, SAVE_TARGET)), viewModel.submission())
     }
 
@@ -803,15 +816,14 @@ class HomeViewModelTest {
         val viewModel = HomeViewModel(SavedStateHandle())
         viewModel.updateSources(screen(snapshot = Snapshot(aac44State, rows)), true, noProfiles)
 
-        val editor = viewModel.state.editor
         viewModel.selectCodec(ldac)
-        assertEquals(editor.copy(codecId = ldac), viewModel.state.editor)
+        assertFalse(viewModel.state.parameters.ldacPolicy.hasEdit)
         assertEquals(LdacQuality.QUALITY, viewModel.state.parameters.ldacPolicy.selected)
         assertEquals(HomeSubmission.Submit(CodecRequest(ldac, 2, 1, 2, ldacPolicy = LdacQuality.QUALITY),
             SubmissionIntent(true)), viewModel.submission())
 
         viewModel.selectCodec(v5)
-        assertEquals(editor.copy(codecId = v5), viewModel.state.editor)
+        assertFalse(viewModel.state.parameters.lhdcLevel.hasEdit)
         assertEquals(0, viewModel.state.parameters.lhdcLevel.selected)
         assertEquals(HomeSubmission.Submit(CodecRequest(v5, 2, 1, 2, lhdcQuality = LhdcQuality(LhdcCodec.V5, 0)),
             SubmissionIntent(true)), viewModel.submission())
@@ -1061,22 +1073,26 @@ class HomeViewModelTest {
     }
 
     @Test
-    fun anExplicitTargetMatchingTheLastReportStillNeedsSubmission() {
+    fun consciouslyChoosingTheLastReportedValueCanWriteAndVerifyACompleteTarget() {
         val viewModel = HomeViewModel(SavedStateHandle())
-        viewModel.updateSources(screen(), true, noProfiles)
-        viewModel.select(ParameterValues::sampleRate, aac48Request.sampleRate)
-        viewModel.updateSources(screen(snapshot = Snapshot(aac48State, aacCapabilities, lastKnown = true)), true, noProfiles)
+        val lastReport = Snapshot(aac48State, aacCapabilities, lastKnown = true)
+        viewModel.updateSources(screen(snapshot = lastReport), true, noProfiles)
+        assertNull(viewModel.submission())
 
-        assertEquals(aac48Request, viewModel.state.request)
-        assertNull(viewModel.state.parameters.sampleRate.observed)
-        assertFalse(viewModel.state.showCompletedPackage)
+        viewModel.select(ParameterValues::sampleRate, aac48Request.sampleRate)
+        viewModel.updateSources(screen(snapshot = Snapshot(aac48State, aacCapabilities)), true, noProfiles)
+        assertNull(viewModel.submission())
+        viewModel.updateSources(screen(snapshot = lastReport), true, noProfiles)
         val submission = viewModel.submission() as HomeSubmission.Submit
+        assertEquals(aac48Request, submission.request)
         assertEquals(SubmissionIntent(true), submission.intent)
 
-        val device = FakeDevice(aac48State)
+        val device = FakeDevice(aac44State)
+        device.clock.afterWait = { device.actual = aac48State }
         val result = ManualSubmission(device.clock.engine).execute(device, submission.request, submission.intent) { true }
-        assertEquals(ManualSubmission.Path.ALREADY_MATCHED, result.path)
-        assertTrue(device.writes.isEmpty())
+        assertEquals(ManualSubmission.Path.APPLY_ENGINE, result.path)
+        assertEquals(ApplyEngine.Status.VERIFIED, result.outcome.status)
+        assertEquals(listOf(aac48Request), device.writes)
     }
 
     @Test

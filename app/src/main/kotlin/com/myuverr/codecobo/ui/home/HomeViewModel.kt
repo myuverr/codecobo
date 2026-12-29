@@ -121,8 +121,8 @@ internal class HomeViewModel(private val savedState: SavedStateHandle) : ViewMod
 
     fun selectCodec(id: CodecId) = edit {
         val target = state.capabilities.firstOrNull { it.id.key == id.key } ?: return@edit this
-        if (target.id.key == codecId?.key) return@edit this
         val switched = copy(codecId = target.id, implicitParameterCodec = null)
+            .authorize(HomeEditor.Choice.CODEC, target.id.key != state.observedCodecId)
         if (target.lhdcBitrateCodec != null && lhdcLevel != null) switched.withLhdcLevel(lhdcLevel, target.id)
         else switched
     }
@@ -174,7 +174,7 @@ internal class HomeViewModel(private val savedState: SavedStateHandle) : ViewMod
 
     companion object {
         // AndroidX restores the entire handle for this key. Bump it when the saved draft becomes incompatible.
-        const val SavedDraftViewModelKey = "codecobo.home.v4"
+        const val SavedDraftViewModelKey = "codecobo.home.v5"
 
         private const val ConsentKey = "home_launched_consent"
         private const val DraftKey = "draft"

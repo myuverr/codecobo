@@ -9,6 +9,7 @@ package com.myuverr.codecobo.core
  */
 data class SubmissionIntent(val applies: Boolean, val profile: ProfileUpdate = ProfileUpdate.NONE) {
     enum class ProfileUpdate { NONE, SAVE_TARGET, DISABLE_RESTORE }
+    enum class TargetIntent { FOLLOW_OUTPUT, SAVE_SELECTED, CHANGE_OUTPUT }
 
     val saves get() = profile == ProfileUpdate.SAVE_TARGET
 
@@ -17,7 +18,7 @@ data class SubmissionIntent(val applies: Boolean, val profile: ProfileUpdate = P
             target: CodecRequest?,
             actual: CodecState?,
             saved: DeviceProfile?,
-            audioEdit: Boolean,
+            targetIntent: TargetIntent,
             restoreEdit: Boolean?,
             targetLhdc: LhdcCodec?,
         ): SubmissionIntent? {
@@ -25,8 +26,8 @@ data class SubmissionIntent(val applies: Boolean, val profile: ProfileUpdate = P
             val restoreChanged = restoreEdit != null && restoreEdit != savedEnabled
             val restoreOn = restoreEdit ?: savedEnabled
             // A restore-only edit still needs readback, but does not authorize changing audio.
-            val apply = audioEdit && target != null && !CodecRules.matches(target, actual)
-            val save = restoreOn && (audioEdit || restoreChanged) && target != null &&
+            val apply = targetIntent == TargetIntent.CHANGE_OUTPUT && target != null && !CodecRules.matches(target, actual)
+            val save = restoreOn && (targetIntent != TargetIntent.FOLLOW_OUTPUT || restoreChanged) && target != null &&
                 (saved?.enabled != true || CodecRules.needsSave(target, actual, saved.request, targetLhdc))
             val profile = when {
                 restoreEdit == false && savedEnabled -> ProfileUpdate.DISABLE_RESTORE
