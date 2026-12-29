@@ -20,7 +20,6 @@ import com.myuverr.codecobo.core.OperationGate
 import com.myuverr.codecobo.core.SubmissionIntent
 import com.myuverr.codecobo.core.SubmissionIntent.ProfileUpdate
 import com.myuverr.codecobo.core.WriteArbiter
-import com.myuverr.codecobo.platform.A2dpProxy
 import com.myuverr.codecobo.platform.AdapterState
 import com.myuverr.codecobo.platform.AssociationPreferences
 import com.myuverr.codecobo.platform.BluetoothRepository
@@ -52,6 +51,8 @@ import kotlinx.coroutines.launch
 internal fun BluetoothRepository.Snapshot.confirmFinalTarget(target: CodecRequest): CodecRequest? =
     if (direct) CodecRules.confirmedRequest(target, actual) else null
 
+private const val ProxyDeliveryBudgetMillis = 15_000L
+
 /** Owns connection and operation state on the main thread and Bluetooth work on a single worker. */
 internal class CodecController(
     context: Context,
@@ -64,7 +65,11 @@ internal class CodecController(
     private val main = Handler(Looper.getMainLooper())
     private val worker = Executors.newSingleThreadExecutor()
     private val operations = OperationGate()
-    private val reads = OperationGate()
+    private val reads = HomeConnectionReads(
+        scheduleDeadline = { main.postDelayed(it, ProxyDeliveryBudgetMillis) },
+        cancelDeadline = main::removeCallbacks,
+        timedOut = ::emit,
+    )
     private val app = context.applicationContext
     private val shizukuSelection = ShizukuSelection(app)
     private val profiles = ProfileStore(context)
@@ -101,8 +106,7 @@ internal class CodecController(
     private var detail = ""
 
     private var deviceListStatus = DeviceListStatus.UNREAD
-    private var connectionReadToken: Long? = null
-    private val readingAudioOptions get() = selected != null && connectionReadToken?.let(reads::isCurrent) == true
+    private val readingAudioOptions get() = selected != null && reads.inProgress
 
     private fun onBluetoothChanged() {
         if (closed) return
@@ -145,7 +149,7 @@ internal class CodecController(
         probeAuthorizing = saving?.authorizingProbe == true,
         authorization = authorization,
         homeAssociation = homeAssociation.takeIf { homeChecks.target?.address == selected } ?: HomeAssociation.UNCHECKED,
-        deviceListStatus = deviceListStatus,
+        deviceListStatus = reads.listStatus(deviceListStatus),
         readingAudioOptions = readingAudioOptions,
         restorePreferencePendingAddress = saving?.takeIf { it.action is SaveAction.RestorePreference }?.address,
     )
@@ -378,7 +382,11 @@ internal class CodecController(
         refreshHomeAssociation()
     }
 
-    fun refresh() {
+    fun refresh() = refresh(retry = false)
+
+    fun retryBluetooth() = refresh(retry = true)
+
+    private fun refresh(retry: Boolean) {
         if (closed) return
         val arbiter = WriteArbiter.SHARED
         if (arbiter.probing()) {
@@ -390,6 +398,7 @@ internal class CodecController(
             return
         }
         if (saving != null || selectingShizuku || profileChanging) return
+        val token = reads.start(retry) ?: return
         val bindingError = try {
             bluetooth.bind()
             null
@@ -399,27 +408,31 @@ internal class CodecController(
             describe(error)
         }
         val probeVersion = arbiter.probeVersion()
-        val token = reads.issue()
-        connectionReadToken = token
         val requested = selected
         val previousReport = reportRead
         worker.execute {
-            if (!reads.isCurrent(token) || probeVersion != arbiter.probeVersion()) return@execute
+            if (!reads.isCurrent(token)) return@execute
+            if (probeVersion != arbiter.probeVersion()) {
+                main.post { if (!closed && reads.finish(token)) emit() }
+                return@execute
+            }
             val connection = bluetooth.connectionGeneration
             val result = readConnection(requested, bindingError) { probeVersion == arbiter.probeVersion() }
             val report = readProbeReport(result, probeVersion, previousReport)
             main.post {
-                if (closed || !reads.isCurrent(token) || connection != bluetooth.connectionGeneration ||
-                    probeVersion != arbiter.probeVersion()) return@post
+                if (closed || !reads.finish(token)) return@post
+                if (connection != bluetooth.connectionGeneration || probeVersion != arbiter.probeVersion()) {
+                    emit()
+                    return@post
+                }
                 // Unfreeze the editor with the same readback that supplies its new options.
                 reportRead = report
                 probeReadingBack = false
                 observedConnection = connection
-                connectionReadToken = null
                 showConnection(result)
             }
         }
-        if (requested != null && snapshot?.capabilities.isNullOrEmpty()) emit()
+        if (!deviceListStatus.known || (requested != null && snapshot?.capabilities.isNullOrEmpty())) emit()
     }
 
     private data class ReportRead(val address: String, val version: Long, val report: LhdcProbeReport?)
@@ -452,14 +465,14 @@ internal class CodecController(
         var address: String? = null
         var value: BluetoothRepository.Snapshot? = null
         val error = try {
-            val adapterState = if (bluetooth.hasPermission()) bluetooth.adapterState() else null
-            val proxyWait = bluetooth.a2dpWait
+            val nearby = bluetooth.hasPermission()
+            val adapterState = if (nearby) bluetooth.adapterState() else null
             listStatus = when {
                 !bluetooth.hasAdapter -> DeviceListStatus.NO_ADAPTER
                 adapterState == AdapterState.OFF -> DeviceListStatus.BLUETOOTH_OFF
-                adapterState == AdapterState.TURNING_OFF || adapterState == AdapterState.TURNING_ON ||
-                    proxyWait == A2dpProxy.Wait.WAITING -> DeviceListStatus.WAITING_FOR_BLUETOOTH
-                proxyWait == A2dpProxy.Wait.RESTART_REQUIRED -> DeviceListStatus.PROXY_TIMED_OUT
+                adapterState == AdapterState.TURNING_OFF || adapterState == AdapterState.TURNING_ON ->
+                    DeviceListStatus.WAITING_FOR_BLUETOOTH
+                nearby && bluetooth.awaitingA2dpDelivery -> DeviceListStatus.WAITING_FOR_PROXY
                 else -> {
                     // A2DP can also return an empty list on error; only thrown failures are distinguishable here.
                     found = bluetooth.devices()
@@ -500,11 +513,12 @@ internal class CodecController(
             selected = result.address
         }
         deviceListStatus = result.deviceListStatus
+        reads.observeProxyWait(deviceListStatus == DeviceListStatus.WAITING_FOR_PROXY)
         devices = result.devices
         snapshot = result.snapshot
         probeAssociated = result.probeAssociated
         when {
-            result.error.isNotEmpty() || result.deviceListStatus == DeviceListStatus.PROXY_TIMED_OUT -> {
+            result.error.isNotEmpty() -> {
                 // Preserve the completed result when a later refresh fails.
                 if (!retainOutcome) {
                     messageId = R.string.controller_read_failed
@@ -513,7 +527,8 @@ internal class CodecController(
                     detail += "\nRead details: ${result.error}"
                 }
             }
-            result.deviceListStatus == DeviceListStatus.WAITING_FOR_BLUETOOTH -> {
+            deviceListStatus == DeviceListStatus.WAITING_FOR_BLUETOOTH ||
+                deviceListStatus == DeviceListStatus.WAITING_FOR_PROXY -> {
                 if (!retainOutcome) {
                     messageId = R.string.controller_reading
                     detail = ""
@@ -1033,6 +1048,7 @@ internal class CodecController(
         homeChecks.revokeDispatch()
         operations.invalidate()
         reads.invalidate()
+        reads.observeProxyWait(false)
         releaseSave()
         homeScope.cancel()
         associationAccess.clearRequest()

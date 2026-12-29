@@ -6,6 +6,7 @@ import androidx.annotation.StringRes
 import com.myuverr.codecobo.R
 import com.myuverr.codecobo.controller.DeviceListStatus
 import com.myuverr.codecobo.controller.HomeAssociation
+import com.myuverr.codecobo.platform.ProfileObservation
 
 internal data class HomeNotice(
     @StringRes val title: Int,
@@ -32,12 +33,11 @@ internal val HomeState.deviceNotice: HomeNotice?
             R.string.home_permission_title, R.string.home_permission_hint, HomeRecovery.NEARBY_ACCESS,
         )
         if (!hasConnectedDevices) return when (connection.deviceListStatus) {
-            DeviceListStatus.UNREAD, DeviceListStatus.WAITING_FOR_BLUETOOTH ->
+            DeviceListStatus.UNREAD, DeviceListStatus.READING, DeviceListStatus.WAITING_FOR_BLUETOOTH, DeviceListStatus.WAITING_FOR_PROXY ->
                 HomeNotice(R.string.home_loading_title, reading = true)
             DeviceListStatus.FAILED -> HomeNotice(R.string.home_devices_read_failed, action = HomeRecovery.RETRY_BLUETOOTH)
-            DeviceListStatus.PROXY_TIMED_OUT -> HomeNotice(
-                R.string.home_devices_read_failed, R.string.home_restart_bluetooth, HomeRecovery.BLUETOOTH_SETTINGS,
-            )
+            DeviceListStatus.PROXY_TIMED_OUT ->
+                HomeNotice(R.string.home_bluetooth_audio_not_ready, action = HomeRecovery.BLUETOOTH_SETTINGS)
             DeviceListStatus.BLUETOOTH_OFF -> HomeNotice(R.string.home_bluetooth_off, action = HomeRecovery.BLUETOOTH_SETTINGS)
             DeviceListStatus.NO_ADAPTER -> HomeNotice(R.string.home_bluetooth_unavailable)
             DeviceListStatus.READ -> HomeNotice(R.string.home_disconnected, action = HomeRecovery.BLUETOOTH_SETTINGS)
@@ -73,13 +73,7 @@ internal val HomeState.profileNotice: HomeNotice?
     get() = when {
         screen?.connectedSelection == null || facts != null -> null
         profiles.readFailed -> HomeNotice(R.string.home_profiles_read_failed, action = HomeRecovery.RETRY_PROFILES)
-        hasAudioOptions -> HomeNotice(R.string.home_profiles_loading, reading = true)
+        profiles == ProfileObservation.Reading || hasAudioOptions ->
+            HomeNotice(R.string.home_profiles_loading, reading = true)
         else -> null
-    }
-
-/** An empty viewport offers recovery for the workbench first; profile status has its own place once there is content. */
-internal val HomeState.emptyNotice: HomeNotice?
-    get() {
-        val device = deviceNotice
-        return if (device?.action != null || device?.reading == true) device else profileNotice ?: device
     }

@@ -10,7 +10,7 @@ import com.myuverr.codecobo.platform.ProfileObservation
 
 internal data class HomeState(
     val screen: ScreenState? = null,
-    val profiles: ProfileObservation = ProfileObservation(),
+    val profiles: ProfileObservation = ProfileObservation.Unread,
     val draft: HomeDraft = HomeDraft(),
 ) {
     val facts get() = profiles.facts

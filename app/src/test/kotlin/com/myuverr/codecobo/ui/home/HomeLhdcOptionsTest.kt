@@ -142,7 +142,7 @@ class HomeLhdcOptionsTest {
             shizukuReady = false, messageId = 0, operationFailure = ScreenState.OperationFailure.NONE,
             detail = "", editorRevision = 0, savePending = false, submissionFeedback = null,
         )
-        val state = HomeState(screen, ProfileObservation(ProfileFacts(emptyList(), false)))
+        val state = HomeState(screen, ProfileObservation.Ready(ProfileFacts(emptyList(), false)))
         assertEquals(current.id, state.selectedCodecId)
         assertTrue(state.showProbeIntro)
         assertTrue(state.canOpenProbe) // Association is not a requirement for opening the sheet.

@@ -101,7 +101,7 @@
     <string name="home_bluetooth_off">Bluetooth desativado</string>
     <string name="home_bluetooth_unavailable">Bluetooth indisponível</string>
     <string name="home_devices_read_failed">Não foi possível consultar os dispositivos conectados</string>
-    <string name="home_restart_bluetooth">Desative e reative o Bluetooth para reconectar.</string>
+    <string name="home_bluetooth_audio_not_ready">O áudio Bluetooth ainda não está disponível</string>
     <string name="home_profiles_loading">Carregando configurações salvas</string>
     <string name="home_profiles_read_failed">Não foi possível ler as configurações salvas</string>
     <string name="home_retry">Tentar novamente</string>

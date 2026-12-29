@@ -101,7 +101,7 @@
     <string name="home_bluetooth_off">Bluetooth がオフです</string>
     <string name="home_bluetooth_unavailable">Bluetooth を利用できません</string>
     <string name="home_devices_read_failed">接続中のデバイスを取得できませんでした</string>
-    <string name="home_restart_bluetooth">Bluetooth を一度オフにしてから、もう一度オンにしてください。</string>
+    <string name="home_bluetooth_audio_not_ready">Bluetooth オーディオはまだ利用できません</string>
     <string name="home_profiles_loading">保存済みの設定を読み込んでいます</string>
     <string name="home_profiles_read_failed">保存済みの設定を読み込めませんでした</string>
     <string name="home_retry">再試行</string>

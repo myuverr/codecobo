@@ -78,13 +78,15 @@ internal fun HomeEmptyState(notice: HomeNotice, state: HomeState, actions: HomeA
                     }
                     notice.action?.let { HomeRecoveryAction(it, state, actions, prominent = true) }
                 }
+                HomeInlineNotice(state.profileNotice, state, actions)
             }
         }
     }
 }
 
 @Composable
-internal fun HomeInlineNotice(notice: HomeNotice, state: HomeState, actions: HomeActions) {
+internal fun HomeInlineNotice(notice: HomeNotice?, state: HomeState, actions: HomeActions) {
+    if (notice == null) return
     Column(Modifier.fillMaxWidth().padding(vertical = 5.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
         if (notice.reading) LinearProgressIndicator(Modifier.fillMaxWidth())
         Column(Modifier.semantics { liveRegion = LiveRegionMode.Polite }) {

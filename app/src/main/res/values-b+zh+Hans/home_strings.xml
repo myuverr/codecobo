@@ -42,7 +42,7 @@
     <string name="home_bluetooth_off">蓝牙已关闭</string>
     <string name="home_bluetooth_unavailable">蓝牙不可用</string>
     <string name="home_devices_read_failed">无法读取已连接的设备</string>
-    <string name="home_restart_bluetooth">请关闭蓝牙后再打开，以重新连接。</string>
+    <string name="home_bluetooth_audio_not_ready">蓝牙音频尚未就绪</string>
     <string name="home_profiles_loading">正在读取已保存的配置</string>
     <string name="home_profiles_read_failed">无法读取已保存的配置</string>
     <string name="home_retry">重试</string>

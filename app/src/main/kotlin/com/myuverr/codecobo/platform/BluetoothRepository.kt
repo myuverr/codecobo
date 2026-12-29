@@ -92,9 +92,7 @@ class BluetoothRepository internal constructor(
                 }
                 BluetoothAdapter.ACTION_STATE_CHANGED -> {
                     invalidateConnection(null)
-                    if (AdapterState.from(intent.adapterStateCode) == AdapterState.ON && enabled()) {
-                        a2dp.bind(radioRestarted = true)
-                    }
+                    if (AdapterState.from(intent.adapterStateCode) == AdapterState.ON) bind()
                 }
                 BluetoothA2dp.ACTION_CONNECTION_STATE_CHANGED -> if (address != null) {
                     val state = A2dpState.from(intent.a2dpStateCode)
@@ -160,7 +158,7 @@ class BluetoothRepository internal constructor(
 
     internal val hasAdapter get() = adapter != null
     internal fun adapterState(): AdapterState? = adapter?.state?.let(AdapterState::from)
-    internal val a2dpWait get() = proxyBinding.wait
+    internal val awaitingA2dpDelivery get() = proxyBinding.awaitingDelivery
 
     fun bind() {
         if (!closed && enabled()) a2dp.bind()

@@ -19,10 +19,7 @@ import java.util.concurrent.ArrayBlockingQueue
 import java.util.concurrent.ThreadPoolExecutor
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.RejectedExecutionException
-import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.update
 
 @Entity(tableName = "profiles")
 internal data class StoredProfile(
@@ -151,8 +148,6 @@ data class ProfileFacts(val profiles: List<DeviceProfile>, val paused: Boolean) 
         restoreProfileCurrent(paused, profile(address), revision)
 }
 
-internal data class ProfileObservation(val facts: ProfileFacts? = null, val readFailed: Boolean = false)
-
 internal fun ProfileDao.readFacts(): ProfileFacts {
     val profiles = java.util.List.copyOf(profiles().mapNotNull(StoredProfile::profile))
     return ProfileFacts(profiles, checkNotNull(state()).paused)
@@ -160,9 +155,8 @@ internal fun ProfileDao.readFacts(): ProfileFacts {
 
 internal class ProfilePersistence private constructor(private val context: Context) {
     private var database: ProfileDatabase? = null
-    private val committed = MutableStateFlow(ProfileObservation())
-    private val observations = committed.asStateFlow()
-    val publishedFacts get() = committed.value.facts
+    private val committed = ProfileObservations()
+    val publishedFacts get() = committed.state.value.facts
 
     private fun database(): ProfileDatabase {
         database?.let { return it }
@@ -183,30 +177,15 @@ internal class ProfilePersistence private constructor(private val context: Conte
     }
 
     fun facts(): StateFlow<ProfileObservation> {
-        if (committed.value.facts != null) return observations
-        val accepted = execute {
-            // A previous queued operation may already have published the first snapshot.
-            if (committed.value.facts != null) return@execute
-            try {
-                access { }
-            } catch (error: RuntimeException) {
-                reportReadFailure()
-                throw error
-            }
-        }
-        if (!accepted) reportReadFailure()
-        return observations
+        committed.request(::execute) { access { } }
+        return committed.state
     }
 
     private fun publishFacts(facts: ProfileFacts) {
-        val first = committed.value.facts == null
-        committed.value = ProfileObservation(facts)
+        val first = publishedFacts == null
+        committed.publish(facts)
         // Registration never waits for Room. Reconcile once its previously unknown demand is readable.
         if (first) DevicePresence.sync(context)
-    }
-
-    private fun reportReadFailure() {
-        committed.update { if (it.facts == null) ProfileObservation(readFailed = true) else it }
     }
 
     fun <T> access(changed: Boolean = false, action: (ProfileDao) -> T): T = transact { dao, needsFacts ->
@@ -218,7 +197,7 @@ internal class ProfilePersistence private constructor(private val context: Conte
         val work = Callable {
             val db = database()
             val (result, snapshot) = db.runInTransaction(Callable {
-                action(db.profiles(), committed.value.facts == null)
+                action(db.profiles(), publishedFacts == null)
             })
             // Publish on the transaction queue, after commit and before reporting completion.
             snapshot?.let(::publishFacts)

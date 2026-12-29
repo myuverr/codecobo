@@ -68,7 +68,8 @@ internal data class ScreenState(
 }
 
 internal enum class DeviceListStatus(val known: Boolean = false) {
-    UNREAD, WAITING_FOR_BLUETOOTH, PROXY_TIMED_OUT, BLUETOOTH_OFF(true), NO_ADAPTER(true), READ(true), FAILED,
+    UNREAD, READING, WAITING_FOR_BLUETOOTH, WAITING_FOR_PROXY,
+    PROXY_TIMED_OUT, BLUETOOTH_OFF(true), NO_ADAPTER(true), READ(true), FAILED,
 }
 
 internal enum class HomeAssociation { UNCHECKED, CHECKING, REQUIRED, REQUESTING, PAUSED, FAILED, ASSOCIATED }

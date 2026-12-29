@@ -16,7 +16,6 @@ import java.util.IdentityHashMap
 object BluetoothRuntime {
     private val main = Handler(Looper.getMainLooper())
     private val entries = IdentityHashMap<Context, Entry>()
-    private const val ProxyDeliveryTimeoutMillis = 15_000L
 
     internal class Entry(private val context: Context) {
         val owners = mutableListOf<Lease>()
@@ -31,8 +30,6 @@ object BluetoothRuntime {
                 }, BluetoothProfile.A2DP) == true
             },
             release = { adapter?.closeProfileProxy(BluetoothProfile.A2DP, it) },
-            schedule = { main.postDelayed(it, ProxyDeliveryTimeoutMillis) },
-            cancel = main::removeCallbacks,
         )
 
         fun getOrCreateRepository() = repository ?: BluetoothRepository(context, adapter, profile, ::changed)

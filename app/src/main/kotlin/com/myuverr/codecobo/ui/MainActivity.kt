@@ -127,7 +127,7 @@ internal class MainActivity : ComponentActivity(), LibraryPanel.Actions, Setting
                 onHomeOccluded = controller::homeOccluded,
                 onAssociateDevice = controller::retryHomeAssociation,
                 onReloadAudioOptions = controller::reloadAudioOptions,
-                onRetryBluetooth = controller::refresh,
+                onRetryBluetooth = controller::retryBluetooth,
                 onRetryProfiles = ::retryProfiles,
                 onSubmit = ::submit,
                 onOpenBluetooth = ::openBluetooth,
