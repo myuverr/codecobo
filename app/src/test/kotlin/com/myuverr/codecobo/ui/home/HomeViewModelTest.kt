@@ -56,6 +56,21 @@ class HomeViewModelTest {
     private val limited = Snapshot(aac44State, listOf(CodecCapability(CodecId.Legacy(1), 1, 1, 2)))
 
     @Test
+    fun restoredConsentAcceptsOnlyItsOwnRequestCodeAndIsConsumedOnce() {
+        val handle = SavedStateHandle()
+        val launched = HomeViewModel.LaunchedConsent(1001, first, "latest-decision-at-launch", affectsHome = true)
+        HomeViewModel(handle).launchedConsent = launched
+
+        val restoredHandle = handle.restored()
+        val restored = HomeViewModel(restoredHandle)
+        restored.attachController()
+        assertNull(restored.takeConsent(1002))
+        assertEquals(launched, restored.takeConsent(1001))
+        assertNull(restored.takeConsent(1001))
+        assertNull(HomeViewModel(restoredHandle.restored()).launchedConsent)
+    }
+
+    @Test
     fun probeKeepsTheLastHomeOutputAndDraftAcrossControllerRecreationUntilReadback() {
         val viewModel = HomeViewModel(SavedStateHandle())
         viewModel.updateSources(screen(), true, noProfiles)
@@ -309,6 +324,20 @@ class HomeViewModelTest {
         val restored = HomeViewModel(handle.restored())
         restored.updateSources(screen(snapshot = snapshot), true, noProfiles)
         assertEquals(CodecRequest(id, 2, 1, 2), (restored.submission() as HomeSubmission.Submit).request)
+    }
+
+    @Test
+    fun noCandidatesDoesNotTurnSaveIntoAssociationButStillAllowsDisablingRestore() {
+        val viewModel = HomeViewModel(SavedStateHandle())
+        viewModel.updateSources(screen(snapshot = Snapshot(aac44State, emptyList())), true, profiles)
+
+        assertEquals(aac44State, viewModel.state.actual)
+        assertFalse(viewModel.state.canSubmit)
+        assertNull(viewModel.submission())
+
+        viewModel.setRestore(false)
+        assertTrue(viewModel.state.canSubmit)
+        assertEquals(HomeSubmission.DisableRestore(first), viewModel.submission())
     }
 
     @Test

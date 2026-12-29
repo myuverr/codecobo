@@ -46,8 +46,7 @@ internal data class HomeState(
     val request = if (draftAttached) parameters.request() else null
     val submission = SubmissionIntent.choose(request, actual, saved,
         audioEdit = parameters.hasAudioIntent, restoreEdit = restoreDraft, targetLhdc = parameters.lhdcCodec)
-    val canSubmit get() = !changingDevice && connection?.canPrepareEdit == true &&
-        (submission != null || capabilities.isEmpty())
+    val canSubmit get() = !changingDevice && !busy && connection?.connectedSelection != null && submission != null
 
     private val draftAttached get() = !changingDevice && !savedDraftUnavailable
     private val selectedDeviceAvailable get() = connection?.let {

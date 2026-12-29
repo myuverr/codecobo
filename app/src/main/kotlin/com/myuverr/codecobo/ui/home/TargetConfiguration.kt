@@ -224,9 +224,7 @@ internal fun SubmitTarget(state: HomeState, onSubmit: () -> Unit, shown: Boolean
     val enabled = state.canSubmit && shown
     val savedTargetMatches = state.savedTargetMatches
     val savedDescription = stringResource(R.string.home_saved_unchanged)
-    val actionDescription = stringResource(
-        if (state.capabilities.isEmpty() && state.submission == null) R.string.home_prepare else R.string.home_submit,
-    )
+    val actionDescription = stringResource(R.string.home_submit)
     val submittingDescription = stringResource(R.string.home_submitting)
     val completedDescription = stringResource(if (state.currentSubmission?.status == SubmissionFeedback.Status.SAVED)
         R.string.home_completed_saved else R.string.home_completed_applied)

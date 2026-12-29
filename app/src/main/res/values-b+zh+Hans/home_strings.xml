@@ -8,10 +8,8 @@
     <string name="home_bluetooth">打开系统蓝牙设置</string>
     <string name="home_select_device">选择音频设备</string>
     <string name="home_select_connected">选择已连接的音频设备</string>
-    <string name="home_prepare_hint">读取耳机支持的音频参数。</string>
     <string name="home_codec">蓝牙音频编解码器</string>
     <string name="home_rate">蓝牙音频采样率</string>
-    <string name="home_prepare">读取修改选项</string>
     <string name="home_submit">提交配置</string>
     <string name="home_saved_unchanged">已保存且无待提交修改</string>
     <string name="home_restore_pending">待应用：关闭 → 开启</string>
@@ -35,7 +33,14 @@
     <string name="home_state_actual">设备输出</string>
     <string name="home_state_none">未选中</string>
     <string name="home_saved_caption">已保存：%1$s · %2$s</string>
-    <string name="home_prepare_heading">先读取修改选项</string>
+    <string name="home_options_unavailable">暂时无法读取音频选项</string>
+    <string name="home_association_required">需要关联设备</string>
+    <string name="home_association_requesting">正在请求关联设备…</string>
+    <string name="home_association_paused">此设备已暂停自动关联</string>
+    <string name="home_association_failed">无法确认设备访问权限</string>
+    <string name="home_associate">关联设备</string>
+    <string name="home_associate_retry">重试关联</string>
+    <string name="home_options_reload">重新读取音频选项</string>
     <string name="home_nav_control">主页</string>
     <string name="home_nav_headphones">配置库</string>
     <string name="home_nav_settings">设置</string>

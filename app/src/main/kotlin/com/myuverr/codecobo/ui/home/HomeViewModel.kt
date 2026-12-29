@@ -14,10 +14,28 @@ import com.myuverr.codecobo.core.CodecRequest
 import com.myuverr.codecobo.core.SubmissionIntent
 import com.myuverr.codecobo.core.LhdcReportRevision
 import com.myuverr.codecobo.platform.ProfileFacts
+import java.io.Serializable
 
 internal class HomeViewModel(private val savedState: SavedStateHandle) : ViewModel() {
     var state by mutableStateOf(HomeState(draft = savedState[DraftKey] ?: EmptyDraft))
         private set
+
+    // Keep the system prompt's identity across Activity recreation, without retaining its callbacks.
+    data class LaunchedConsent(
+        val requestCode: Int,
+        val address: String,
+        val pauseRevision: String? = null,
+        val affectsHome: Boolean = false,
+    ) : Serializable
+    var launchedConsent: LaunchedConsent?
+        get() = savedState[ConsentKey]
+        set(value) { savedState[ConsentKey] = value }
+
+    fun takeConsent(requestCode: Int): LaunchedConsent? {
+        val consent = launchedConsent?.takeIf { it.requestCode == requestCode } ?: return null
+        launchedConsent = null
+        return consent
+    }
 
     private data class SubmittedEditor(val transactionId: Long, val editor: HomeEditor)
 
@@ -133,7 +151,7 @@ internal class HomeViewModel(private val savedState: SavedStateHandle) : ViewMod
     fun submission(): HomeSubmission? {
         val editorState = state
         if (!editorState.canSubmit) return null
-        val intent = editorState.submission ?: return HomeSubmission.Prepare
+        val intent = editorState.submission ?: return null
         return if (intent.applies || intent.saves) HomeSubmission.Submit(
             checkNotNull(editorState.request), intent, explicitLhdcEdit = editorState.parameters.lhdcLevel.hasEdit,
             probeSource = editorState.parameters.submissionProbeSource,
@@ -156,6 +174,7 @@ internal class HomeViewModel(private val savedState: SavedStateHandle) : ViewMod
         // AndroidX restores the entire handle for this key. Bump it when the saved draft becomes incompatible.
         const val SavedDraftViewModelKey = "codecobo.home.v4"
 
+        private const val ConsentKey = "home_launched_consent"
         private const val DraftKey = "draft"
         private val EmptyDraft = HomeDraft()
     }
@@ -168,7 +187,6 @@ internal sealed interface EditSavedResult {
 }
 
 internal sealed interface HomeSubmission {
-    data object Prepare : HomeSubmission
     data class DisableRestore(val address: String) : HomeSubmission
     data class Submit(
         val request: CodecRequest,

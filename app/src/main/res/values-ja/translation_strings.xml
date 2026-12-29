@@ -35,8 +35,6 @@
     <string name="controller_association_consent">Android のダイアログでデバイスの関連付けを許可してください</string>
     <string name="controller_association_failed">デバイスの関連付けが完了していません。オーディオ設定は変更していません。</string>
     <string name="controller_association_start_failed">Android のデバイス関連付けダイアログを開けません。オーディオ設定は変更していません。</string>
-    <string name="controller_edit_prepared">デバイスにアクセスできるようになりました。設定を選んで保存してください。</string>
-    <string name="controller_options_ready">利用可能な項目を読み込みました</string>
     <string name="controller_association_cancelled">デバイスの関連付けがキャンセルされたか、完了していません。オーディオ設定は変更していません。</string>
     <string name="controller_association_missing">デバイスが関連付けられていません。オーディオ設定は変更していません。</string>
     <string name="controller_applying">オーディオ設定を適用して確認中…</string>
@@ -69,10 +67,8 @@
     <string name="home_bluetooth">システムの Bluetooth 設定を開く</string>
     <string name="home_select_device">オーディオデバイスを選択</string>
     <string name="home_select_connected">接続中のオーディオデバイスを選択</string>
-    <string name="home_prepare_hint">ヘッドホンが対応するオーディオ設定項目を読み込みます。</string>
     <string name="home_codec">Bluetooth オーディオ コーデック</string>
     <string name="home_rate">Bluetooth オーディオ サンプルレート</string>
-    <string name="home_prepare">オーディオ設定項目を読み込む</string>
     <string name="home_submit">変更を送信</string>
     <string name="home_saved_unchanged">保存済み、未反映の変更なし</string>
     <string name="home_restore_pending">未反映：オフ → オン</string>
@@ -96,7 +92,14 @@
     <string name="home_state_actual">デバイスの出力</string>
     <string name="home_state_none">未選択</string>
     <string name="home_saved_caption">保存済み：%1$s · %2$s</string>
-    <string name="home_prepare_heading">先にオーディオ設定項目を読み込んでください</string>
+    <string name="home_options_unavailable">オーディオ設定を取得できません</string>
+    <string name="home_association_required">デバイスの関連付けが必要です</string>
+    <string name="home_association_requesting">デバイスの関連付けをリクエスト中…</string>
+    <string name="home_association_paused">このデバイスの自動関連付けは一時停止中です</string>
+    <string name="home_association_failed">デバイスへのアクセスを確認できませんでした</string>
+    <string name="home_associate">デバイスを関連付ける</string>
+    <string name="home_associate_retry">関連付けを再試行</string>
+    <string name="home_options_reload">オーディオ設定を再取得</string>
     <string name="home_nav_control">ホーム</string>
     <string name="home_nav_headphones">ライブラリ</string>
     <string name="home_nav_settings">設定</string>

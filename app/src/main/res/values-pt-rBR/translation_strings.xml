@@ -35,8 +35,6 @@
     <string name="controller_association_consent">Confirme a associação do dispositivo na caixa de diálogo do Android</string>
     <string name="controller_association_failed">A associação do dispositivo não foi concluída. As configurações de áudio não foram alteradas.</string>
     <string name="controller_association_start_failed">Não foi possível abrir a caixa de diálogo de associação do Android. As configurações de áudio não foram alteradas.</string>
-    <string name="controller_edit_prepared">O acesso ao dispositivo está pronto. Escolha as configurações e salve.</string>
-    <string name="controller_options_ready">Opções disponíveis carregadas</string>
     <string name="controller_association_cancelled">A associação do dispositivo foi cancelada ou não foi concluída. As configurações de áudio não foram alteradas.</string>
     <string name="controller_association_missing">O dispositivo não está associado. As configurações de áudio não foram alteradas.</string>
     <string name="controller_applying">Aplicando e verificando as configurações de áudio…</string>
@@ -69,10 +67,8 @@
     <string name="home_bluetooth">Abrir as configurações de Bluetooth do sistema</string>
     <string name="home_select_device">Selecione um dispositivo de áudio</string>
     <string name="home_select_connected">Selecione um dispositivo de áudio conectado</string>
-    <string name="home_prepare_hint">Carregue as opções de áudio compatíveis com seus fones.</string>
     <string name="home_codec">Codec de áudio Bluetooth</string>
     <string name="home_rate">Taxa de amostra do áudio Bluetooth</string>
-    <string name="home_prepare">Carregar opções de áudio</string>
     <string name="home_submit">Enviar alterações</string>
     <string name="home_saved_unchanged">Salvo, sem alterações pendentes</string>
     <string name="home_restore_pending">Pendente: desativado → ativado</string>
@@ -96,7 +92,14 @@
     <string name="home_state_actual">Saída do dispositivo</string>
     <string name="home_state_none">Não selecionado</string>
     <string name="home_saved_caption">Salvo: %1$s · %2$s</string>
-    <string name="home_prepare_heading">Carregue primeiro as opções de áudio</string>
+    <string name="home_options_unavailable">Opções de áudio indisponíveis</string>
+    <string name="home_association_required">É preciso associar o dispositivo</string>
+    <string name="home_association_requesting">Solicitando a associação do dispositivo…</string>
+    <string name="home_association_paused">Associação automática pausada para este dispositivo</string>
+    <string name="home_association_failed">Não foi possível confirmar o acesso ao dispositivo</string>
+    <string name="home_associate">Associar dispositivo</string>
+    <string name="home_associate_retry">Tentar associar novamente</string>
+    <string name="home_options_reload">Recarregar opções de áudio</string>
     <string name="home_nav_control">Início</string>
     <string name="home_nav_headphones">Biblioteca</string>
     <string name="home_nav_settings">Configurações</string>

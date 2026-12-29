@@ -3,10 +3,8 @@
 package com.myuverr.codecobo.controller
 
 import android.content.Context
-import android.content.IntentSender
 import android.os.Handler
 import android.os.Looper
-import android.os.Process
 import android.util.Log
 import androidx.core.content.edit
 import com.myuverr.codecobo.R
@@ -19,14 +17,15 @@ import com.myuverr.codecobo.core.LhdcProbeReport
 import com.myuverr.codecobo.core.LhdcReportRevision
 import com.myuverr.codecobo.core.ManualSubmission
 import com.myuverr.codecobo.core.OperationGate
-import com.myuverr.codecobo.core.AssociationFlow
 import com.myuverr.codecobo.core.SubmissionIntent
 import com.myuverr.codecobo.core.SubmissionIntent.ProfileUpdate
 import com.myuverr.codecobo.core.WriteArbiter
+import com.myuverr.codecobo.platform.AssociationPreferences
 import com.myuverr.codecobo.platform.BluetoothRepository
 import com.myuverr.codecobo.platform.BluetoothRuntime
 import com.myuverr.codecobo.platform.CodecNames
 import com.myuverr.codecobo.platform.CompanionAssociations
+import com.myuverr.codecobo.platform.ConsentResult
 import com.myuverr.codecobo.platform.DevicePresence
 import com.myuverr.codecobo.platform.DiagnosticFields
 import com.myuverr.codecobo.platform.DiagnosticOperation
@@ -35,12 +34,17 @@ import com.myuverr.codecobo.platform.ProfileStore
 import com.myuverr.codecobo.platform.RestoreService
 import com.myuverr.codecobo.platform.RestoreTrace
 import com.myuverr.codecobo.platform.ShizukuBridge
-import com.myuverr.codecobo.platform.ShizukuBridge.AssociationAttempt
 import com.myuverr.codecobo.platform.ShizukuBridge.PermissionResult
 import com.myuverr.codecobo.platform.pauseRejected
 import com.myuverr.codecobo.platform.ShizukuSelection
+import java.io.IOException
 import java.util.concurrent.Executors
 import java.util.function.Consumer
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
 
 // A fallback can refresh the display, but may repeat the very evidence that verified the write.
 internal fun BluetoothRepository.Snapshot.confirmFinalTarget(target: CodecRequest): CodecRequest? =
@@ -50,6 +54,9 @@ internal fun BluetoothRepository.Snapshot.confirmFinalTarget(target: CodecReques
 internal class CodecController(
     context: Context,
     restoredAddress: String?,
+    launchConsent: LaunchAssociationConsent,
+    restoredHomeConsentAddress: String?,
+    private val homeInteractive: () -> Boolean,
     private val listener: (ScreenState) -> Unit,
 ) : AutoCloseable {
     private val main = Handler(Looper.getMainLooper())
@@ -63,6 +70,14 @@ internal class CodecController(
     private val bluetoothLease = BluetoothRuntime.acquire(context, ::onBluetoothChanged)
     private val bluetooth = bluetoothLease.repository()
     private val shizuku = ShizukuBridge(context, ::refreshAccess)
+    private val associationPreferences = AssociationPreferences.get(app)
+    private val associationPlatform = AssociationPlatform(main, worker, bluetooth, associations, shizuku, launchConsent)
+    private val associationAccess = AssociationAccess(::refreshHomeAssociation)
+    private val homeScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private val homeChecks = HomeAssociationChecks(restoredHomeConsentAddress)
+    private var homeVisible: () -> Boolean = { false }
+    private var homeAssociation = HomeAssociation.UNCHECKED
+    private var observedConnection: Long? = null
     @Volatile private var saving: SaveTransaction? = null
     @Volatile private var closed = false
     private var devices = emptyList<BluetoothRepository.DeviceInfo>()
@@ -103,6 +118,7 @@ internal class CodecController(
             authorization = Authorization.IDLE
             listener(current.copy(authorization = authorization))
         } else listener(current)
+        refreshHomeAssociation()
     }
 
     fun state() = ScreenState(
@@ -125,14 +141,144 @@ internal class CodecController(
         probeIntroDismissed = selected?.let { probePreferences.getBoolean(it, false) } == true,
         probeAuthorizing = saving?.authorizingProbe == true,
         authorization = authorization,
+        homeAssociation = homeAssociation.takeIf { homeChecks.target?.address == selected } ?: HomeAssociation.UNCHECKED,
     )
 
     private fun emit() {
         if (!closed) listener(state())
     }
 
-    private fun clearWait(transaction: SaveTransaction) {
-        transaction.waitingSystem = false
+    fun homeVisibility(visible: () -> Boolean) {
+        homeVisible = visible
+        if (!visible()) homeChecks.navigationHidden()
+        refreshHomeAssociation()
+    }
+
+    fun homePaused(returningFromConsent: Boolean) = homeChecks.leftForeground(returningFromConsent)
+
+    fun homeOccluded() = homeChecks.navigationHidden()
+
+    fun homeFocusLost() = homeChecks.revokeDispatch()
+
+    fun refreshHomeAssociation() {
+        if (closed) return
+        val target = if (homeVisible() && deviceListKnown) state().let { screen ->
+            screen.connectedSelection?.let {
+                HomeAssociationChecks.Target(it, screen.shizukuRequested, screen.shizukuRequested && screen.shizukuReady)
+            }
+        } else null
+        if (homeChecks.updateTarget(target) && homeAssociation != HomeAssociation.UNCHECKED) {
+            homeAssociation = HomeAssociation.UNCHECKED
+            emit()
+        }
+        if (!associationAccess.requesting && canCheckHome()) homeChecks.start()?.let(::checkHomeAssociation)
+    }
+
+    private fun canCheckHome() = homeVisible() && homeInteractive() && !profileChangeBlocked &&
+        bluetooth.hasPermission() && observedConnection == bluetooth.connectionGeneration
+
+    fun reloadAudioOptions(address: String) {
+        if (!closed && canCheckHome() && state().connectedSelection == address && homeAssociation == HomeAssociation.ASSOCIATED) {
+            refresh()
+        }
+    }
+
+    fun retryHomeAssociation(address: String) {
+        if (closed || saving != null || !homeVisible() || !homeInteractive() || state().connectedSelection != address) return
+        associationPreferences.setPaused(address, false)
+        homeChecks.requestCheck()
+        refreshHomeAssociation()
+    }
+
+    fun consentHomeTarget(address: String): HomeAssociationChecks.Target? = homeChecks.target?.takeIf {
+        it.address == address && !it.shizuku && homeVisible()
+    }
+
+    fun restoredHomeConsentReturned(address: String, result: ConsentResult) {
+        homeChecks.restoredConsentReturned(address, result)
+        refreshHomeAssociation()
+    }
+
+    fun recheckHomeAfterSupersededConsent(target: HomeAssociationChecks.Target) {
+        if (target !== consentHomeTarget(target.address)) return
+        homeChecks.requestCheck()
+        refreshHomeAssociation()
+    }
+
+    private fun checkHomeAssociation(check: HomeAssociationChecks.Check) {
+        val target = check.target
+        val generation = bluetooth.connectionGeneration
+        val diagnostic = DiagnosticOperation(app, "home_association", target.address)
+        fun current() = !closed && homeChecks.current(check) && selected == target.address &&
+            shizukuSelection.requested == target.shizuku && homeVisible()
+        fun finish(status: HomeAssociation) {
+            homeChecks.finish(check)
+            setHomeAssociation(target.address, status)
+            emit()
+        }
+        if (check.consentResult == ConsentResult.FAILED) {
+            finish(HomeAssociation.FAILED)
+            return
+        }
+        associationAccess.ensure(AssociationAccess.Client(
+            target.address, target.shizuku, associationPlatform.attempt(target.address, generation, diagnostic),
+            current = ::current,
+            canRequest = { canCheckHome() && bluetooth.connectionGeneration == generation },
+            canDispatch = { check.dispatchAllowed && saving == null &&
+                bluetooth.hasPermission() && bluetooth.connectionGeneration == generation },
+            automaticConsent = consent@{ approve ->
+                if (check.consentResult == ConsentResult.ACCEPTED) {
+                    approve(AssociationAccess.Stop.ASSOCIATION_MISSING)
+                    return@consent
+                }
+                homeScope.launch {
+                    val paused = try {
+                        associationPreferences.paused(target.address)
+                    } catch (error: IOException) {
+                        diagnostic.failure("association.preference_read_failed", error)
+                        null
+                    }
+                    approve(when {
+                        !current() -> AssociationAccess.Stop.INTERRUPTED
+                        paused == null -> AssociationAccess.Stop.PREFLIGHT_FAILED
+                        paused -> AssociationAccess.Stop.AUTOMATIC_PAUSED
+                        target.shizuku && !shizuku.ready() -> AssociationAccess.Stop.SHIZUKU_UNAVAILABLE
+                        else -> null
+                    })
+                }
+            },
+            onRequesting = {
+                setHomeAssociation(target.address, HomeAssociation.REQUESTING)
+                emit()
+            },
+            onAuthorized = { requested ->
+                finish(HomeAssociation.ASSOCIATED)
+                if (requested || check.consentResult == ConsentResult.ACCEPTED) refresh()
+            },
+            onStopped = { stop, _ ->
+                // A topology or foreground change may have overtaken preflight. Do not retry a
+                // completed platform request just because its own result updated the screen.
+                if (check.consentResult != ConsentResult.ACCEPTED && (stop == AssociationAccess.Stop.INTERRUPTED ||
+                    stop == AssociationAccess.Stop.PREFLIGHT_FAILED && generation != bluetooth.connectionGeneration)) {
+                    homeChecks.requestCheck()
+                    finish(HomeAssociation.UNCHECKED)
+                    refreshHomeAssociation()
+                } else finish(stop.homeAssociation())
+            },
+        ))
+    }
+
+    private fun setHomeAssociation(address: String, status: HomeAssociation) {
+        if (homeChecks.target?.address == address) homeAssociation = status
+    }
+
+    private fun AssociationAccess.Stop.homeAssociation() = when (this) {
+        AssociationAccess.Stop.ASSOCIATION_CANCELLED, AssociationAccess.Stop.AUTOMATIC_PAUSED -> HomeAssociation.PAUSED
+        AssociationAccess.Stop.SHIZUKU_UNAVAILABLE -> HomeAssociation.REQUIRED
+        else -> HomeAssociation.FAILED
+    }
+
+    private fun clearTimeout(transaction: SaveTransaction) {
         transaction.timeout?.let(main::removeCallbacks)
         transaction.timeout = null
     }
@@ -141,8 +287,8 @@ internal class CodecController(
         val transaction = saving
         saving = null
         if (transaction != null) {
-            clearWait(transaction)
-            transaction.clearCallbacks()
+            clearTimeout(transaction)
+            transaction.takeNotice()
             transaction.lease?.close()
         }
     }
@@ -161,6 +307,7 @@ internal class CodecController(
 
     fun select(address: String) {
         if (probeBusy || selected == address) return
+        homeChecks.revokeDispatch()
         invalidateSave("selected_device_changed")
         reads.invalidate()
         selected = address
@@ -168,6 +315,7 @@ internal class CodecController(
         probeAssociated = false
         retainOutcome = false
         refresh()
+        refreshHomeAssociation()
     }
 
     fun setShizukuMode(enabled: Boolean) {
@@ -209,6 +357,7 @@ internal class CodecController(
     }
 
     private fun commitAccessMode(shizuku: Boolean) {
+        homeChecks.revokeDispatch()
         invalidateSave("access_mode_changed")
         reads.invalidate()
         WriteArbiter.SHARED.cancelAutomatic()
@@ -217,6 +366,7 @@ internal class CodecController(
         detail = ""
         retainOutcome = false
         messageId = if (shizuku) R.string.controller_authorized else R.string.controller_system_mode_selected
+        refreshHomeAssociation()
     }
 
     fun refresh() {
@@ -247,6 +397,7 @@ internal class CodecController(
                 // Unfreeze the editor with the same readback that supplies its new options.
                 reportRead = report
                 probeReadingBack = false
+                observedConnection = connection
                 showConnection(result)
             }
         }
@@ -311,6 +462,7 @@ internal class CodecController(
     private fun showConnection(result: ConnectionRead) {
         if (result.devicesKnown) {
             if (selected != result.address) {
+                homeChecks.revokeDispatch()
                 invalidateSave("connection_selection_changed")
                 retainOutcome = false
                 messageId = R.string.controller_reading
@@ -347,10 +499,11 @@ internal class CodecController(
             }
         }
         emit()
+        refreshHomeAssociation()
     }
 
     fun submit(request: CodecRequest, intent: SubmissionIntent, explicitLhdcEdit: Boolean,
-        probeSource: LhdcReportRevision?, pending: Consumer<IntentSender>, completed: Consumer<String>,
+        probeSource: LhdcReportRevision?, completed: Consumer<String>,
         accepted: (Long) -> Unit,
     ) {
         val current = state()
@@ -367,7 +520,7 @@ internal class CodecController(
         val address = checkNotNull(current.selectedAddress)
         val activeRevision = current.probeReport?.takeUnless { it.needsRetest }?.revision
         val source = probeSource?.takeIf { it == activeRevision }
-        beginSave(address, SaveAction.Configure(request, intent, explicitLhdcEdit, source), pending, completed, accepted)
+        beginSave(address, SaveAction.Configure(request, intent, explicitLhdcEdit, source), completed, accepted)
     }
 
     fun dismissProbeIntro(address: String) {
@@ -389,7 +542,7 @@ internal class CodecController(
     }
 
     fun beginProbe(
-        address: String, pending: Consumer<IntentSender>, completed: Consumer<String>,
+        address: String, completed: Consumer<String>,
         start: () -> Unit,
     ) {
         if (closed) return
@@ -400,25 +553,18 @@ internal class CodecController(
         when (state().probeReadiness(address)) {
             ProbeReadiness.READY -> start()
             ProbeReadiness.ASSOCIATION_REQUIRED -> {
-                if (!beginSave(address, SaveAction.AuthorizeProbe(::startAfterAssociation), pending, completed)) unavailable()
+                if (!beginSave(address, SaveAction.AuthorizeProbe(::startAfterAssociation), completed)) unavailable()
             }
             else -> unavailable()
         }
     }
 
-    fun prepareEdit(pending: Consumer<IntentSender>, completed: Consumer<String>) {
-        val current = state()
-        if (current.canPrepareEdit)
-            beginSave(checkNotNull(current.selectedAddress), SaveAction.Prepare, pending, completed)
-    }
-
-    fun setAutoRestore(address: String, enabled: Boolean,
-        pending: Consumer<IntentSender>, completed: Consumer<String>) {
-        beginSave(address, SaveAction.RestorePreference(enabled), pending, completed)
+    fun setAutoRestore(address: String, enabled: Boolean, completed: Consumer<String>) {
+        beginSave(address, SaveAction.RestorePreference(enabled), completed)
     }
 
     private fun beginSave(address: String, action: SaveAction,
-        pending: Consumer<IntentSender>, completed: Consumer<String>, accepted: ((Long) -> Unit)? = null,
+        completed: Consumer<String>, accepted: ((Long) -> Unit)? = null,
     ): Boolean {
         val diagnostic = DiagnosticOperation(app, "manual", address)
         if (closed || saving != null || profileChanging || selectingShizuku || probeBusy) {
@@ -434,7 +580,7 @@ internal class CodecController(
         val transaction = SaveTransaction(
             operations.issue(), address, action,
             bluetooth.connectionGeneration.takeIf { connectionBound },
-            lease, diagnostic, pending, completed,
+            lease, diagnostic, completed,
         )
         saving = transaction
         diagnostic.event("submission.accepted") {
@@ -447,7 +593,6 @@ internal class CodecController(
                 }
                 is SaveAction.RestorePreference -> { code("type", "restore_preference"); flag("enabled", action.enabled) }
                 is SaveAction.AuthorizeProbe -> code("type", "authorize_probe")
-                SaveAction.Prepare -> code("type", "prepare_edit")
             }
         }
         operationFailure = OperationFailure.NONE
@@ -471,121 +616,54 @@ internal class CodecController(
         }
         transaction.timeout = timeout
         main.postDelayed(timeout, 120_000)
-        AssociationFlow({ current(transaction) }, object : AssociationFlow.Host {
-            override fun inspect(result: (Boolean) -> Unit) = inspectAssociation(transaction, result)
-            override fun associate(verify: () -> Unit) = requestAssociation(transaction, verify)
-            override fun authorized() = completeAuthorized(transaction)
-            override fun failed() = failSave(transaction, SaveStop.ASSOCIATION_MISSING, detail)
-        }).start()
+        val useShizuku = shizukuSelection.requested
+        val homeTarget = homeChecks.target?.takeIf { it.address == address && homeVisible() }
+        fun showInSameHomeVisit(status: HomeAssociation) {
+            if (homeTarget != null && homeVisible() && homeChecks.acceptRealResult(homeTarget)) {
+                setHomeAssociation(address, status)
+            }
+        }
+        associationAccess.ensure(AssociationAccess.Client(
+            address, useShizuku, associationPlatform.attempt(address, transaction.connectionGeneration, diagnostic),
+            current = { current(transaction) },
+            canRequest = bluetooth::hasPermission,
+            canDispatch = {
+                bluetooth.hasPermission() && transaction.lease?.current() != false &&
+                    (transaction.connectionGeneration == null || transaction.connectionGeneration == bluetooth.connectionGeneration) &&
+                    operations.isCurrent(transaction.id)
+            },
+            automaticConsent = null,
+            onRequesting = { starting ->
+                if (starting) associationPreferences.setPaused(address, false)
+                messageId = if (useShizuku) R.string.controller_associating_privileged
+                    else R.string.controller_association_consent
+                emit()
+            },
+            onAuthorized = {
+                showInSameHomeVisit(HomeAssociation.ASSOCIATED)
+                completeAuthorized(transaction)
+            },
+            onStopped = { stop, error ->
+                if (stop != AssociationAccess.Stop.INTERRUPTED) showInSameHomeVisit(stop.homeAssociation())
+                failSave(transaction, stop, stop.message, error)
+            },
+        ))
         return true
     }
 
     private fun completeAuthorized(transaction: SaveTransaction) {
         when (val action = transaction.action) {
-            SaveAction.Prepare, is SaveAction.AuthorizeProbe -> {
+            is SaveAction.AuthorizeProbe -> {
                 transaction.diagnostic.event("submission.association_authorized")
-                val notice = transaction.takeNotice()
                 operations.invalidate()
                 releaseSave()
                 probeAssociated = true
-                messageId = R.string.controller_edit_prepared
-                if (action is SaveAction.AuthorizeProbe) {
-                    action.onAuthorized()
-                } else {
-                    emit()
-                    notice?.accept(app.getString(R.string.controller_options_ready))
-                }
+                messageId = R.string.controller_read_complete
+                action.onAuthorized()
                 refresh()
             }
             is SaveAction.Configure -> runWrite(transaction, action)
             is SaveAction.RestorePreference -> updateRestorePreference(transaction, action.enabled)
-        }
-    }
-
-    private fun inspectAssociation(transaction: SaveTransaction, result: (Boolean) -> Unit) {
-        if (!current(transaction)) return
-        val diagnostic = transaction.diagnostic
-        diagnostic.event("association.check_started")
-        worker.execute {
-            var linked = false
-            val failure = try {
-                val nearby = bluetooth.hasPermission()
-                diagnostic.event("association.permission_checked") { flag("nearby", nearby) }
-                check(nearby) { "Nearby devices permission required" }
-                if (transaction.connectionBound) {
-                    val connected = bluetooth.connected(transaction.address)
-                    val sameGeneration = connected && bluetooth.connectionGeneration == transaction.connectionGeneration
-                    diagnostic.event("association.connection_checked") {
-                        flag("connected", connected); flag("same_generation", sameGeneration.takeIf { connected })
-                    }
-                    check(connected && sameGeneration) { "Device connection changed" }
-                }
-                val observed = associations.association(transaction.address)
-                linked = observed == CompanionAssociations.Observation.ASSOCIATED
-                diagnostic.event("association.check_returned") { choice("result", observed) }
-                null
-            } catch (error: Exception) {
-                diagnostic.failure("association.check_failed", error)
-                describe(error)
-            } catch (error: LinkageError) {
-                diagnostic.failure("association.check_failed", error)
-                describe(error)
-            }
-            main.post {
-                if (!current(transaction)) return@post
-                if (failure != null) failSave(transaction, SaveStop.PREFLIGHT_FAILED, failure)
-                else result(linked)
-            }
-        }
-    }
-
-    private fun requestAssociation(transaction: SaveTransaction, verify: () -> Unit) {
-        if (!current(transaction)) return
-        val diagnostic = transaction.diagnostic
-        if (shizukuSelection.requested) {
-            diagnostic.event("association.shizuku_requested")
-            messageId = R.string.controller_associating_privileged
-            emit()
-            shizuku.associate(Process.myUid() / 100000, transaction.address, diagnostic) { attempt ->
-                if (!current(transaction)) return@associate
-                diagnostic.event("association.shizuku_returned") {
-                    flag("needs_verification", attempt is AssociationAttempt.NeedsVerification)
-                }
-                when (attempt) {
-                    AssociationAttempt.Unavailable -> failSave(transaction, SaveStop.SHIZUKU_UNAVAILABLE, "")
-                    is AssociationAttempt.NeedsVerification -> {
-                        detail = attempt.diagnostic
-                        verify()
-                    }
-                }
-            }
-        } else {
-            messageId = R.string.controller_association_consent
-            transaction.waitingSystem = true
-            diagnostic.event("association.system_requested")
-            emit()
-            try {
-                associations.request(transaction.address,
-                    { sender ->
-                        if (current(transaction) && transaction.waitingSystem) {
-                            diagnostic.event("association.system_consent_ready")
-                            transaction.showPending(sender)
-                        }
-                    },
-                    {
-                        if (current(transaction) && transaction.waitingSystem) {
-                            transaction.waitingSystem = false
-                            diagnostic.event("association.system_created_callback")
-                            verify()
-                        }
-                    },
-                    { error ->
-                        if (current(transaction)) failSave(transaction, SaveStop.ASSOCIATION_FAILED, error)
-                    },
-                )
-            } catch (error: RuntimeException) {
-                failSave(transaction, SaveStop.ASSOCIATION_START_FAILED, describe(error))
-            }
         }
     }
 
@@ -595,29 +673,17 @@ internal class CodecController(
             (!transaction.connectionBound || (selected == transaction.address &&
                 bluetooth.connectionGeneration == transaction.connectionGeneration))
 
-    /** RESULT_OK is not an association receipt; wait for onAssociationCreated. */
-    fun associationActivityResult(ok: Boolean) {
-        val transaction = saving
-        if (!closed && transaction != null && transaction.waitingSystem && !ok) {
-            failSave(transaction, SaveStop.ASSOCIATION_CANCELLED, "")
-        }
-    }
-
     private enum class SaveStop(val message: Int) {
         CONNECTION_CHANGED(R.string.controller_connection_changed),
         TIMED_OUT(R.string.controller_save_timeout),
-        ASSOCIATION_MISSING(R.string.controller_association_missing),
-        PREFLIGHT_FAILED(R.string.controller_preflight_failed),
-        SHIZUKU_UNAVAILABLE(R.string.notice_shizuku_unavailable),
-        ASSOCIATION_FAILED(R.string.controller_association_failed),
-        ASSOCIATION_START_FAILED(R.string.controller_association_start_failed),
-        ASSOCIATION_CANCELLED(R.string.controller_association_cancelled),
         RESTORE_PREFERENCE_FAILED(R.string.controller_restore_change_failed),
     }
 
-    private fun failSave(transaction: SaveTransaction, stop: SaveStop, error: String) {
+    private fun failSave(transaction: SaveTransaction, stop: SaveStop, error: String) =
+        failSave(transaction, stop, stop.message, error)
+
+    private fun failSave(transaction: SaveTransaction, stop: Enum<*>, text: Int, error: String) {
         val notice = transaction.takeNotice()
-        val text = stop.message
         transaction.diagnostic.event("submission.stopped") { choice("reason", stop) }
         invalidateSave()
         if (transaction.action is SaveAction.RestorePreference) operationFailure = OperationFailure.RESTORE
@@ -631,7 +697,7 @@ internal class CodecController(
 
     private fun runWrite(transaction: SaveTransaction, action: SaveAction.Configure) {
         if (!current(transaction)) return
-        clearWait(transaction)
+        clearTimeout(transaction)
         transaction.writeStarted = action.intent.applies
         messageId = if (action.intent.applies) R.string.controller_applying else R.string.controller_saving
         emit()
@@ -830,6 +896,7 @@ internal class CodecController(
         }
         if (!notAchieved) notice?.accept(app.getString(completed))
         if (profileUpdated) DevicePresence.sync(app)
+        refreshHomeAssociation()
     }
 
     fun acknowledgeConfigurationFailure(feedback: SubmissionFeedback): Boolean {
@@ -840,7 +907,7 @@ internal class CodecController(
     }
 
     private fun updateRestorePreference(transaction: SaveTransaction, enabled: Boolean) {
-        clearWait(transaction)
+        clearTimeout(transaction)
         messageId = R.string.controller_checking_restore
         emit()
         worker.execute {
@@ -928,9 +995,12 @@ internal class CodecController(
 
     override fun close() {
         closed = true
+        homeChecks.revokeDispatch()
         operations.invalidate()
         reads.invalidate()
         releaseSave()
+        homeScope.cancel()
+        associationAccess.clearRequest()
         worker.shutdownNow()
         bluetoothLease.close()
         shizuku.close()

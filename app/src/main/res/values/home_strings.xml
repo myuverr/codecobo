@@ -8,10 +8,8 @@
     <string name="home_bluetooth">Open system Bluetooth settings</string>
     <string name="home_select_device">Select an audio device</string>
     <string name="home_select_connected">Select a connected audio device</string>
-    <string name="home_prepare_hint">Load the audio options supported by your headphones.</string>
     <string name="home_codec">Bluetooth Audio Codec</string>
     <string name="home_rate">Bluetooth Audio Sample Rate</string>
-    <string name="home_prepare">Load audio options</string>
     <string name="home_submit">Submit changes</string>
     <string name="home_saved_unchanged">Saved, with no pending changes</string>
     <string name="home_restore_pending">Pending: off → on</string>
@@ -35,7 +33,14 @@
     <string name="home_state_actual">Device output</string>
     <string name="home_state_none">Not selected</string>
     <string name="home_saved_caption">Saved: %1$s · %2$s</string>
-    <string name="home_prepare_heading">Load audio options first</string>
+    <string name="home_options_unavailable">Audio options unavailable</string>
+    <string name="home_association_required">Device association required</string>
+    <string name="home_association_requesting">Requesting device association…</string>
+    <string name="home_association_paused">Automatic association paused for this device</string>
+    <string name="home_association_failed">Couldn’t confirm device access</string>
+    <string name="home_associate">Associate device</string>
+    <string name="home_associate_retry">Retry association</string>
+    <string name="home_options_reload">Reload audio options</string>
     <string name="home_nav_control">Home</string>
     <string name="home_nav_headphones">Library</string>
     <string name="home_nav_settings">Settings</string>

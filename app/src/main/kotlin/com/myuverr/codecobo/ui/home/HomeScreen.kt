@@ -8,7 +8,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalConfiguration
@@ -21,9 +20,9 @@ import androidx.window.core.layout.WindowSizeClass.Companion.HEIGHT_DP_MEDIUM_LO
 import androidx.window.core.layout.WindowSizeClass.Companion.WIDTH_DP_EXPANDED_LOWER_BOUND
 import com.myuverr.codecobo.ui.theme.adaptiveSp
 import com.myuverr.codecobo.R
+import com.myuverr.codecobo.controller.HomeAssociation
 import com.myuverr.codecobo.core.CodecId
 import com.myuverr.codecobo.platform.CodecNames
-import com.myuverr.codecobo.ui.theme.LocalWorkbenchColors
 import com.myuverr.codecobo.ui.theme.LocalAppTypeScale
 import com.myuverr.codecobo.ui.theme.LocalPageSurface
 import com.myuverr.codecobo.ui.theme.WindowTier
@@ -46,6 +45,8 @@ internal fun HomeScreen(
     state: HomeState,
     actions: HomeActions,
     active: Boolean,
+    choosingDevice: Boolean,
+    onChoosingDevice: (Boolean) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val showEditor = state.canShowEditor
@@ -56,7 +57,6 @@ internal fun HomeScreen(
     }
     val type = LocalAppTypeScale.current
     val navigationClearance = LocalFloatingNavigationClearance.current
-    var choosingDevice by rememberSaveable { mutableStateOf(false) }
     Surface(modifier.fillMaxSize(), color = LocalPageSurface.current.value) {
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
             BoxWithConstraints(Modifier.widthIn(max = type.homeMaxWidth).fillMaxSize()) {
@@ -71,7 +71,7 @@ internal fun HomeScreen(
                     )
                     when {
                         showEditor && wide -> WideHomeEditor(
-                            state, Modifier.weight(1f), { choosingDevice = true }, actions, names,
+                            state, Modifier.weight(1f), { onChoosingDevice(true) }, actions, names,
                         )
                         showEditor -> Box(Modifier.weight(1f).fillMaxWidth()) {
                             FloatingScrollContent(navigationClearance) {
@@ -79,7 +79,7 @@ internal fun HomeScreen(
                                     Modifier.fillMaxSize().verticalScroll(rememberScrollState())
                                         .padding(horizontal = type.gutter).padding(top = 7.dp, bottom = navigationClearance),
                                 ) {
-                                    DeviceSelector(state) { choosingDevice = true }
+                                    DeviceSelector(state) { onChoosingDevice(true) }
                                     Spacer(Modifier.height(11.dp))
                                     if (state.selectedDevice != null) ActualOutputCard(state)
                                     PendingTarget(state, names)
@@ -92,7 +92,9 @@ internal fun HomeScreen(
                             if (state.hasConnectedDevices) {
                                 DeviceSelector(
                                     state, Modifier.padding(start = type.gutter, end = type.gutter, top = 7.dp),
-                                ) { choosingDevice = true }
+                                ) { onChoosingDevice(true) }
+                                DeviceAccessCard(state, actions, showUnavailable = false,
+                                    modifier = Modifier.padding(horizontal = type.gutter).padding(top = 7.dp))
                             }
                             OfflineHome(state, Modifier.weight(1f), actions.onOpenBluetooth, actions.onOpenSettings)
                         }
@@ -103,9 +105,9 @@ internal fun HomeScreen(
     }
     if (choosingDevice && active) DevicePickerDialog(
         state,
-        onDismiss = { choosingDevice = false },
+        onDismiss = { onChoosingDevice(false) },
         onSelected = { address ->
-            choosingDevice = false
+            onChoosingDevice(false)
             actions.onDeviceSelected(address)
         },
         onOpenAccess = actions.onOpenDeviceAccess,
@@ -118,8 +120,10 @@ internal fun HomeScreen(
  */
 @Composable
 internal fun ParameterPane(state: HomeState, actions: HomeActions, names: Map<CodecId, String>) {
-    if (state.capabilities.isEmpty()) ReadPreparation(actions.onOpenSettings)
-    else key(state.selectedAddress, state.editor.deviceAddress) {
+    val hasOptions = state.capabilities.isNotEmpty()
+    DeviceAccessCard(state, actions, showUnavailable = !hasOptions,
+        modifier = Modifier.padding(bottom = if (hasOptions) 12.dp else 0.dp))
+    if (hasOptions) key(state.selectedAddress, state.editor.deviceAddress) {
         TargetConfiguration(state, actions, names)
     }
     Spacer(Modifier.height(12.dp))
@@ -128,12 +132,39 @@ internal fun ParameterPane(state: HomeState, actions: HomeActions, names: Map<Co
 }
 
 @Composable
-internal fun ReadPreparation(onOpenSettings: () -> Unit) {
-    Surface(color = MaterialTheme.colorScheme.surfaceContainerHigh, shape = RoundedCornerShape(20.dp)) {
+private fun DeviceAccessCard(state: HomeState, actions: HomeActions, showUnavailable: Boolean, modifier: Modifier) {
+    val screen = state.screen ?: return
+    val address = screen.connectedSelection ?: return
+    val heading = when (screen.homeAssociation) {
+        HomeAssociation.REQUIRED -> R.string.home_association_required
+        HomeAssociation.REQUESTING -> R.string.home_association_requesting
+        HomeAssociation.PAUSED -> R.string.home_association_paused
+        HomeAssociation.FAILED -> R.string.home_association_failed
+        HomeAssociation.ASSOCIATED -> if (state.capabilities.isEmpty()) R.string.home_options_unavailable else return
+        HomeAssociation.UNCHECKED -> if (showUnavailable) R.string.home_options_unavailable else return
+    }
+    val accessUnavailable = screen.shizukuRequested && !screen.shizukuReady
+    val action = when (screen.homeAssociation) {
+        HomeAssociation.REQUIRED -> if (accessUnavailable) R.string.home_permissions else R.string.home_associate
+        HomeAssociation.PAUSED -> R.string.home_associate
+        HomeAssociation.FAILED -> R.string.home_associate_retry
+        HomeAssociation.ASSOCIATED -> R.string.home_options_reload
+        else -> null
+    }
+    Surface(modifier, color = MaterialTheme.colorScheme.surfaceContainerHigh, shape = RoundedCornerShape(20.dp)) {
         Column(Modifier.padding(15.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text(stringResource(R.string.home_prepare_heading), fontSize = 14.adaptiveSp, fontWeight = FontWeight.SemiBold)
-            Text(stringResource(R.string.home_prepare_hint), fontSize = 12.adaptiveSp, lineHeight = 19.adaptiveSp)
-            TextButton(onOpenSettings) { Text(stringResource(R.string.home_permissions)) }
+            Text(stringResource(heading), fontSize = 14.adaptiveSp, fontWeight = FontWeight.SemiBold)
+            if (action != null) {
+                val onClick: () -> Unit = when (action) {
+                    R.string.home_permissions -> actions.onOpenDeviceAccess
+                    R.string.home_options_reload -> { { actions.onReloadAudioOptions(address) } }
+                    else -> { { actions.onAssociateDevice(address) } }
+                }
+                TextButton(onClick = onClick, enabled = !state.busy) { Text(stringResource(action)) }
+            }
+            if (accessUnavailable && screen.homeAssociation == HomeAssociation.PAUSED) {
+                TextButton(onClick = actions.onOpenDeviceAccess) { Text(stringResource(R.string.home_permissions)) }
+            }
         }
     }
 }

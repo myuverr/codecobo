@@ -22,6 +22,15 @@ class ScreenStateTest {
         savePending = false, submissionFeedback = null, probeAssociated = true,
     )
 
+    @Test fun associationUsesOnlyTheEffectiveConnectedSelectionNotTheCodecRead() {
+        val noCodecRead = screen.copy(snapshot = null, shizukuRequested = true, shizukuReady = false)
+        assertEquals(first.address, noCodecRead.connectedSelection)
+        assertEquals(second.address, noCodecRead.copy(selectedAddress = second.address).connectedSelection)
+        assertEquals(null, noCodecRead.copy(selectedAddress = null).connectedSelection)
+        assertEquals(null, noCodecRead.copy(devices = listOf(second)).connectedSelection)
+        assertEquals(null, noCodecRead.copy(bluetoothPermission = false).connectedSelection)
+    }
+
     @Test fun unavailableShizukuDoesNotBlockSystemOperationsForAnAssociatedDevice() {
         val unavailable = screen.copy(shizukuRequested = true, shizukuReady = false)
         assertEquals(true, unavailable.canEdit)
