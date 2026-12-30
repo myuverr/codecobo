@@ -27,7 +27,9 @@ import com.myuverr.codecobo.controller.LhdcProbeViewModel
 import com.myuverr.codecobo.controller.ScreenState
 import com.myuverr.codecobo.controller.ScreenState.OperationFailure
 import com.myuverr.codecobo.platform.AbsoluteVolumeControl
+import com.myuverr.codecobo.platform.AssociationPreferences
 import com.myuverr.codecobo.platform.BatterySettings
+import com.myuverr.codecobo.platform.ConsentResult
 import com.myuverr.codecobo.platform.DevicePresence
 import com.myuverr.codecobo.platform.ProfileObservation
 import com.myuverr.codecobo.platform.ProfileStore
@@ -78,7 +80,8 @@ internal class MainActivity : ComponentActivity(), LibraryPanel.Actions, Setting
         }
     }
     private lateinit var profileFacts: StateFlow<ProfileObservation>
-    private var associationCode = 0
+    private var associationResult: ((ConsentResult, pauseSuperseded: Boolean) -> Unit)? = null
+    private var resumed = false
     private var closed = false
     private var lastAuthorization = ScreenState.Authorization.IDLE
 
@@ -90,7 +93,11 @@ internal class MainActivity : ComponentActivity(), LibraryPanel.Actions, Setting
         library = LibraryPanel(this, this, profileFacts)
         settings = SettingsPanel(this, this, profileFacts, diagnostics)
         home.attachController()
-        controller = CodecController(this, savedInstanceState?.getString("selectedDevice"), ::render)
+        val restoredConsent = home.launchedConsent
+        restoredConsent?.let { ASSOCIATION_CODES.accumulateAndGet(it.requestCode, ::maxOf) }
+        controller = CodecController(this, savedInstanceState?.getString("selectedDevice"), ::openAssociation,
+            restoredHomeConsentAddress = restoredConsent?.takeIf { it.affectsHome }?.address,
+            homeInteractive = { resumed && hasWindowFocus() && home.launchedConsent == null }, listener = ::render)
         reportClearListener = LhdcProbeViewModel.observeClears(controller::probeReportCleared)
         management = ManagementLoader(ManagementReader(this))
         notificationControl = StatusNotificationControl(
@@ -116,6 +123,12 @@ internal class MainActivity : ComponentActivity(), LibraryPanel.Actions, Setting
                 home, probe, library, settings, management,
                 refreshManagement = ::refreshManagement,
                 onSelectDevice = controller::select,
+                onHomeVisibility = controller::homeVisibility,
+                onHomeOccluded = controller::homeOccluded,
+                onAssociateDevice = controller::retryHomeAssociation,
+                onReloadAudioOptions = controller::reloadAudioOptions,
+                onRetryBluetooth = controller::retryBluetooth,
+                onRetryProfiles = ::retryProfiles,
                 onSubmit = ::submit,
                 onOpenBluetooth = ::openBluetooth,
                 onOpenProbe = ::openProbe,
@@ -132,9 +145,9 @@ internal class MainActivity : ComponentActivity(), LibraryPanel.Actions, Setting
 
     private fun render(state: ScreenState) {
         if (closed) return
-        probe.reconcileSelection(state, controller.deviceListKnown)
-        home.updateSources(state, devicesKnown = controller.deviceListKnown, facts = profileFacts.value.facts)
-        library.render(state, controller.deviceListKnown)
+        probe.reconcileSelection(state, state.devicesKnown)
+        home.updateSources(state, profileFacts.value)
+        library.render(state, state.devicesKnown)
         settings.render(state)
         if (::notificationControl.isInitialized) settings.renderNotification(notificationControl.state())
         val authorization = state.authorization
@@ -145,12 +158,11 @@ internal class MainActivity : ComponentActivity(), LibraryPanel.Actions, Setting
     }
 
     private fun submit(submission: HomeSubmission) = when (submission) {
-        HomeSubmission.Prepare -> controller.prepareEdit(::openAssociation, ::submissionCompleted)
         is HomeSubmission.DisableRestore -> enabled(submission.address, false)
         is HomeSubmission.Submit -> {
-            val editor = home.state.editor
-            controller.submit(submission.request, submission.intent, submission.explicitLhdcEdit, submission.probeSource,
-                ::openAssociation, ::submissionCompleted) { id -> home.submissionAccepted(id, editor) }
+            val state = home.state
+            controller.submit(submission.address, submission.request, submission.intent, state.parameters.submissionProbeSource,
+                ::submissionCompleted) { id -> home.submissionAccepted(id, state.editor) }
         }
     }
 
@@ -163,6 +175,7 @@ internal class MainActivity : ComponentActivity(), LibraryPanel.Actions, Setting
     private fun openProbe(address: String) {
         val screen = controller.state()
         if (screen.busy || !screen.canDiscoverProbe(address)) return
+        controller.homeOccluded()
         probe.open(address)
         screen.submissionFeedback?.let(controller::acknowledgeConfigurationFailure)
     }
@@ -171,7 +184,7 @@ internal class MainActivity : ComponentActivity(), LibraryPanel.Actions, Setting
         if (probe.sheet !== sheet || sheet.clearing || controller.state().busy) return
         sheet.error = null
         sheet.outcome = null
-        controller.beginProbe(sheet.address, ::openAssociation, { text ->
+        controller.beginProbe(sheet.address, { text ->
             if (probe.sheet === sheet) sheet.error = text
         }) {
             if (probe.start(sheet)) controller.refresh()
@@ -188,14 +201,19 @@ internal class MainActivity : ComponentActivity(), LibraryPanel.Actions, Setting
     }
 
     override fun refreshManagement() {
-        if (profileFacts.value.readFailed) ProfileStore(this).facts()
+        retryProfiles()
         management.refresh()
     }
+
+    private fun retryProfiles() {
+        if (profileFacts.value.readFailed) ProfileStore(this).facts()
+    }
+
     override fun mode(enabled: Boolean) = controller.setShizukuMode(enabled)
     override fun notification(enabled: Boolean) = notificationControl.setEnabled(enabled)
 
     override fun enabled(address: String, enabled: Boolean) =
-        controller.setAutoRestore(address, enabled, ::openAssociation, ::submissionCompleted)
+        controller.setAutoRestore(address, enabled, ::submissionCompleted)
 
     override fun paused(paused: Boolean, complete: (OperationFailure) -> Unit) =
         controller.pauseRestore(paused, complete)
@@ -253,6 +271,24 @@ internal class MainActivity : ComponentActivity(), LibraryPanel.Actions, Setting
         DevicePresence.sync(this)
     }
 
+    override fun onPostResume() {
+        super.onPostResume()
+        resumed = true
+        controller.refreshHomeAssociation()
+    }
+
+    override fun onPause() {
+        resumed = false
+        controller.homePaused(returningFromConsent = home.launchedConsent != null)
+        super.onPause()
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (!::controller.isInitialized) return
+        if (hasFocus) controller.refreshHomeAssociation() else controller.homeFocusLost()
+    }
+
     override fun onStop() {
         volumeObservation?.close()
         volumeObservation = null
@@ -284,34 +320,50 @@ internal class MainActivity : ComponentActivity(), LibraryPanel.Actions, Setting
 
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
-        if (associationCode != 0 && requestCode == associationCode) {
-            associationCode = 0
-            controller.associationActivityResult(resultCode == RESULT_OK)
-        }
+        finishAssociationUi(requestCode, ConsentResult.activityResult(resultCode))
     }
 
-    private fun openAssociation(sender: IntentSender) {
+    private fun openAssociation(address: String, sender: IntentSender, result: (ConsentResult) -> Unit) {
+        if (home.launchedConsent != null) {
+            result(ConsentResult.LAUNCH_FAILED)
+            return
+        }
         // Late system results must not match a newer request.
-        associationCode = ASSOCIATION_CODES.incrementAndGet()
-        if (associationCode > 65535) {
-            associationCode = 0
-            controller.associationActivityResult(false)
+        val code = ASSOCIATION_CODES.incrementAndGet()
+        if (code > 65535) {
+            result(ConsentResult.LAUNCH_FAILED)
             showError(getString(R.string.notice_association_ui_unavailable), getString(R.string.notice_reopen_app_retry))
             return
         }
+        val revision = AssociationPreferences.get(this).pauseRevision(address)
+        val target = controller.consentHomeTarget(address)
+        home.launchedConsent = HomeViewModel.LaunchedConsent(code, address, revision, affectsHome = target != null)
+        associationResult = { receipt, pauseSuperseded ->
+            result(receipt)
+            if (pauseSuperseded && target != null) controller.recheckHomeAfterSupersededConsent(target)
+        }
         try {
-            startIntentSenderForResult(sender, associationCode, null, 0, 0, 0)
+            startIntentSenderForResult(sender, code, null, 0, 0, 0)
         } catch (error: IntentSender.SendIntentException) {
-            associationFailed(error)
+            associationFailed(code, error)
         } catch (error: RuntimeException) {
-            associationFailed(error)
+            associationFailed(code, error)
         }
     }
 
-    private fun associationFailed(error: Exception) {
-        associationCode = 0
-        controller.associationActivityResult(false)
+    private fun finishAssociationUi(requestCode: Int, result: ConsentResult) {
+        val consent = home.takeConsent(requestCode) ?: return
+        val callback = associationResult
+        associationResult = null
+        val superseded = result == ConsentResult.CANCELLED &&
+            !AssociationPreferences.get(this).pauseAfterConsent(consent.address, consent.pauseRevision)
+        if (callback != null) callback(result, superseded)
+        else controller.restoredHomeConsentReturned(consent.address, result)
+    }
+
+    private fun associationFailed(code: Int, error: Exception) {
         RestoreTrace.failure(this, uiTraceId, "system_ui", "system.association_ui_failed", error)
+        finishAssociationUi(code, ConsentResult.LAUNCH_FAILED)
         showError(getString(R.string.notice_association_ui_unavailable), getString(R.string.notice_reconnect_retry))
     }
 
@@ -336,6 +388,7 @@ internal class MainActivity : ComponentActivity(), LibraryPanel.Actions, Setting
 
     override fun onDestroy() {
         closed = true
+        associationResult = null
         reportClearListener.close()
         settings.close()
         management.close()

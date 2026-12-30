@@ -18,24 +18,24 @@ internal fun homePendingSummary(state: HomeState, resources: Resources, names: M
     val parts = buildList {
         if (intent?.applies == true) {
             val request = checkNotNull(state.request)
-            val actual = checkNotNull(state.actual)
+            val actual = state.currentOutput
             val audio = AudioText(resources)
-            if (request.id.key != actual.id?.key) {
+            if (request.id.key != actual?.id?.key) {
                 val name = names[request.id] ?: CodecNames.fallback(resources, request.id)
                 add(resources.getString(R.string.notice_pending_codec, name))
             }
-            if (request.sampleRate != actual.sampleRate)
+            if (request.sampleRate != actual?.sampleRate)
                 add(resources.getString(R.string.notice_pending_rate, audio.rate(request.sampleRate)))
-            request.unmetBitDepth(actual.bitsPerSample)?.let {
+            request.unmetBitDepth(actual?.bitsPerSample)?.let {
                 add(resources.getString(R.string.notice_pending_bits, audio.bitsLabel(it)))
             }
-            request.unmetLdacPolicy(actual.ldacPolicy)?.let {
+            request.unmetLdacPolicy(actual?.ldacPolicy)?.let {
                 add(resources.getString(R.string.notice_pending_quality, audio.policyLabel(it)))
             }
-            request.unmetLhdcQuality(actual.lhdcQuality)?.let {
+            request.unmetLhdcQuality(actual?.lhdcQuality)?.let {
                 add(audio.lhdcLabel(it.codec, it.level))
             }
-            request.unmetChannelMode(actual.channelMode)?.let {
+            request.unmetChannelMode(actual?.channelMode)?.let {
                 add(resources.getString(R.string.notice_pending_channel, audio.channelLabel(it)))
             }
         }

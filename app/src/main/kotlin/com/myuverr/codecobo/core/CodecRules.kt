@@ -36,8 +36,8 @@ object CodecRules {
         required.id.key == request.id.key &&
             required.unmet(request.sampleRate, request.bitsPerSample, request.channelMode, request.ldacPolicy, request.lhdcQuality).isEmpty()
 
-    internal fun needsSave(target: CodecRequest, actual: CodecState, saved: CodecRequest, targetLhdc: LhdcCodec?): Boolean {
-        val captured = confirmedRequest(target, actual)
+    internal fun needsSave(target: CodecRequest, actual: CodecState?, saved: CodecRequest, targetLhdc: LhdcCodec?): Boolean {
+        val captured = actual?.let { confirmedRequest(target, it) }
         // The observed policy or bitrate after an audio change cannot be predicted from the current output.
         if (captured == null && target.ldacPolicy == null && target.lhdcQuality == null &&
             (LdacQuality.supports(target.id) || targetLhdc?.supportsBitrate == true)
@@ -111,9 +111,9 @@ internal fun CodecRequest.rawRequestedQuality(actual: CodecState): Long? = when 
     else -> null
 }
 
-internal fun CodecRequest.unmetBitDepth(bits: Int): Int? = specifiedBitDepth?.takeUnless { it == bits }
+internal fun CodecRequest.unmetBitDepth(bits: Int?): Int? = specifiedBitDepth?.takeUnless { it == bits }
 
-internal fun CodecRequest.unmetChannelMode(channel: Int): Int? = specifiedChannelMode?.takeUnless { it == channel }
+internal fun CodecRequest.unmetChannelMode(channel: Int?): Int? = specifiedChannelMode?.takeUnless { it == channel }
 
 internal fun CodecRequest.unmetLdacPolicy(policy: LdacQuality?): LdacQuality? = ldacPolicy?.takeUnless { it == policy }
 

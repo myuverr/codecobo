@@ -17,8 +17,6 @@
     <string name="controller_association_consent">请在系统界面确认本应用与当前设备的关联</string>
     <string name="controller_association_failed">关联未完成；未修改音频配置</string>
     <string name="controller_association_start_failed">无法启动系统关联；未修改音频配置</string>
-    <string name="controller_edit_prepared">已完成修改前检查，请选择配置后保存</string>
-    <string name="controller_options_ready">已读取修改选项</string>
     <string name="controller_association_cancelled">关联已取消或未完成；未修改音频配置</string>
     <string name="controller_association_missing">关联尚未建立；未修改音频配置</string>
     <string name="controller_applying">正在应用并核验实际配置…</string>

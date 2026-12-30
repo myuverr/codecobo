@@ -28,6 +28,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
@@ -86,6 +87,12 @@ internal fun AppNavigation(
     management: ManagementLoader,
     refreshManagement: () -> Unit,
     onSelectDevice: (String) -> Unit,
+    onHomeVisibility: (() -> Boolean) -> Unit,
+    onHomeOccluded: () -> Unit,
+    onAssociateDevice: (String) -> Unit,
+    onReloadAudioOptions: (String) -> Unit,
+    onRetryBluetooth: () -> Unit,
+    onRetryProfiles: () -> Unit,
     onSubmit: (HomeSubmission) -> Unit,
     onOpenBluetooth: () -> Unit,
     onOpenProbe: (String) -> Unit,
@@ -97,23 +104,39 @@ internal fun AppNavigation(
 ) {
     val backStack = rememberNavBackStack(MainTabs)
     var selectedTab by rememberSaveable { mutableStateOf(TopLevelPage.CONTROL) }
+    var choosingDevice by rememberSaveable { mutableStateOf(false) }
     val currentRoute = backStack.last()
     val showingTabs = currentRoute == MainTabs
     val showingHome = showingTabs && selectedTab == TopLevelPage.CONTROL
     val showingLibrary = showingTabs && selectedTab == TopLevelPage.HEADPHONES
     val overlay = remember { FloatingOverlayState() }
-
-    fun openDeviceAccess(from: NavKey) {
-        if (backStack.last() == from) backStack.add(SettingsRoute.ACCESS_WITH_MODE)
+    LaunchedEffect(backStack, probe, onHomeVisibility) {
+        // Read live state again when Android provides a sender, not just on recomposition.
+        val exposed = {
+            backStack.last() == MainTabs && selectedTab == TopLevelPage.CONTROL && !choosingDevice && probe.sheet == null
+        }
+        snapshotFlow(exposed).collect { onHomeVisibility(exposed) }
     }
 
-    val homeActions = remember(home, backStack, onSelectDevice, onOpenBluetooth, onOpenProbe, onDismissProbeIntro) {
+    fun openDeviceAccess(from: NavKey) {
+        if (backStack.last() == from) {
+            onHomeOccluded()
+            backStack.add(SettingsRoute.ACCESS_WITH_MODE)
+        }
+    }
+
+    val homeActions = remember(home, backStack, onSelectDevice, onAssociateDevice, onReloadAudioOptions, onOpenBluetooth,
+        onOpenProbe, onDismissProbeIntro, onHomeOccluded, onRetryBluetooth, onRetryProfiles) {
         HomeActions(
             onDeviceSelected = { address -> if (home.selectDevice(address)) onSelectDevice(address) },
+            onAssociateDevice = onAssociateDevice,
+            onRetryReads = { address -> home.retryReads(address, onReloadAudioOptions, onRetryProfiles) },
+            onRetryBluetooth = onRetryBluetooth,
             onCodecSelected = home::selectCodec,
             onParameterSelected = home::selectParameter,
             onOpenBluetooth = onOpenBluetooth,
             onOpenSettings = {
+                onHomeOccluded()
                 selectedTab = TopLevelPage.SETTINGS
                 backStack.add(SettingsRoute.ACCESS)
             },
@@ -174,7 +197,11 @@ internal fun AppNavigation(
                         Box(Modifier.fillMaxSize()) {
                             TopLevelTrack(selectedTab.takeIf { showingTabs }, tabPosition) { page ->
                                 when (page) {
-                                    TopLevelPage.CONTROL -> HomeScreen(homeState, homeActions, active = showingHome)
+                                    TopLevelPage.CONTROL -> HomeScreen(homeState, homeActions, active = showingHome,
+                                        choosingDevice = choosingDevice, onChoosingDevice = {
+                                            if (it) onHomeOccluded()
+                                            choosingDevice = it
+                                        })
                                     TopLevelPage.HEADPHONES -> library.Root(
                                         management.data, active = showingLibrary,
                                     ) { backStack.add(it) }
@@ -182,14 +209,14 @@ internal fun AppNavigation(
                                 }
                             }
                             if (showingTabs) {
-                                val showAction = selectedTab == TopLevelPage.CONTROL && homeState.canShowEditor
+                                val showAction = selectedTab == TopLevelPage.CONTROL && homeState.showsSubmit
                                 AppNavigationBar(
                                     selected = selectedTab,
                                     showAction = showAction,
                                     action = {
                                         // A device switch must not re-ink the incoming device's receipt.
                                         key(homeState.selectedAddress, homeState.editor.deviceAddress) {
-                                            SubmitTarget(homeState, { home.submission()?.let(onSubmit) }, showAction)
+                                            SubmitTarget(homeState, { home.submission(homeState)?.let(onSubmit) }, showAction)
                                         }
                                     },
                                     modifier = Modifier.align(Alignment.BottomCenter)
@@ -197,6 +224,7 @@ internal fun AppNavigation(
                                         .onSizeChanged { overlay.navigationMeasured(it.height) },
                                     onSelected = {
                                         if (probe.sheet == null) {
+                                            if (it != TopLevelPage.CONTROL) onHomeOccluded()
                                             if (selectedTab == TopLevelPage.HEADPHONES && it != selectedTab)
                                                 library.clearFeedback()
                                             selectedTab = it

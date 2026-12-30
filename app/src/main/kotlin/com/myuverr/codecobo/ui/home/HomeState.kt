@@ -2,86 +2,137 @@
 
 package com.myuverr.codecobo.ui.home
 
+import androidx.annotation.StringRes
+import com.myuverr.codecobo.R
+import com.myuverr.codecobo.controller.HomeAssociation
 import com.myuverr.codecobo.controller.ScreenState
 import com.myuverr.codecobo.controller.SubmissionFeedback
 import com.myuverr.codecobo.core.CodecRules
 import com.myuverr.codecobo.core.SubmissionIntent
-import com.myuverr.codecobo.platform.ProfileFacts
+import com.myuverr.codecobo.platform.ProfileObservation
+
+internal enum class SubmitFace { SUBMIT, APPLY_ONLY, SAVING, APPLIED, SAVED }
+
+internal data class SubmitPresentation(
+    val face: SubmitFace,
+    @StringRes val label: Int = R.string.home_submit,
+    @StringRes val status: Int? = null,
+    val savedReceipt: SubmissionFeedback? = null,
+)
+
+private fun submitLabel(audioOnly: Boolean) = if (audioOnly) R.string.home_apply_once else R.string.home_submit
+
+internal enum class AudioOptionsRead { READING, FAILED }
+
+internal data class HomeReadRetry(val address: String, val audioOptions: Boolean, val profiles: Boolean)
 
 internal data class HomeState(
     val screen: ScreenState? = null,
-    val facts: ProfileFacts? = null,
+    val profiles: ProfileObservation = ProfileObservation.Unread,
     val draft: HomeDraft = HomeDraft(),
 ) {
-    val connection get() = screen.takeIf { facts != null }
+    val facts get() = profiles.facts
     val editor get() = draft.editor
     val saved get() = facts?.profile(selectedAddress)
     val restorePaused get() = facts?.paused == true
-    val savedDraftUnavailable get() = capabilities.isNotEmpty() && draft.pendingSaved?.let { it.address == selectedAddress } == true
+    val savedDraftUnavailable get() = hasAudioOptions && draft.pendingSaved?.let { it.address == selectedAddress } == true
+    val targetUnavailable get() = hasAudioOptions && request == null
 
-    val targetUnavailable get() = capabilities.isNotEmpty() && actual != null && request == null
-
-    val snapshot get() = connection?.snapshot
-    val actual get() = snapshot?.actual
+    val snapshot get() = screen?.snapshot?.takeIf { screen.connectedSelection != null }
+    val currentOutput get() = snapshot?.takeUnless { it.lastKnown }?.actual
     val capabilities get() = snapshot?.capabilities.orEmpty()
     val codecIds = capabilities.map { it.id }.distinctBy { it.key }
-    val probeReport = connection?.probeReport?.takeIf { it.revision.address == selectedAddress }
-    val parameters = editor.resolve(actual, capabilities, lastKnown = snapshot?.lastKnown == true, probeReport)
+    val probeReport = screen?.probeReport?.takeIf { facts != null && it.revision.address == selectedAddress }
+    val parameters = editor.resolve(snapshot?.actual, capabilities, lastKnown = snapshot?.lastKnown == true,
+        probeReport)
     val selectedCodecId get() = parameters.codecId
-    val observedCodecId get() = actual?.id?.key.takeUnless { snapshot?.lastKnown == true }
+    val observedCodecId get() = currentOutput?.id?.key
     val busy get() = screen?.busy == true
-    val canDiscoverProbe get() = !changingDevice && connection?.canDiscoverProbe(selectedAddress) == true
+    val canDiscoverProbe get() = facts != null && !changingDevice && screen?.canDiscoverProbe(selectedAddress) == true
     val canOpenProbe get() = canDiscoverProbe && !busy
-    val showProbeIntro get() = canDiscoverProbe && probeReport == null && connection?.probeIntroDismissed == false
+    val showProbeIntro get() = canDiscoverProbe && probeReport == null && screen?.probeIntroDismissed == false
     val selectedAddress get() = screen?.selectedAddress
     val devices get() = screen?.devices.orEmpty()
     val selectedDevice get() = devices.firstOrNull { it.address == selectedAddress }
     val hasConnectedDevices get() = screen?.bluetoothPermission == true && devices.isNotEmpty()
-    val canShowEditor get() = hasConnectedDevices && facts != null
+    val hasAudioOptions get() = capabilities.isNotEmpty()
     val changingDevice get() = editor.deviceAddress != null && editor.deviceAddress != selectedAddress
-    val canEditDraft get() = !changingDevice && connection?.canEdit == true
+    val canEditDraft get() = !changingDevice && screen?.canEdit == true
+
+    val readAddress get() = screen?.connectedSelection?.takeUnless { changingDevice }
+    val audioOptionsRead: AudioOptionsRead?
+        get() = if (readAddress != null && !hasAudioOptions && screen?.homeAssociation == HomeAssociation.ASSOCIATED) {
+            if (screen.readingAudioOptions) AudioOptionsRead.READING else AudioOptionsRead.FAILED
+        } else null
+    val retryReads: HomeReadRetry?
+        get() {
+            val address = readAddress ?: return null
+            val audioFailed = audioOptionsRead == AudioOptionsRead.FAILED && !busy
+            val profilesFailed = profiles.readFailed
+            return if (audioFailed || profilesFailed) HomeReadRetry(address, audioFailed, profilesFailed) else null
+        }
     private val restoreDraft get() = draft.restore?.takeIf { it.address == selectedAddress }?.enabled
     val restoreEnabled get() = restoreDraft ?: (saved?.enabled == true)
-    val restorePending get() = restoreDraft != null && restoreDraft != (saved?.enabled == true)
+    val restorePending get() = facts != null && restoreDraft != null && restoreDraft != (saved?.enabled == true)
     val request = if (draftAttached) parameters.request() else null
-    val submission = SubmissionIntent.choose(request, actual, saved,
-        audioEdit = parameters.hasAudioIntent, restoreEdit = restoreDraft, targetLhdc = parameters.lhdcCodec)
-    val canSubmit get() = !changingDevice && connection?.canPrepareEdit == true &&
-        (submission != null || capabilities.isEmpty())
+    val showsRestorePreference get() = facts != null && screen?.connectedSelection != null &&
+        (request != null || saved?.enabled == true || restorePending || updatingRestorePreference)
+    val canEditRestore get() = showsRestorePreference && !busy && !changingDevice
+    val hasDeviceContent get() = snapshot != null || showsRestorePreference
+
+    val submission = SubmissionIntent.choose(request, currentOutput, saved,
+        targetIntent = parameters.targetIntent, restoreEdit = restoreDraft, targetLhdc = parameters.lhdcCodec)
+        ?.let { if (facts == null && !it.saves) it.copy(scope = SubmissionIntent.Scope.AUDIO_ONLY) else it }
+    val canSubmit get() = !changingDevice && !busy && screen?.connectedSelection != null &&
+        submission?.let { !it.audioOnly || screen.homeAssociation == HomeAssociation.ASSOCIATED } == true
+    val submitCommand: HomeSubmission?
+        get() {
+            if (!canSubmit) return null
+            val address = checkNotNull(selectedAddress)
+            val intent = checkNotNull(submission)
+            return if (intent.applies || intent.saves) HomeSubmission.Submit(address, checkNotNull(request), intent)
+            else HomeSubmission.DisableRestore(address)
+        }
+    val showsSubmit get() = hasAudioOptions || showsRestorePreference || submitPresentation.status != null
 
     private val draftAttached get() = !changingDevice && !savedDraftUnavailable
-    private val selectedDeviceAvailable get() = connection?.let {
-        it.bluetoothPermission && selectedDevice != null
-    } == true
-
-    val savedTargetMatches get() = snapshot?.lastKnown != true && !restorePending && submission == null &&
-        draftAttached && selectedDeviceAvailable && capabilities.isNotEmpty() && connection?.savePending != true &&
-        saved?.request?.let { CodecRules.savedMatches(request, it) && CodecRules.matches(it, actual) } == true
+    private val selectedDeviceAvailable get() = screen?.connectedSelection != null
 
     private fun matchesReceipt(receipt: SubmissionFeedback): Boolean {
         val target = request ?: return receipt.status != SubmissionFeedback.Status.RUNNING &&
-            capabilities.isEmpty() && editor.codecId == null && editor.sampleRate == null
+            !hasAudioOptions && editor.codecId == null && editor.sampleRate == null
         return CodecRules.includes(target, receipt.request)
     }
 
-    val currentSubmission get() = connection?.submissionFeedback?.takeIf {
+    val currentSubmission get() = screen?.submissionFeedback?.takeIf {
         draftAttached && selectedDeviceAvailable && it.address == selectedAddress && matchesReceipt(it)
     }
     val configurationFailure get() = screen?.submissionFeedback?.takeIf {
         it.status == SubmissionFeedback.Status.NOT_ACHIEVED && it.address == selectedAddress && !changingDevice
     }
-    val completedTargetMatches get() = currentSubmission?.let { receipt ->
-        snapshot?.lastKnown != true && !restorePending && connection?.savePending != true && submission == null &&
-            when (receipt.status) {
-                SubmissionFeedback.Status.SAVED -> receipt.intent.saves && saved?.let {
-                    it.address == receipt.address && CodecRules.includes(it.request, receipt.request) &&
-                        CodecRules.matches(it.request, actual)
-                } == true
-                SubmissionFeedback.Status.APPLIED -> receipt.intent.applies && !receipt.intent.saves &&
-                    CodecRules.matches(receipt.request, actual)
-                else -> false
+    private val updatingRestorePreference get() = screen?.restorePreferencePendingAddress?.let { it == selectedAddress } == true
+
+    val submitPresentation: SubmitPresentation
+        get() {
+            val receipt = currentSubmission
+            if (updatingRestorePreference || screen?.savePending == true && receipt?.status == SubmissionFeedback.Status.RUNNING) {
+                return SubmitPresentation(SubmitFace.SAVING, submitLabel(receipt?.intent?.audioOnly == true), R.string.home_submitting)
             }
-    } == true
-    val showCompletedPackage get() = savedTargetMatches || completedTargetMatches
-    val submitting get() = connection?.savePending == true && currentSubmission?.status == SubmissionFeedback.Status.RUNNING
+            if (!restorePending && submission == null && screen?.savePending != true) {
+                if (receipt?.status == SubmissionFeedback.Status.APPLIED && CodecRules.matches(receipt.request, currentOutput)) {
+                    return SubmitPresentation(SubmitFace.APPLIED, submitLabel(receipt.intent.audioOnly), R.string.home_completed_applied)
+                }
+                val stored = saved?.request
+                if (stored != null && CodecRules.matches(stored, currentOutput)) {
+                    if (receipt?.status == SubmissionFeedback.Status.SAVED && CodecRules.includes(stored, receipt.request)) {
+                        return SubmitPresentation(SubmitFace.SAVED, status = R.string.home_completed_saved, savedReceipt = receipt)
+                    }
+                    if (draftAttached && hasAudioOptions && CodecRules.savedMatches(request, stored)) {
+                        return SubmitPresentation(SubmitFace.SAVED, status = R.string.home_saved_unchanged)
+                    }
+                }
+            }
+            val audioOnly = submission?.audioOnly ?: (facts == null && !restoreEnabled)
+            return SubmitPresentation(if (audioOnly) SubmitFace.APPLY_ONLY else SubmitFace.SUBMIT, submitLabel(audioOnly))
+        }
 }

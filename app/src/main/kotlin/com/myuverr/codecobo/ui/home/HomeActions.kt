@@ -8,6 +8,9 @@ import com.myuverr.codecobo.core.CodecId
 @Immutable
 internal class HomeActions(
     val onDeviceSelected: (String) -> Unit,
+    val onAssociateDevice: (String) -> Unit,
+    val onRetryReads: (String) -> Unit,
+    val onRetryBluetooth: () -> Unit,
     val onCodecSelected: (CodecId) -> Unit,
     val onParameterSelected: (ParameterEdit) -> Unit,
     val onOpenBluetooth: () -> Unit,

@@ -17,8 +17,6 @@
     <string name="controller_association_consent">Confirm device association in the Android dialog</string>
     <string name="controller_association_failed">Device association was not completed. Audio settings were not changed.</string>
     <string name="controller_association_start_failed">Cannot open the Android device association dialog. Audio settings were not changed.</string>
-    <string name="controller_edit_prepared">Device access is ready. Choose your settings, then save.</string>
-    <string name="controller_options_ready">Available options loaded</string>
     <string name="controller_association_cancelled">Device association was cancelled or not completed. Audio settings were not changed.</string>
     <string name="controller_association_missing">Device association is missing. Audio settings were not changed.</string>
     <string name="controller_applying">Applying and checking audio settings…</string>

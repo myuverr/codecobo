@@ -10,7 +10,6 @@ import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
 import android.os.Process
-import com.myuverr.codecobo.core.OperationGate
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicInteger
 import rikka.shizuku.Shizuku
@@ -22,6 +21,7 @@ internal class ShizukuBridge(context: Context, private val changed: () -> Unit) 
     /** Command diagnostics are not proof that Android created an association. */
     sealed interface AssociationAttempt {
         data object Unavailable : AssociationAttempt
+        data object Interrupted : AssociationAttempt
         data class NeedsVerification(val diagnostic: String) : AssociationAttempt
     }
 
@@ -37,7 +37,6 @@ internal class ShizukuBridge(context: Context, private val changed: () -> Unit) 
 
     private val main = Handler(Looper.getMainLooper())
     private val executor = Executors.newSingleThreadExecutor()
-    private val jobs = OperationGate()
     private val args = Shizuku.UserServiceArgs(ComponentName(context, AssociationUserService::class.java))
         .tag("codec-association-user-${Process.myUid() / 100_000}")
         .version(2)
@@ -50,18 +49,20 @@ internal class ShizukuBridge(context: Context, private val changed: () -> Unit) 
     private var permissionCompletion: ((PermissionResult) -> Unit)? = null
     private val permissionTimeout = Runnable { finishPermission(PermissionResult.NO_RESULT) }
     private var service: IAssociationService? = null
-    private var pending: ((IAssociationService) -> Unit)? = null
-    private var completion: ((AssociationAttempt) -> Unit)? = null
-    private var binding = false
+    private class Binding(
+        val connected: (IAssociationService) -> Unit,
+        val failed: (AssociationAttempt) -> Unit,
+    )
+    private var binding: Binding? = null
+    private val bindingTimeout = Runnable {
+        if (binding != null) releaseService(AssociationAttempt.NeedsVerification("Association user-service binding timed out"))
+    }
 
     private val received = Shizuku.OnBinderReceivedListener(::notifyChanged)
     private val died = Shizuku.OnBinderDeadListener {
         main.post {
-            service = null
-            binding = false
-            jobs.invalidate()
+            serviceDisconnected("Shizuku API connection lost")
             finishPermission(PermissionResult.UNAVAILABLE)
-            finishAssociation("Shizuku API connection lost")
         }
     }
     private val permission = Shizuku.OnRequestPermissionResultListener { code, result ->
@@ -77,23 +78,16 @@ internal class ShizukuBridge(context: Context, private val changed: () -> Unit) 
     }
     private val connection = object : ServiceConnection {
         override fun onServiceConnected(name: ComponentName, binder: IBinder?) {
-            if (closed || !binding) return
-            binding = false
+            val waiting = takeBinding() ?: return
+            if (closed) return
             val remote = IAssociationService.Stub.asInterface(binder)
             service = remote
-            if (remote == null) {
-                finishAssociation("Shizuku API user service unavailable")
-            } else {
-                dispatchPending(remote)
-                notifyChanged()
-            }
+            if (remote != null) waiting.connected(remote)
+            else waiting.failed(AssociationAttempt.NeedsVerification("Shizuku API user service unavailable"))
+            notifyChanged()
         }
 
-        override fun onServiceDisconnected(name: ComponentName) {
-            service = null
-            binding = false
-            finishAssociation("Shizuku API user service disconnected")
-        }
+        override fun onServiceDisconnected(name: ComponentName) = serviceDisconnected("Shizuku API user service disconnected")
     }
 
     init {
@@ -142,76 +136,81 @@ internal class ShizukuBridge(context: Context, private val changed: () -> Unit) 
         permissionCompletion = null
     }
 
-    fun associate(userId: Int, address: String, trace: DiagnosticOperation, callback: (AssociationAttempt) -> Unit) {
+    fun associate(
+        userId: Int, address: String, trace: DiagnosticOperation, canPrepare: () -> Boolean,
+        tryDispatch: () -> Boolean, callback: (AssociationAttempt) -> Unit,
+    ) {
         if (!ready()) {
             callback(AssociationAttempt.Unavailable)
             return
         }
-        if (completion != null) {
-            callback(AssociationAttempt.NeedsVerification("Another user-service request is running"))
-            return
+        fun completed(result: AssociationAttempt) {
+            if (!closed) callback(result)
+            notifyChanged()
         }
-        completion = callback
-        val job = jobs.issue()
-        pending = { remote ->
+        fun submit(remote: IAssociationService) {
             executor.execute {
-                if (closed || !jobs.isCurrent(job)) return@execute
+                if (closed) return@execute
+                if (!tryDispatch()) {
+                    main.post {
+                        if (closed) return@post
+                        // A real operation may have joined while the worker was giving up its turn.
+                        if (canPrepare()) submit(remote) else completed(AssociationAttempt.Interrupted)
+                    }
+                    return@execute
+                }
                 val diagnostic = try {
                     remote.associate(userId, address).orEmpty().also { trace.event("association.shizuku_call_returned") }
                 } catch (error: Exception) {
                     trace.failure("association.shizuku_call_failed", error)
                     error.toString()
+                } catch (error: LinkageError) {
+                    trace.failure("association.shizuku_call_failed", error)
+                    error.toString()
                 }
-                main.post {
-                    if (jobs.isCurrent(job)) finishAssociation(diagnostic)
-                }
+                main.post { completed(AssociationAttempt.NeedsVerification(diagnostic)) }
             }
+        }
+        fun connected(remote: IAssociationService) {
+            // Binding can complete after the originating page has lost eligibility.
+            if (canPrepare()) submit(remote) else completed(AssociationAttempt.Interrupted)
         }
         val remote = service?.takeIf { it.asBinder().isBinderAlive }
         if (remote != null) {
-            dispatchPending(remote)
+            connected(remote)
         } else {
-            try {
-                binding = true
+            val alreadyBinding = binding != null
+            // A superseded preparation can give its turn to another request without rebinding.
+            binding = Binding(::connected, callback)
+            if (!alreadyBinding) try {
+                main.postDelayed(bindingTimeout, 5_000)
                 Shizuku.bindUserService(args, connection)
-                main.postDelayed({
-                    if (!closed && jobs.isCurrent(job) && binding && pending != null) {
-                        finishAssociation("Association user-service binding timed out")
-                        releaseService()
-                    }
-                }, 5_000)
             } catch (error: RuntimeException) {
-                binding = false
-                finishAssociation(error.toString())
+                serviceDisconnected(error.toString())
             }
         }
+    }
+
+    private fun takeBinding(): Binding? = binding.also {
+        binding = null
+        main.removeCallbacks(bindingTimeout)
+    }
+
+    private fun serviceDisconnected(diagnostic: String) {
+        service = null
+        if (!closed) takeBinding()?.failed?.invoke(AssociationAttempt.NeedsVerification(diagnostic))
         notifyChanged()
     }
 
-    private fun dispatchPending(remote: IAssociationService) {
-        val request = pending
-        pending = null
-        request?.invoke(remote)
-    }
-
-    private fun finishAssociation(diagnostic: String) {
-        val callback = completion
-        completion = null
-        pending = null
-        if (!closed) callback?.invoke(AssociationAttempt.NeedsVerification(diagnostic))
-        notifyChanged()
-    }
-
-    fun releaseService() {
-        jobs.invalidate()
-        pending = null
-        completion = null
-        binding = false
+    fun releaseService(bindingResult: AssociationAttempt = AssociationAttempt.Interrupted) {
+        val waiting = takeBinding()
         service = null
         try {
             if (Shizuku.pingBinder()) Shizuku.unbindUserService(args, connection, true)
         } catch (_: RuntimeException) {
         }
+        // A task handed to the worker settles there, even if unbinding makes the call fail.
+        if (!closed) waiting?.failed?.invoke(bindingResult)
     }
 
     override fun close() {

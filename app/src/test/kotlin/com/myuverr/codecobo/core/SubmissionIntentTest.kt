@@ -4,6 +4,7 @@ package com.myuverr.codecobo.core
 
 import com.myuverr.codecobo.core.SubmissionIntent.ProfileUpdate.DISABLE_RESTORE
 import com.myuverr.codecobo.core.SubmissionIntent.ProfileUpdate.SAVE_TARGET
+import com.myuverr.codecobo.core.SubmissionIntent.TargetIntent
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
@@ -69,9 +70,23 @@ class SubmissionIntentTest {
     }
 
     @Test
-    fun missingTargetOrActualOutputCannotAuthorizeSavingAudio() {
+    fun missingTargetCannotAuthorizeSavingAudio() {
         assertNull(choose(null, aac48State, null, audioEdit = false, restoreEdit = true))
-        assertNull(choose(aac48Request, null, null, audioEdit = true, restoreEdit = true))
+    }
+
+    @Test
+    fun unknownOutputDoesNotMakeAValidAudioEditAnUnchangedTarget() {
+        assertEquals(SubmissionIntent(true, SAVE_TARGET),
+            choose(aac48Request, null, null, audioEdit = true, restoreEdit = true))
+        assertEquals(SubmissionIntent(true),
+            choose(aac48Request, null, saved, audioEdit = true, restoreEdit = null))
+    }
+
+    @Test
+    fun restoreOnlyWithUnknownOutputCanVerifyAndSaveButCannotWriteAudio() {
+        assertEquals(SubmissionIntent(false, SAVE_TARGET),
+            choose(aac48Request, null, null, audioEdit = false, restoreEdit = true))
+        assertNull(choose(aac48Request, null, saved, audioEdit = false, restoreEdit = null))
     }
 
     // These targets are identified by their id, so no capability supplies an LHDC bitrate codec.
@@ -81,5 +96,6 @@ class SubmissionIntentTest {
         saved: DeviceProfile?,
         audioEdit: Boolean,
         restoreEdit: Boolean?,
-    ) = SubmissionIntent.choose(target, actual, saved, audioEdit, restoreEdit, targetLhdc = null)
+    ) = SubmissionIntent.choose(target, actual, saved,
+        if (audioEdit) TargetIntent.CHANGE_OUTPUT else TargetIntent.FOLLOW_OUTPUT, restoreEdit, targetLhdc = null)
 }

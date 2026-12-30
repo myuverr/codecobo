@@ -31,7 +31,7 @@ class LibraryStateTest {
         DeviceProfile(address, "Saved name", "SBC", CodecRequest(CodecId.Legacy(0), 0), true, 1)
 
     private fun committed(vararg addresses: String) =
-        ProfileObservation(ProfileFacts(addresses.map(::profile), paused = false))
+        ProfileObservation.Ready(ProfileFacts(addresses.map(::profile), paused = false))
 
     private fun LibraryState.orderedAddresses() = libraryDevices.map { it.key.address }
 
@@ -88,8 +88,8 @@ class LibraryStateTest {
         val key = DeviceKey(first)
         val removed = LibraryState(profiles = emptyProfiles, volume = emptyVolume)
         assertTrue(removed.shouldReturnToLibrary(key))
-        assertFalse(removed.copy(profiles = ProfileObservation()).shouldReturnToLibrary(key))
-        assertFalse(removed.copy(profiles = ProfileObservation(readFailed = true)).shouldReturnToLibrary(key))
+        assertFalse(removed.copy(profiles = ProfileObservation.Unread).shouldReturnToLibrary(key))
+        assertFalse(removed.copy(profiles = ProfileObservation.Failed).shouldReturnToLibrary(key))
         assertFalse(removed.copy(volume = AbsoluteVolumeWork.Preferences()).shouldReturnToLibrary(key))
         assertFalse(removed.copy(volume = AbsoluteVolumeWork.Preferences(readFailed = true)).shouldReturnToLibrary(key))
     }

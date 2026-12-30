@@ -8,6 +8,7 @@ import com.myuverr.codecobo.core.CodecId
 import com.myuverr.codecobo.core.CodecRequest
 import com.myuverr.codecobo.core.CodecRules
 import com.myuverr.codecobo.core.CodecState
+import com.myuverr.codecobo.core.SubmissionIntent.TargetIntent
 import com.myuverr.codecobo.core.LdacQuality
 import com.myuverr.codecobo.core.LhdcProbeGroup
 import com.myuverr.codecobo.core.LhdcQuality
@@ -28,7 +29,14 @@ internal data class HomeEditor(
     val implicitParameterCodec: CodecId? = null,
     /** The codec carrying the retained level, even while its bitrate protocol is temporarily unknown. */
     val lhdcLevelCodec: CodecId? = null,
+    // A selection may name a target for saving without granting permission to change the output.
+    val audioChanges: Set<Choice> = emptySet(),
 ) : Serializable {
+    enum class Choice { CODEC, RATE, DEPTH, CHANNEL, LDAC, LHDC }
+
+    fun authorize(choice: Choice, change: Boolean) =
+        copy(audioChanges = if (change) audioChanges + choice else audioChanges - choice)
+
     val hasParameterEdits get() = sampleRate != null || (bitsPerSample ?: 0) != 0 ||
         (channelMode ?: 0) != 0 || ldacPolicy != null || lhdcLevel != null
 
@@ -80,14 +88,14 @@ internal class ParameterValues(
 
     private val fields = mutableListOf<ParameterValue<*>>()
 
-    val sampleRate = parameter(AudioParameters.rates(capability?.sampleRateMask ?: 0),
+    val sampleRate = parameter(HomeEditor.Choice.RATE, AudioParameters.rates(capability?.sampleRateMask ?: 0),
         editor.sampleRate, actual?.sampleRate, unspecified = 0) { copy(sampleRate = it) }
-    val bitsPerSample = parameter(AudioParameters.bits(capability?.bitsPerSampleMask ?: 0),
+    val bitsPerSample = parameter(HomeEditor.Choice.DEPTH, AudioParameters.bits(capability?.bitsPerSampleMask ?: 0),
         editor.bitsPerSample, actual?.bitsPerSample, unspecified = 0) { copy(bitsPerSample = it) }
-    val channelMode = parameter(AudioParameters.channels(capability?.channelModeMask ?: 0),
+    val channelMode = parameter(HomeEditor.Choice.CHANNEL, AudioParameters.channels(capability?.channelModeMask ?: 0),
         editor.channelMode, actual?.channelMode, unspecified = 0) { copy(channelMode = it) }
     private val ldacOptions = capability?.ldacPolicies.orEmpty()
-    val ldacPolicy = parameter(ldacOptions, editor.ldacPolicy.takeIf { ldacOptions.isNotEmpty() }, actual?.ldacPolicy) {
+    val ldacPolicy = parameter(HomeEditor.Choice.LDAC, ldacOptions, editor.ldacPolicy.takeIf { ldacOptions.isNotEmpty() }, actual?.ldacPolicy) {
         copy(ldacPolicy = it)
     }
     private val audioTarget = codecId?.let { id ->
@@ -105,7 +113,7 @@ internal class ParameterValues(
     private val protocolLevels = capability?.lhdcLevels.orEmpty()
     private val filteredLevels = if (probeGroup != null && lhdcCodec != null)
         probeReport?.confirmedLevels(probeGroup, lhdcCodec) else null
-    val lhdcLevel = parameter(protocolLevels,
+    val lhdcLevel = parameter(HomeEditor.Choice.LHDC, protocolLevels,
         editor.lhdcLevel.takeIf { lhdcCodec != null || editor.lhdcLevelCodec == (editor.codecId ?: actual?.id)?.key },
         actual?.lhdcQuality?.level, available = filteredLevels ?: protocolLevels) {
         withLhdcLevel(it, capability?.id)
@@ -120,16 +128,22 @@ internal class ParameterValues(
     }
     val submissionProbeSource = probeReport?.revision?.takeIf { filteredLevels != null && lhdcLevel.selected != null }
 
-    val hasAudioIntent = editor.codecId != null || editor.hasParameterEdits
+    val targetIntent = when {
+        editor.codecId != null && HomeEditor.Choice.CODEC in editor.audioChanges ||
+            fields.any { it.hasEdit && it.choice in editor.audioChanges } -> TargetIntent.CHANGE_OUTPUT
+        editor.codecId != null || fields.any { it.hasEdit } -> TargetIntent.SAVE_SELECTED
+        else -> TargetIntent.FOLLOW_OUTPUT
+    }
 
     private fun <T : Any> parameter(
+        choice: HomeEditor.Choice,
         options: List<T>,
         explicit: T?,
         actual: T?,
         unspecified: T? = null,
         available: List<T> = options,
         replace: HomeEditor.(T?) -> HomeEditor,
-    ): ParameterValue<T> = ParameterValue(options, available, explicit, actual, sameCodec, lastKnown, unspecified, replace)
+    ): ParameterValue<T> = ParameterValue(choice, options, available, explicit, actual, sameCodec, lastKnown, unspecified, replace)
         .also(fields::add)
 
     fun request(): CodecRequest? {
@@ -143,6 +157,7 @@ internal class ParameterValues(
 }
 
 internal class ParameterValue<T : Any>(
+    val choice: HomeEditor.Choice,
     supported: List<T>,
     val options: List<T>,
     explicit: T?,
@@ -168,7 +183,8 @@ internal class ParameterValue<T : Any>(
     val canDiscard get() = hasEdit && options.isEmpty()
 
     fun select(editor: HomeEditor, value: T): HomeEditor =
-        if (value in options) editor.replace(value) else editor
+        if (value in options) editor.replace(value).authorize(choice, value != observed) else editor
 
-    fun discard(editor: HomeEditor): HomeEditor = if (canDiscard) editor.replace(null) else editor
+    fun discard(editor: HomeEditor): HomeEditor =
+        if (canDiscard) editor.replace(null).authorize(choice, false) else editor
 }

@@ -33,7 +33,7 @@ internal data class DeviceDetail(
 internal data class LibraryState(
     val connection: ScreenState? = null,
     val data: ManagementData = ManagementData(loading = true),
-    val profiles: ProfileObservation = ProfileObservation(),
+    val profiles: ProfileObservation = ProfileObservation.Unread,
     val volume: AbsoluteVolumeWork.Preferences = AbsoluteVolumeWork.Preferences(),
     val devicesKnown: Boolean = false,
 ) {

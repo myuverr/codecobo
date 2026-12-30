@@ -40,6 +40,7 @@ internal fun restoreProfileCurrent(paused: Boolean, profile: DeviceProfile?, rev
 /** Synchronous operations belong on workers; UI consumes facts() and never waits for database I/O. */
 class ProfileStore(context: Context) {
     private val persistence = ProfilePersistence.get(context)
+    internal val publishedFacts get() = persistence.publishedFacts
     internal fun facts() = persistence.facts()
     fun presenceFacts(): ProfileFacts? = facts().value.facts
     fun execute(action: Runnable): Boolean = persistence.execute { action.run() }
