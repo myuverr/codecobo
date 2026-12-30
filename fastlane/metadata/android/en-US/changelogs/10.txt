@@ -1,0 +1,1 @@
+- Fixed audio options not loading on the Home screen until you tapped Save.
