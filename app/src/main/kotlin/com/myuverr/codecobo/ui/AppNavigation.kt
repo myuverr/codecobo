@@ -130,9 +130,8 @@ internal fun AppNavigation(
         HomeActions(
             onDeviceSelected = { address -> if (home.selectDevice(address)) onSelectDevice(address) },
             onAssociateDevice = onAssociateDevice,
-            onReloadAudioOptions = onReloadAudioOptions,
+            onRetryReads = { address -> home.retryReads(address, onReloadAudioOptions, onRetryProfiles) },
             onRetryBluetooth = onRetryBluetooth,
-            onRetryProfiles = onRetryProfiles,
             onCodecSelected = home::selectCodec,
             onParameterSelected = home::selectParameter,
             onOpenBluetooth = onOpenBluetooth,
@@ -217,7 +216,7 @@ internal fun AppNavigation(
                                     action = {
                                         // A device switch must not re-ink the incoming device's receipt.
                                         key(homeState.selectedAddress, homeState.editor.deviceAddress) {
-                                            SubmitTarget(homeState, { home.submission()?.let(onSubmit) }, showAction)
+                                            SubmitTarget(homeState, { home.submission(homeState)?.let(onSubmit) }, showAction)
                                         }
                                     },
                                     modifier = Modifier.align(Alignment.BottomCenter)

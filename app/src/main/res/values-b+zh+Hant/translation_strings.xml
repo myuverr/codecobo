@@ -97,13 +97,15 @@
     <string name="home_association_failed">無法確認裝置存取權限</string>
     <string name="home_associate">關聯裝置</string>
     <string name="home_associate_retry">重試關聯</string>
-    <string name="home_options_reload">重新讀取音訊選項</string>
     <string name="home_bluetooth_off">藍牙已關閉</string>
     <string name="home_bluetooth_unavailable">藍牙無法使用</string>
     <string name="home_devices_read_failed">無法讀取已連線的裝置</string>
     <string name="home_bluetooth_audio_not_ready">藍牙音訊尚未就緒</string>
     <string name="home_profiles_loading">正在讀取已儲存的設定</string>
     <string name="home_profiles_read_failed">無法讀取已儲存的設定</string>
+    <string name="home_apply_once">只套用至音訊</string>
+    <string name="home_apply_only_hint">變更只會套用至音訊，不會更新已儲存的設定。</string>
+    <string name="home_retry_profiles">重試讀取已儲存的設定</string>
     <string name="home_retry">重試</string>
     <string name="home_association_hint">關聯此裝置後即可變更其音訊設定。</string>
     <string name="home_nav_control">首頁</string>

@@ -193,9 +193,9 @@ internal class CodecController(
         bluetooth.hasPermission() && observedConnection == bluetooth.connectionGeneration
 
     fun reloadAudioOptions(address: String) {
-        if (!readingAudioOptions && canCheckHome() && state().connectedSelection == address &&
-            homeAssociation == HomeAssociation.ASSOCIATED) {
-            refresh()
+        if (canCheckHome() && state().connectedSelection == address &&
+            homeAssociation == HomeAssociation.ASSOCIATED && snapshot?.capabilities.isNullOrEmpty()) {
+            refresh(retry = true)
         }
     }
 
@@ -552,11 +552,13 @@ internal class CodecController(
         refreshHomeAssociation()
     }
 
-    fun submit(request: CodecRequest, intent: SubmissionIntent, explicitLhdcEdit: Boolean,
+    fun submit(address: String, request: CodecRequest, intent: SubmissionIntent,
         probeSource: LhdcReportRevision?, completed: Consumer<String>,
         accepted: (Long) -> Unit,
     ) {
         val current = state()
+        if (current.connectedSelection != address) return
+        if (intent.audioOnly && (!canCheckHome() || current.homeAssociation != HomeAssociation.ASSOCIATED)) return
         if (!current.canEdit || !CodecRules.valid(request, current.snapshot?.capabilities.orEmpty())) {
             RestoreTrace.event(app, null, "manual", "submission.not_admitted", current.selectedAddress) {
                 code("reason", if (!current.canEdit) "editing_unavailable" else "invalid_target")
@@ -567,10 +569,9 @@ internal class CodecController(
             completed.accept(app.getString(messageId))
             return
         }
-        val address = checkNotNull(current.selectedAddress)
         val activeRevision = current.probeReport?.takeUnless { it.needsRetest }?.revision
         val source = probeSource?.takeIf { it == activeRevision }
-        beginSave(address, SaveAction.Configure(request, intent, explicitLhdcEdit, source), completed, accepted)
+        beginSave(address, SaveAction.Configure(request, intent, source), completed, accepted)
     }
 
     fun dismissProbeIntro(address: String) {
@@ -673,12 +674,14 @@ internal class CodecController(
                 setHomeAssociation(address, status)
             }
         }
+        // The degraded audio-only action is not also a request for device access.
+        val audioOnly = (action as? SaveAction.Configure)?.intent?.audioOnly == true
         associationAccess.ensure(AssociationAccess.Client(
             address, useShizuku, associationPlatform.attempt(address, transaction.connectionGeneration, diagnostic),
             current = { current(transaction) },
-            canRequest = bluetooth::hasPermission,
+            canRequest = { !audioOnly && bluetooth.hasPermission() },
             canDispatch = {
-                bluetooth.hasPermission() && transaction.lease?.current() != false &&
+                !audioOnly && bluetooth.hasPermission() && transaction.lease?.current() != false &&
                     (transaction.connectionGeneration == null || transaction.connectionGeneration == bluetooth.connectionGeneration) &&
                     operations.isCurrent(transaction.id)
             },
@@ -694,7 +697,11 @@ internal class CodecController(
                 completeAuthorized(transaction)
             },
             onStopped = { stop, error ->
-                if (stop != AssociationAccess.Stop.INTERRUPTED) showInSameHomeVisit(stop.homeAssociation())
+                if (stop != AssociationAccess.Stop.INTERRUPTED) {
+                    val status = if (audioOnly && stop == AssociationAccess.Stop.ASSOCIATION_MISSING)
+                        HomeAssociation.REQUIRED else stop.homeAssociation()
+                    showInSameHomeVisit(status)
+                }
                 failSave(transaction, stop, stop.message, error)
             },
         ))
@@ -794,8 +801,8 @@ internal class CodecController(
         var error: String? = null
         val execution = try {
             val device = bluetooth.operation(address, diagnostic = diagnostic) { current(transaction) }
-            val saved = if (intent.applies && request.lhdcQuality?.codec?.negotiatesTag == true) {
-                profiles.get(address)?.request
+            val saved = if (!intent.audioOnly && intent.applies && request.lhdcQuality?.codec?.negotiatesTag == true) {
+                profiles.publishedFacts?.profile(address)?.request
             } else null
             ManualSubmission().execute(device, request, intent, saved) { current(transaction) }
         } catch (failure: Exception) {
@@ -858,7 +865,7 @@ internal class CodecController(
             }
         }
         val observed = fresh?.takeIf { it.direct }?.actual
-        if (profileCommit != ProfileCommit.COMMITTED && observed != null && current(transaction)) {
+        if (!intent.audioOnly && profileCommit != ProfileCommit.COMMITTED && observed != null && current(transaction)) {
             try {
                 profiles.rememberQualityTag(address, observed) { current(transaction) }
             } catch (failure: RuntimeException) {
@@ -891,7 +898,7 @@ internal class CodecController(
             transaction.diagnostic.event("submission.ui_result_discarded")
             return
         }
-        val (_, intent, explicitLhdcEdit) = action
+        val intent = action.intent
         val (outcome, fresh, readbackMatches, failure) = result
         val profileUpdated = result.profileUpdated
         val saved = intent.saves && profileUpdated
@@ -935,7 +942,6 @@ internal class CodecController(
         }
         emit()
         val completed = when {
-            explicitLhdcEdit && (!verified || (intent.saves && !saved)) -> R.string.controller_save_failed
             !verified -> messageId
             disablesRestore -> if (profileUpdated) R.string.controller_restore_disabled
                 else R.string.controller_restore_change_failed

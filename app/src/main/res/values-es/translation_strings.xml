@@ -97,13 +97,15 @@
     <string name="home_association_failed">No se pudo confirmar el acceso al dispositivo</string>
     <string name="home_associate">Asociar dispositivo</string>
     <string name="home_associate_retry">Volver a intentar la asociación</string>
-    <string name="home_options_reload">Volver a leer las opciones de audio</string>
     <string name="home_bluetooth_off">Bluetooth desactivado</string>
     <string name="home_bluetooth_unavailable">Bluetooth no disponible</string>
     <string name="home_devices_read_failed">No se pudieron consultar los dispositivos conectados</string>
     <string name="home_bluetooth_audio_not_ready">El audio Bluetooth aún no está disponible</string>
     <string name="home_profiles_loading">Cargando configuraciones guardadas</string>
     <string name="home_profiles_read_failed">No se pudieron leer las configuraciones guardadas</string>
+    <string name="home_apply_once">Aplicar solo al audio</string>
+    <string name="home_apply_only_hint">Los cambios solo se aplican al audio y no actualizan los ajustes guardados.</string>
+    <string name="home_retry_profiles">Volver a intentar leer los ajustes guardados</string>
     <string name="home_retry">Reintentar</string>
     <string name="home_association_hint">Asocia este dispositivo para cambiar sus ajustes de audio.</string>
     <string name="home_nav_control">Inicio</string>

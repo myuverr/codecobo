@@ -6,6 +6,7 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.ui.Alignment
@@ -16,6 +17,9 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
@@ -23,7 +27,6 @@ import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.myuverr.codecobo.R
-import com.myuverr.codecobo.controller.SubmissionFeedback
 import com.myuverr.codecobo.core.CodecId
 import com.myuverr.codecobo.core.LHDC_ADAPTIVE_LEVEL
 import com.myuverr.codecobo.platform.CodecNames
@@ -220,26 +223,29 @@ private fun ChoiceLegend() {
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 internal fun SubmitTarget(state: HomeState, onSubmit: () -> Unit, shown: Boolean, modifier: Modifier = Modifier) {
-    val enabled = state.canSubmit && shown
-    val savedTargetMatches = state.savedTargetMatches
-    val savedDescription = stringResource(R.string.home_saved_unchanged)
-    val actionDescription = stringResource(R.string.home_submit)
-    val submittingDescription = stringResource(R.string.home_submitting)
-    val completedDescription = stringResource(if (state.currentSubmission?.status == SubmissionFeedback.Status.SAVED)
-        R.string.home_completed_saved else R.string.home_completed_applied)
-    FilledIconButton(
-        onClick = onSubmit,
-        enabled = enabled,
-        modifier = modifier.size(LocalNavigationActionSize.current).testTag("apply").semantics {
-            contentDescription = actionDescription
-            if (state.submitting) stateDescription = submittingDescription
-            else if (savedTargetMatches) stateDescription = savedDescription
-            else if (state.completedTargetMatches) stateDescription = completedDescription
-        },
-        colors = submitButtonColors(enabled),
-        shape = MaterialShapes.Cookie9Sided.toShape(),
-    ) {
-        SubmitFeedback(state)
+    val command = state.submitCommand.takeIf { shown }
+    val presentation = state.submitPresentation
+    val actionDescription = stringResource(presentation.label)
+    val feedbackDescription = presentation.status?.let { stringResource(it) }
+    val colors = submitButtonColors(enabled = command != null)
+    Box(modifier, contentAlignment = Alignment.Center) {
+        // Replacing the clickable node cancels an old press; its visual feedback keeps its own identity.
+        key(command) {
+            FilledIconButton(
+                onClick = onSubmit,
+                enabled = command != null,
+                modifier = Modifier.size(LocalNavigationActionSize.current).testTag("apply").semantics {
+                    contentDescription = actionDescription
+                    if (feedbackDescription != null) stateDescription = feedbackDescription
+                    if (presentation.face == SubmitFace.SAVING) progressBarRangeInfo = ProgressBarRangeInfo.Indeterminate
+                },
+                colors = colors,
+                shape = MaterialShapes.Cookie9Sided.toShape(),
+            ) {}
+        }
+        CompositionLocalProvider(LocalContentColor provides colors.contentColor) {
+            SubmitFeedback(presentation, Modifier.clearAndSetSemantics {})
+        }
     }
 }
 

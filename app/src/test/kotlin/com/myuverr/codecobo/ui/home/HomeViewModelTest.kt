@@ -5,6 +5,7 @@ package com.myuverr.codecobo.ui.home
 import android.bluetooth.BluetoothCodecConfig.SAMPLE_RATE_192000
 import android.bluetooth.BluetoothCodecConfig.SAMPLE_RATE_48000
 import androidx.lifecycle.SavedStateHandle
+import com.myuverr.codecobo.R
 import com.myuverr.codecobo.controller.DeviceListStatus
 import com.myuverr.codecobo.controller.HomeAssociation
 import com.myuverr.codecobo.controller.ScreenState
@@ -94,7 +95,7 @@ class HomeViewModelTest {
         assertTrue(viewModel.state.busy)
 
         viewModel.updateSources(screen(), true, noProfiles)
-        assertEquals(HomeSubmission.Submit(aac48Request, SubmissionIntent(true, SAVE_TARGET)), viewModel.submission())
+        assertEquals(HomeSubmission.Submit(first, aac48Request, SubmissionIntent(true, SAVE_TARGET)), viewModel.submission())
     }
 
     @Test
@@ -107,14 +108,8 @@ class HomeViewModelTest {
         assertTrue(viewModel.selectDevice(second))
         val selected = screen(address = second, connected = listOf(first, second))
         viewModel.updateSources(selected, true, null)
-        assertEquals(aac44State, viewModel.state.snapshot?.actual)
-        assertFalse(viewModel.state.canEditDraft)
-        assertNull(viewModel.submission())
-
-        viewModel.updateSources(selected, true, noProfiles)
-        assertTrue(viewModel.state.canEditDraft)
-        viewModel.select(ParameterValues::sampleRate, aac48Request.sampleRate)
-        assertEquals(HomeSubmission.Submit(aac48Request, SubmissionIntent(true)), viewModel.submission())
+        assertEquals(second, viewModel.state.editor.deviceAddress)
+        assertEquals(aac44State, viewModel.state.currentOutput)
     }
 
     @Test
@@ -126,27 +121,65 @@ class HomeViewModelTest {
 
         val unavailable = screen(snapshot = null, connected = emptyList())
         viewModel.updateSources(unavailable.copy(deviceListStatus = DeviceListStatus.WAITING_FOR_BLUETOOTH), observation)
-        assertTrue(viewModel.state.deviceNotice?.reading == true)
+        assertTrue(viewModel.state.notices.device?.reading == true)
 
         viewModel.updateSources(unavailable.copy(deviceListStatus = DeviceListStatus.PROXY_TIMED_OUT), observation)
-        assertEquals(HomeRecovery.BLUETOOTH_SETTINGS, viewModel.state.deviceNotice?.action)
-        assertFalse(viewModel.state.deviceNotice?.reading == true)
+        assertEquals(HomeRecovery.BLUETOOTH_SETTINGS, viewModel.state.notices.device?.action)
+        assertFalse(viewModel.state.notices.device?.reading == true)
 
         viewModel.updateSources(unavailable.copy(deviceListStatus = DeviceListStatus.FAILED), observation)
-        assertEquals(HomeRecovery.RETRY_BLUETOOTH, viewModel.state.deviceNotice?.action)
-        assertFalse(viewModel.state.deviceNotice?.reading == true)
+        assertEquals(HomeRecovery.RETRY_BLUETOOTH, viewModel.state.notices.device?.action)
+        assertFalse(viewModel.state.notices.device?.reading == true)
         assertNull(viewModel.submission())
 
         viewModel.updateSources(screen(), observation)
         assertEquals(aac48Request, (viewModel.submission() as HomeSubmission.Submit).request)
 
         viewModel.updateSources(screen(address = null), observation)
-        assertEquals(HomeRecovery.BLUETOOTH_SETTINGS, viewModel.state.deviceNotice?.action)
+        assertEquals(HomeRecovery.BLUETOOTH_SETTINGS, viewModel.state.notices.device?.action)
         assertFalse(viewModel.state.showsSubmit)
     }
 
     @Test
-    fun aProfileReadFailureKeepsTheOutputAndDraftButCannotSubmitUntilFactsArrive() {
+    fun theShownAudioOnlyActionCannotTurnIntoASaveWhenProfilesArrive() {
+        val viewModel = HomeViewModel(SavedStateHandle())
+        val associated = screen().copy(homeAssociation = HomeAssociation.ASSOCIATED)
+        viewModel.updateSources(associated, ProfileObservation.Failed)
+        viewModel.select(ParameterValues::sampleRate, aac48Request.sampleRate)
+        val shown = viewModel.state
+        val apply = HomeSubmission.Submit(first, aac48Request, SubmissionIntent(true, scope = SubmissionIntent.Scope.AUDIO_ONLY))
+        assertEquals(apply, shown.submitCommand)
+        viewModel.updateSources(associated, ProfileObservation.Reading)
+        assertEquals(apply, viewModel.state.submitCommand)
+
+        val older = ProfileFacts(listOf(enabled.copy(request = aac48Request.copy(sampleRate = aac44State.sampleRate))), false)
+        viewModel.updateSources(associated, ProfileObservation.Ready(older))
+        assertEquals(HomeSubmission.Submit(first, aac48Request, SubmissionIntent(true, SAVE_TARGET)), viewModel.state.submitCommand)
+        assertNull(viewModel.submission(shown))
+        assertEquals(viewModel.state.submitCommand, viewModel.submission(viewModel.state))
+    }
+
+    @Test
+    fun audioOnlyReceiptIsNotReportedAsSavedWhenAnExistingProfileMatches() {
+        val home = HomeViewModel(SavedStateHandle())
+        val associated = screen().copy(homeAssociation = HomeAssociation.ASSOCIATED)
+        home.updateSources(associated, ProfileObservation.Failed)
+        assertEquals(SubmitFace.APPLY_ONLY, home.state.submitPresentation.face)
+        home.select(ParameterValues::sampleRate, aac48Request.sampleRate)
+        val running = home.acceptSubmission()
+        home.updateSources(associated.copy(savePending = true, submissionFeedback = running), ProfileObservation.Ready(profiles))
+
+        val applied = running.completed(verified = true, profileUpdated = false, notAchieved = false)
+        home.updateSources(associated.copy(snapshot = Snapshot(aac48State, aacCapabilities), submissionFeedback = applied),
+            ProfileObservation.Ready(profiles))
+        val appliedFace = home.state.submitPresentation
+        assertEquals(SubmitFace.APPLIED, appliedFace.face)
+        assertEquals(R.string.home_completed_applied, appliedFace.status)
+        assertNull(appliedFace.savedReceipt)
+    }
+
+    @Test
+    fun aRestoredExplicitEnableCanSaveWithoutKnowingTheOldProfile() {
         val handle = SavedStateHandle()
         val original = HomeViewModel(handle)
         original.updateSources(screen(), true, noProfiles)
@@ -154,83 +187,104 @@ class HomeViewModelTest {
         original.setRestore(true)
 
         val restored = HomeViewModel(handle.restored())
-        restored.updateSources(screen(), ProfileObservation.Unread)
-        assertTrue(restored.state.profileNotice?.reading == true)
-
-        restored.updateSources(screen(), ProfileObservation.Failed)
-        assertEquals(HomeRecovery.RETRY_PROFILES, restored.state.profileNotice?.action)
-        assertEquals(aac44State, restored.state.snapshot?.actual)
-        assertTrue(restored.state.hasAudioOptions)
-        assertTrue(restored.state.showsSubmit)
-        assertFalse(restored.state.showsRestorePreference)
-        assertNull(restored.submission())
-
-        restored.updateSources(screen(), ProfileObservation.Ready(noProfiles))
-        assertNull(restored.state.profileNotice)
-        assertEquals(HomeSubmission.Submit(aac48Request, SubmissionIntent(true, SAVE_TARGET)), restored.submission())
+        restored.updateSources(screen().copy(homeAssociation = HomeAssociation.ASSOCIATED), ProfileObservation.Failed)
+        val submit = restored.submission() as HomeSubmission.Submit
+        assertEquals(aac48Request, submit.request)
+        assertEquals(SubmissionIntent(true, SAVE_TARGET), submit.intent)
     }
 
     @Test
     fun pausedAssociationCanBeResumedWithoutHidingOptionsOrRequiringAnAudioEdit() {
         val viewModel = HomeViewModel(SavedStateHandle())
         val paused = screen().copy(homeAssociation = HomeAssociation.PAUSED, shizukuRequested = true)
-        viewModel.updateSources(paused, true, noProfiles)
+        viewModel.updateSources(paused, ProfileObservation.Failed)
 
-        assertEquals(HomeRecovery.DEVICE_ACCESS, viewModel.state.deviceNotice?.action)
-        assertTrue(viewModel.state.canEditDraft)
+        assertEquals(HomeRecovery.DEVICE_ACCESS, viewModel.state.notices.device?.action)
+        assertEquals(HomeRecovery.RETRY_READS, viewModel.state.notices.profiles?.action)
+        viewModel.select(ParameterValues::sampleRate, aac48Request.sampleRate)
+        assertEquals(aac48Request, viewModel.state.request)
         assertNull(viewModel.submission())
 
         viewModel.updateSources(paused.copy(shizukuReady = true), true, noProfiles)
-        assertEquals(HomeRecovery.ASSOCIATE, viewModel.state.deviceNotice?.action)
+        assertEquals(HomeRecovery.ASSOCIATE, viewModel.state.notices.device?.action)
 
         val associated = paused.copy(homeAssociation = HomeAssociation.ASSOCIATED, shizukuReady = true)
         viewModel.updateSources(associated, true, noProfiles)
-        assertNull(viewModel.state.deviceNotice)
+        assertNull(viewModel.state.notices.device)
 
         viewModel.updateSources(associated.copy(snapshot = Snapshot(aac44State, emptyList())), true, profiles)
         assertEquals(aac44State, viewModel.state.snapshot?.actual)
-        assertEquals(HomeRecovery.RELOAD_AUDIO, viewModel.state.deviceNotice?.action)
+        assertEquals(HomeRecovery.RETRY_READS, viewModel.state.notices.device?.action)
         assertTrue(viewModel.state.canEditRestore)
     }
 
     @Test
-    fun profileRetryCanRecoverAndDisableRestoreWithoutAnAudioReading() {
-        val viewModel = HomeViewModel(SavedStateHandle())
-        val unavailable = screen(snapshot = null).copy(homeAssociation = HomeAssociation.ASSOCIATED)
-        val observations = ProfileObservations()
-        val queued = mutableListOf<() -> Unit>()
-        var failures = 2
-        fun retry() = observations.request({ queued += it; true }) {
-            check(failures-- <= 0) { "Configuration store unavailable" }
-            observations.publish(profiles)
+    fun failedReadsShareOneRetryBeforeAndAfterAnAudioReadout() {
+        val readout = Snapshot(aac44State, emptyList())
+        for (snapshot in listOf(readout, null)) {
+            val home = HomeViewModel(SavedStateHandle())
+            val profilesRead = ProfileObservations()
+            val queued = ArrayDeque<() -> Unit>()
+            val requests = mutableListOf<String>()
+            var storeAvailable = false
+            var connection = screen(snapshot = snapshot).copy(homeAssociation = HomeAssociation.ASSOCIATED)
+            fun render() = home.updateSources(connection, profilesRead.state.value)
+            fun readProfiles() {
+                profilesRead.request({ queued.addLast(it); true }) {
+                    check(storeAvailable) { "Configuration store unavailable" }
+                    profilesRead.publish(profiles)
+                }
+                render()
+            }
+            fun retry(address: String) = home.retryReads(address, { address ->
+                requests += address
+                connection = connection.copy(readingAudioOptions = true)
+                render()
+            }, {
+                requests += "profiles"
+                readProfiles()
+            })
+
+            readProfiles()
+            assertTrue(runCatching { queued.removeFirst().invoke() }.isFailure)
+            render()
+            fun click(notice: HomeNotice?) {
+                assertEquals(HomeRecovery.RETRY_READS, notice?.action)
+                retry(checkNotNull(home.state.selectedAddress))
+            }
+
+            assertNull(home.state.notices.profiles?.action)
+            retry(second) // A stale address must dispatch neither owner.
+            click(home.state.notices.device)
+            retry(first) // The previous button may still be visible during a source update.
+            assertEquals(listOf(first, "profiles"), requests)
+
+            if (snapshot == null) {
+                storeAvailable = true
+                queued.removeFirst().invoke()
+                render()
+                home.setRestore(false)
+                assertEquals(HomeSubmission.DisableRestore(first), home.submission())
+
+                connection = connection.copy(readingAudioOptions = false)
+                render()
+                click(home.state.notices.device)
+                assertEquals(listOf(first, "profiles", first), requests)
+            } else {
+                assertTrue(runCatching { queued.removeFirst().invoke() }.isFailure)
+                render()
+                assertNull(home.state.notices.device?.action)
+                storeAvailable = true
+                click(home.state.notices.profiles)
+                connection = connection.copy(snapshot = actual, readingAudioOptions = false)
+                render()
+                assertTrue(home.state.canEditDraft)
+                assertEquals(listOf(first, "profiles", "profiles"), requests)
+                queued.removeFirst().invoke()
+                render()
+                assertTrue(home.state.canEditRestore)
+            }
         }
-        fun render(connection: ScreenState = unavailable) = viewModel.updateSources(connection, observations.state.value)
-
-        retry()
-        assertTrue(runCatching { queued.removeAt(0).invoke() }.isFailure)
-        render(unavailable.copy(homeAssociation = HomeAssociation.CHECKING))
-        assertTrue(viewModel.state.deviceNotice?.reading == true)
-        assertEquals(HomeRecovery.RETRY_PROFILES, viewModel.state.profileNotice?.action)
-        render()
-        assertEquals(HomeRecovery.RELOAD_AUDIO, viewModel.state.deviceNotice?.action)
-        assertEquals(HomeRecovery.RETRY_PROFILES, viewModel.state.profileNotice?.action)
-
-        retry()
-        retry()
-        render()
-        assertTrue(viewModel.state.profileNotice?.reading == true)
-        assertNull(viewModel.state.profileNotice?.action)
-        assertEquals(HomeRecovery.RELOAD_AUDIO, viewModel.state.deviceNotice?.action)
-        assertTrue(runCatching { queued.removeAt(0).invoke() }.isFailure)
-        assertTrue(queued.isEmpty())
-        render()
-        assertEquals(HomeRecovery.RETRY_PROFILES, viewModel.state.profileNotice?.action)
-
-        retry()
-        queued.removeAt(0).invoke()
-        render()
-        viewModel.setRestore(false)
-        assertEquals(HomeSubmission.DisableRestore(first), viewModel.submission())
     }
 
     @Test
@@ -266,7 +320,7 @@ class HomeViewModelTest {
         assertTrue(restored.state.restorePending)
 
         restored.updateSources(screen(), true, profiles)
-        assertEquals(HomeSubmission.Submit(aac48Request, SubmissionIntent(true, DISABLE_RESTORE)), restored.submission())
+        assertEquals(HomeSubmission.Submit(first, aac48Request, SubmissionIntent(true, DISABLE_RESTORE)), restored.submission())
         assertNull(restored.state.currentSubmission)
     }
 
@@ -284,7 +338,7 @@ class HomeViewModelTest {
 
         viewModel.select(ParameterValues::sampleRate, aac44State.sampleRate)
         val corrected = aac48Request.copy(sampleRate = aac44State.sampleRate)
-        assertEquals(HomeSubmission.Submit(corrected, SubmissionIntent(false, SAVE_TARGET)), viewModel.submission())
+        assertEquals(HomeSubmission.Submit(first, corrected, SubmissionIntent(false, SAVE_TARGET)), viewModel.submission())
     }
 
     @Test
@@ -377,9 +431,12 @@ class HomeViewModelTest {
         assertTrue(restored.state.savedDraftUnavailable)
         assertNull(restored.submission())
         val rows = aacCapabilities + CodecCapability(id, 8, 1, 2, "LHDC V5")
-        restored.updateSources(screen(snapshot = Snapshot(aac44State, rows)), true, noProfiles)
-        assertFalse(restored.state.savedDraftUnavailable)
-        assertEquals(request.copy(lhdcQuality = quality), (restored.submission() as HomeSubmission.Submit).request)
+        val available = screen(snapshot = Snapshot(aac44State, rows, lastKnown = true))
+            .copy(homeAssociation = HomeAssociation.ASSOCIATED)
+        restored.updateSources(available, ProfileObservation.Failed)
+        val submit = restored.submission() as HomeSubmission.Submit
+        assertEquals(request.copy(lhdcQuality = quality), submit.request)
+        assertEquals(SubmissionIntent(true, scope = SubmissionIntent.Scope.AUDIO_ONLY), submit.intent)
     }
 
     @Test
@@ -424,7 +481,6 @@ class HomeViewModelTest {
         original.setRestore(true)
         val running = original.acceptSubmission()
         original.updateSources(screen(feedback = running), true, noProfiles)
-        assertTrue(original.state.submitting)
         assertNull(original.submission())
 
         val restored = HomeViewModel(handle.restored())
@@ -432,6 +488,27 @@ class HomeViewModelTest {
         assertEquals(aac44State.sampleRate, restored.state.parameters.sampleRate.selected)
         assertFalse(restored.state.restoreEnabled)
         assertNull(restored.state.currentSubmission)
+    }
+
+    @Test
+    fun anInterruptedAudioOnlyApplyDoesNotDiscardAnIndependentRestoreEdit() {
+        val handle = SavedStateHandle()
+        val associated = screen().copy(homeAssociation = HomeAssociation.ASSOCIATED)
+        val original = HomeViewModel(handle)
+        original.updateSources(associated, true, profiles)
+        original.setRestore(false)
+        original.select(ParameterValues::sampleRate, aac48Request.sampleRate)
+
+        val applyingHandle = handle.restored()
+        val applying = HomeViewModel(applyingHandle)
+        applying.updateSources(associated, ProfileObservation.Failed)
+        val running = applying.acceptSubmission()
+        assertTrue(running.intent.audioOnly)
+        applying.updateSources(associated.copy(savePending = true, submissionFeedback = running), ProfileObservation.Failed)
+
+        val restored = HomeViewModel(applyingHandle.restored())
+        restored.updateSources(associated, true, profiles)
+        assertEquals(HomeSubmission.DisableRestore(first), restored.submission())
     }
 
     @Test
@@ -484,12 +561,11 @@ class HomeViewModelTest {
         val pending = selected.copy(busy = true, restorePreferencePendingAddress = first)
         val disabled = ProfileObservation.Ready(ProfileFacts(listOf(enabled.copy(enabled = false)), paused = false))
         viewModel.updateSources(pending, disabled)
-        assertTrue(viewModel.state.submitting)
+        assertEquals(SubmitFace.SAVING, viewModel.state.submitPresentation.face)
         assertTrue(viewModel.state.showsSubmit)
         assertNull(viewModel.submission())
 
         viewModel.updateSources(selected, disabled)
-        assertFalse(viewModel.state.submitting)
         assertFalse(viewModel.state.showsSubmit)
     }
 
@@ -520,7 +596,7 @@ class HomeViewModelTest {
         viewModel.updateSources(screen(snapshot = Snapshot(live, rows)), true, ProfileFacts(listOf(saved), false))
         viewModel.setRestore(true)
 
-        assertEquals(HomeSubmission.Submit(CodecRequest(id, 8, 1, 2, ldacPolicy = LdacQuality.ADAPTIVE),
+        assertEquals(HomeSubmission.Submit(first, CodecRequest(id, 8, 1, 2, ldacPolicy = LdacQuality.ADAPTIVE),
             SubmissionIntent(false, SAVE_TARGET)),
             viewModel.submission())
     }
@@ -553,18 +629,11 @@ class HomeViewModelTest {
         viewModel.select(ParameterValues::sampleRate, aac44State.sampleRate)
         val request = aac48Request.copy(sampleRate = aac44State.sampleRate)
         assertTrue(viewModel.state.canSubmit)
-        assertEquals(HomeSubmission.Submit(request, SubmissionIntent(false, SAVE_TARGET)), viewModel.submission())
+        assertEquals(HomeSubmission.Submit(first, request, SubmissionIntent(false, SAVE_TARGET)), viewModel.submission())
 
         val lastReport = Snapshot(aac44State, aacCapabilities, lastKnown = true)
         viewModel.updateSources(screen(snapshot = lastReport), true, profiles)
-        val submission = viewModel.submission() as HomeSubmission.Submit
-        val device = FakeDevice(aac48State)
-        val result = ManualSubmission(device.clock.engine).execute(device, submission.request, submission.intent) { true }
-        assertEquals(ManualSubmission.Path.SAVE_ONLY_OUTPUT_CHANGED, result.path)
-        assertTrue(device.writes.isEmpty())
-
-        viewModel.updateSources(screen(), true, profiles)
-        assertEquals(HomeSubmission.Submit(request, SubmissionIntent(false, SAVE_TARGET)), viewModel.submission())
+        assertEquals(HomeSubmission.Submit(first, request, SubmissionIntent(false, SAVE_TARGET)), viewModel.submission())
     }
 
     @Test
@@ -575,7 +644,7 @@ class HomeViewModelTest {
         val latest = Snapshot(aac44State.copy(sampleRate = aac48Request.sampleRate), aacCapabilities)
         viewModel.updateSources(screen(snapshot = latest), true, noProfiles)
 
-        assertEquals(HomeSubmission.Submit(aac48Request, SubmissionIntent(false, SAVE_TARGET)), viewModel.submission())
+        assertEquals(HomeSubmission.Submit(first, aac48Request, SubmissionIntent(false, SAVE_TARGET)), viewModel.submission())
     }
 
     @Test
@@ -647,7 +716,7 @@ class HomeViewModelTest {
         viewModel.updateSources(screen(snapshot = Snapshot(applied, rows), feedback = succeeded), true, noProfiles)
         assertEquals(HomeEditor(deviceAddress = first), viewModel.state.editor)
         assertEquals(applied, viewModel.state.snapshot?.actual)
-        assertTrue(viewModel.state.completedTargetMatches)
+        assertEquals(SubmitFace.APPLIED, viewModel.state.submitPresentation.face)
         assertNull(viewModel.submission())
     }
 
@@ -666,8 +735,13 @@ class HomeViewModelTest {
         val notSaved = running.completed(verified = true, profileUpdated = false, notAchieved = false)
         viewModel.updateSources(screen(snapshot = applied, feedback = notSaved), true, noProfiles)
         assertEquals(editor, viewModel.state.editor)
-        val retry = viewModel.submission() as HomeSubmission.Submit
-        assertEquals(HomeSubmission.Submit(running.request, SubmissionIntent(false, SAVE_TARGET)), retry)
+        val shown = viewModel.state
+        val retry = HomeSubmission.Submit(first, running.request, SubmissionIntent(false, SAVE_TARGET))
+        assertEquals(retry, viewModel.submission(shown))
+        viewModel.updateSources(screen(), true, noProfiles)
+        assertNull(viewModel.submission(shown)) // Never turn this save-only click into an audio write.
+        viewModel.updateSources(screen(snapshot = applied), true, noProfiles)
+        assertEquals(retry, viewModel.submission(shown))
 
         val retryRunning = viewModel.acceptSubmission(id = 2)
         viewModel.updateSources(screen(snapshot = applied, feedback = retryRunning), true, noProfiles)
@@ -780,15 +854,12 @@ class HomeViewModelTest {
         assertEquals(0, viewModel.state.parameters.lhdcLevel.observed)
         assertEquals(LhdcQuality(LhdcCodec.V5, 9), viewModel.state.request?.lhdcQuality)
 
-        val submission = viewModel.submission() as HomeSubmission.Submit
-        val running = SubmissionFeedback(1, first, submission.request, submission.intent, SubmissionFeedback.Status.RUNNING)
-        viewModel.submissionAccepted(running.id, viewModel.state.editor)
+        val running = viewModel.acceptSubmission()
         viewModel.updateSources(screen(snapshot = Snapshot(live, rows), feedback = running), true, noProfiles)
         val receipt = running.completed(verified = true, profileUpdated = false, notAchieved = false)
         val applied = live.copy(specific = CodecSpecific(one = 0x4009))
         viewModel.updateSources(screen(snapshot = Snapshot(applied, rows), feedback = receipt), true, noProfiles)
 
-        assertTrue(viewModel.state.completedTargetMatches)
         assertEquals(9, viewModel.state.parameters.lhdcLevel.selected)
         assertEquals(9, viewModel.state.parameters.lhdcLevel.observed)
         assertNull(viewModel.state.editor.lhdcLevel)
@@ -831,13 +902,13 @@ class HomeViewModelTest {
         viewModel.selectCodec(ldac)
         assertFalse(viewModel.state.parameters.ldacPolicy.hasEdit)
         assertEquals(LdacQuality.QUALITY, viewModel.state.parameters.ldacPolicy.selected)
-        assertEquals(HomeSubmission.Submit(CodecRequest(ldac, 2, 1, 2, ldacPolicy = LdacQuality.QUALITY),
+        assertEquals(HomeSubmission.Submit(first, CodecRequest(ldac, 2, 1, 2, ldacPolicy = LdacQuality.QUALITY),
             SubmissionIntent(true)), viewModel.submission())
 
         viewModel.selectCodec(v5)
         assertFalse(viewModel.state.parameters.lhdcLevel.hasEdit)
         assertEquals(0, viewModel.state.parameters.lhdcLevel.selected)
-        assertEquals(HomeSubmission.Submit(CodecRequest(v5, 2, 1, 2, lhdcQuality = LhdcQuality(LhdcCodec.V5, 0)),
+        assertEquals(HomeSubmission.Submit(first, CodecRequest(v5, 2, 1, 2, lhdcQuality = LhdcQuality(LhdcCodec.V5, 0)),
             SubmissionIntent(true)), viewModel.submission())
     }
 
@@ -869,7 +940,6 @@ class HomeViewModelTest {
         viewModel.selectParameter(discardParameter(ParameterValues::lhdcLevel))
         val submitted = viewModel.submission() as HomeSubmission.Submit
         assertEquals(8, submitted.request.sampleRate)
-        assertFalse(submitted.explicitLhdcEdit)
         assertNull(submitted.request.lhdcQuality)
     }
 
@@ -897,9 +967,8 @@ class HomeViewModelTest {
         assertEquals(6, viewModel.state.parameters.lhdcLevel.selected)
         assertEquals(9, viewModel.state.parameters.lhdcLevel.observed)
         assertEquals(
-            HomeSubmission.Submit(
+            HomeSubmission.Submit(first,
                 CodecRequest(v5, 2, 1, 2, lhdcQuality = LhdcQuality(LhdcCodec.V5, 6)), SubmissionIntent(true),
-                explicitLhdcEdit = true,
             ),
             viewModel.submission(),
         )
@@ -1032,7 +1101,7 @@ class HomeViewModelTest {
         val corrected = viewModel.state.parameters
         assertEquals(LhdcFilterStatus.FILTERED, corrected.lhdcFilterStatus)
         assertEquals(listOf(6), corrected.lhdcLevel.options)
-        assertEquals(report.revision, (viewModel.submission() as HomeSubmission.Submit).probeSource)
+        assertEquals(report.revision, viewModel.state.parameters.submissionProbeSource)
 
         val newV34 = oldV34.copy(sampleRateMask = SAMPLE_RATE_48000 or SAMPLE_RATE_192000)
         viewModel.updateSources(screen.copy(snapshot = Snapshot(live, listOf(newV34, v5Capability))), true, noProfiles)
@@ -1043,7 +1112,7 @@ class HomeViewModelTest {
         assertEquals(LhdcCodec.V34.levels, viewModel.state.parameters.lhdcLevel.options)
         val submission = viewModel.submission() as HomeSubmission.Submit
         assertEquals(SAMPLE_RATE_192000, submission.request.sampleRate)
-        assertNull(submission.probeSource)
+        assertNull(viewModel.state.parameters.submissionProbeSource)
     }
 
     @Test
@@ -1095,7 +1164,7 @@ class HomeViewModelTest {
         viewModel.updateSources(screen(snapshot = Snapshot(aac48State, aacCapabilities)), true, noProfiles)
         assertNull(viewModel.submission())
         viewModel.updateSources(screen(snapshot = lastReport), true, noProfiles)
-        assertEquals(HomeSubmission.Submit(aac48Request, SubmissionIntent(true)), viewModel.submission())
+        assertEquals(HomeSubmission.Submit(first, aac48Request, SubmissionIntent(true)), viewModel.submission())
     }
 
     @Test
@@ -1104,7 +1173,7 @@ class HomeViewModelTest {
         viewModel.updateSources(screen(snapshot = Snapshot(aac48State, aacCapabilities, lastKnown = true)), true, noProfiles)
         viewModel.setRestore(true)
 
-        assertEquals(HomeSubmission.Submit(aac48Request, SubmissionIntent(false, SAVE_TARGET)), viewModel.submission())
+        assertEquals(HomeSubmission.Submit(first, aac48Request, SubmissionIntent(false, SAVE_TARGET)), viewModel.submission())
     }
 
     @Test
@@ -1118,16 +1187,13 @@ class HomeViewModelTest {
         val viewModel = HomeViewModel(SavedStateHandle())
         viewModel.updateSources(screen(snapshot = snapshot, feedback = receipt), true, ProfileFacts(listOf(saved), false))
 
-        assertEquals(receipt, viewModel.state.currentSubmission)
-        assertTrue(viewModel.state.completedTargetMatches)
-        assertNull(viewModel.submission())
+        assertEquals(receipt, viewModel.state.submitPresentation.savedReceipt)
+        assertEquals(R.string.home_completed_saved, viewModel.state.submitPresentation.status)
 
         val drifted = Snapshot(snapshot.actual.copy(specific = CodecSpecific(one = 1003)), snapshot.capabilities)
         viewModel.updateSources(screen(snapshot = drifted, feedback = receipt), true, ProfileFacts(listOf(saved), false))
 
-        assertFalse(viewModel.state.savedTargetMatches)
-        assertFalse(viewModel.state.completedTargetMatches)
-        assertFalse(viewModel.state.showCompletedPackage)
+        assertNull(viewModel.state.submitPresentation.status)
         assertEquals(LdacQuality.ADAPTIVE, viewModel.state.request?.ldacPolicy)
         assertNull(viewModel.submission())
     }
@@ -1148,7 +1214,7 @@ class HomeViewModelTest {
     private fun HomeViewModel.acceptSubmission(id: Long = 1): SubmissionFeedback {
         val submission = submission() as HomeSubmission.Submit
         submissionAccepted(id, state.editor)
-        return SubmissionFeedback(id, first, submission.request, submission.intent, SubmissionFeedback.Status.RUNNING)
+        return SubmissionFeedback(id, submission.address, submission.request, submission.intent, SubmissionFeedback.Status.RUNNING)
     }
 
     private fun screen(

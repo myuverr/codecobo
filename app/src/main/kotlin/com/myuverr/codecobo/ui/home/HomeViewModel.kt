@@ -12,7 +12,6 @@ import com.myuverr.codecobo.controller.SubmissionFeedback.Status
 import com.myuverr.codecobo.core.CodecId
 import com.myuverr.codecobo.core.CodecRequest
 import com.myuverr.codecobo.core.SubmissionIntent
-import com.myuverr.codecobo.core.LhdcReportRevision
 import com.myuverr.codecobo.platform.ProfileFacts
 import com.myuverr.codecobo.platform.ProfileObservation
 import java.io.Serializable
@@ -48,8 +47,7 @@ internal class HomeViewModel(private val savedState: SavedStateHandle) : ViewMod
         editorRevision = null
         submittedEditor = null
         if (state.screen?.probeInProgress == true) return
-        val draft = if (state.screen?.savePending == true) EmptyDraft else state.draft
-        publish(HomeState(draft = draft))
+        publish(HomeState(draft = state.recoveryDraft() ?: EmptyDraft))
     }
 
     fun updateSources(screen: ScreenState, profiles: ProfileObservation) {
@@ -92,6 +90,12 @@ internal class HomeViewModel(private val savedState: SavedStateHandle) : ViewMod
 
     fun submissionAccepted(id: Long, editor: HomeEditor) {
         if (state.editor === editor) submittedEditor = SubmittedEditor(id, editor)
+    }
+
+    fun retryReads(address: String, reloadAudio: (String) -> Unit, retryProfiles: () -> Unit) {
+        val retry = state.retryReads?.takeIf { it.address == address } ?: return
+        if (retry.audioOptions) reloadAudio(address)
+        if (retry.profiles) retryProfiles()
     }
 
     fun selectDevice(address: String): Boolean {
@@ -150,14 +154,12 @@ internal class HomeViewModel(private val savedState: SavedStateHandle) : ViewMod
         changeDraft(state.draft.copy(restore = restore))
     }
 
-    fun submission(): HomeSubmission? {
-        val editorState = state
-        if (!editorState.canSubmit) return null
-        val intent = editorState.submission ?: return null
-        return if (intent.applies || intent.saves) HomeSubmission.Submit(
-            checkNotNull(editorState.request), intent, explicitLhdcEdit = editorState.parameters.lhdcLevel.hasEdit,
-            probeSource = editorState.parameters.submissionProbeSource,
-        ) else HomeSubmission.DisableRestore(checkNotNull(editorState.selectedAddress))
+    fun submission(shown: HomeState = state): HomeSubmission? {
+        val current = state
+        if (shown.editor !== current.editor || shown.draft.restore != current.draft.restore ||
+            shown.screen?.editorRevision != current.screen?.editorRevision) return null
+        // Revalidate the displayed command without granting effects that appeared after rendering.
+        return shown.submitCommand?.takeIf { it == current.submitCommand }
     }
 
     private fun changeDraft(draft: HomeDraft) = publish(state.copy(draft = draft))
@@ -170,7 +172,12 @@ internal class HomeViewModel(private val savedState: SavedStateHandle) : ViewMod
     }
 
     // The in-memory draft drives the UI; an interrupted operation starts from readback on recreation.
-    private fun HomeState.recoveryDraft() = draft.takeUnless { it == EmptyDraft || screen?.savePending == true }
+    private fun HomeState.recoveryDraft(): HomeDraft? {
+        val checkpoint = if (screen?.savePending == true) HomeDraft(restore = draft.restore.takeIf {
+            screen.submissionFeedback?.intent?.profile == SubmissionIntent.ProfileUpdate.NONE
+        }) else draft
+        return checkpoint.takeUnless { it == EmptyDraft }
+    }
 
     companion object {
         // AndroidX restores the entire handle for this key. Bump it when the saved draft becomes incompatible.
@@ -191,9 +198,8 @@ internal sealed interface EditSavedResult {
 internal sealed interface HomeSubmission {
     data class DisableRestore(val address: String) : HomeSubmission
     data class Submit(
+        val address: String,
         val request: CodecRequest,
         val intent: SubmissionIntent,
-        val explicitLhdcEdit: Boolean = false,
-        val probeSource: LhdcReportRevision? = null,
     ) : HomeSubmission
 }

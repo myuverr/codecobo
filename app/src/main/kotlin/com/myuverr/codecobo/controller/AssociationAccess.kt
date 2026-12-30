@@ -83,7 +83,7 @@ internal class AssociationAccess(private val requestFinished: () -> Unit) {
             active == null -> inspectBeforeRequest(Request(client).also { request = it })
             active.matches(client) -> {
                 active.clients = active.clients.filter { it.current() } + client
-                if (active.requested) client.onRequesting(false) else if (client.automaticConsent == null) {
+                if (active.requested) client.onRequesting(false) else if (client.automaticConsent == null && client.canRequest()) {
                     val takeOver = active.takeOverPreferenceRead
                     active.takeOverPreferenceRead = null
                     takeOver?.invoke()
@@ -100,7 +100,9 @@ internal class AssociationAccess(private val requestFinished: () -> Unit) {
     private fun inspectBeforeRequest(owner: Request) = inspect(owner) { observer, associated ->
         if (associated) finish(owner, null) else {
             val automaticConsent = observer.automaticConsent
-            if (automaticConsent == null) dispatch(owner) else {
+            if (automaticConsent == null) {
+                if (owner.canRequest()) dispatch(owner) else finish(owner, Stop.ASSOCIATION_MISSING)
+            } else {
                 // A real request can take over a suspended preference read, not its old absence observation.
                 owner.takeOverPreferenceRead = {
                     inspect(owner) { _, linked -> if (linked) finish(owner, null) else dispatch(owner) }

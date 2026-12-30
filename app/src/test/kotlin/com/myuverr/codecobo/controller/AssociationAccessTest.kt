@@ -184,6 +184,12 @@ class AssociationAccessTest {
         assertEquals(0, real.authorized)
     }
 
+    @Test fun inspectOnlyReportsMissingWithoutRequestingConsent() {
+        val inspectOnly = Attempt("A").apply { start(canRequest = { false }); inspect(false) }
+        assertEquals(listOf(Stop.ASSOCIATION_MISSING), inspectOnly.stops)
+        assertTrue(inspectOnly.requests.isEmpty())
+    }
+
     private inner class Attempt(private val address: String, private val shizuku: Boolean = true) : AssociationAccess.Attempt {
         val requests = mutableListOf<Pending>()
         val stops = mutableListOf<Stop>()

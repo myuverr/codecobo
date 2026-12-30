@@ -85,7 +85,7 @@ internal fun HomeScreen(
                                             ParameterPane(state, actions, names)
                                         }
                                     } else {
-                                        state.deviceNotice?.let { HomeEmptyState(it, state, actions, viewportHeight) }
+                                        HomeEmptyState(state, actions, viewportHeight)
                                     }
                                 }
                             }
@@ -110,7 +110,7 @@ internal fun HomeScreen(
 internal fun HomeReadout(state: HomeState, actions: HomeActions, names: Map<CodecId, String>) {
     state.snapshot?.let { ActualOutputCard(it) }
     PendingTarget(state, names)
-    HomeInlineNotice(state.deviceNotice, state, actions)
+    HomeInlineNotice(state.notices.device, state, actions)
 }
 
 /**
@@ -119,13 +119,13 @@ internal fun HomeReadout(state: HomeState, actions: HomeActions, names: Map<Code
  */
 @Composable
 internal fun ParameterPane(state: HomeState, actions: HomeActions, names: Map<CodecId, String>) {
-    HomeInlineNotice(state.profileNotice, state, actions)
     if (state.hasAudioOptions) {
         key(state.selectedAddress, state.editor.deviceAddress) { TargetConfiguration(state, actions, names) }
         Spacer(Modifier.height(12.dp))
     }
-    if (state.showsRestorePreference) {
-        RestorePreference(state, actions.onRestoreChanged)
+    val profileNotice = state.notices.profiles
+    if (state.showsRestorePreference || profileNotice != null) {
+        RestorePreference(state, profileNotice, actions)
         Spacer(Modifier.height(12.dp))
     }
 }

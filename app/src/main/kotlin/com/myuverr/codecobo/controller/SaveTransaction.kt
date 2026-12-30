@@ -14,7 +14,6 @@ internal sealed interface SaveAction {
     data class Configure(
         val request: CodecRequest,
         val intent: SubmissionIntent,
-        val explicitLhdcEdit: Boolean,
         val probeSource: LhdcReportRevision?,
     ) : SaveAction
     data class RestorePreference(val enabled: Boolean) : SaveAction

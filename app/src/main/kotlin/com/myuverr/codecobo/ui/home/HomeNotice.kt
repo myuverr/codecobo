@@ -21,12 +21,23 @@ internal enum class HomeRecovery(@StringRes val label: Int) {
     DEVICE_ACCESS(R.string.home_permissions),
     ASSOCIATE(R.string.home_associate),
     RETRY_ASSOCIATION(R.string.home_associate_retry),
-    RELOAD_AUDIO(R.string.home_options_reload),
+    RETRY_READS(R.string.home_retry),
     RETRY_BLUETOOTH(R.string.home_retry),
-    RETRY_PROFILES(R.string.home_retry),
 }
 
-internal val HomeState.deviceNotice: HomeNotice?
+internal data class HomeNotices(val device: HomeNotice?, val profiles: HomeNotice?)
+
+internal val HomeState.notices: HomeNotices
+    get() {
+        val device = deviceNotice
+        val profiles = profileNotice
+        val retry = retryReads ?: return HomeNotices(device, profiles)
+        val action = HomeRecovery.RETRY_READS
+        return if (retry.audioOptions) HomeNotices(device?.copy(action = action), profiles)
+        else HomeNotices(device, profiles?.copy(action = action))
+    }
+
+private val HomeState.deviceNotice: HomeNotice?
     get() {
         val connection = screen ?: return HomeNotice(R.string.home_loading_title, reading = true)
         if (!connection.bluetoothPermission) return HomeNotice(
@@ -45,6 +56,7 @@ internal val HomeState.deviceNotice: HomeNotice?
         if (changingDevice) return if (hasDeviceContent) null else HomeNotice(R.string.home_switching_device, reading = true)
         if (connection.connectedSelection == null) return HomeNotice(R.string.home_connected_devices)
         val accessMissing = connection.shizukuRequested && !connection.shizukuReady
+        val audioRead = audioOptionsRead
         return when (connection.homeAssociation) {
             HomeAssociation.REQUIRED, HomeAssociation.PAUSED -> HomeNotice(
                 if (connection.homeAssociation == HomeAssociation.PAUSED) R.string.home_association_paused
@@ -60,19 +72,21 @@ internal val HomeState.deviceNotice: HomeNotice?
                 if (hasAudioOptions) null else HomeNotice(R.string.home_association_requesting, reading = true)
             HomeAssociation.ASSOCIATED, HomeAssociation.UNCHECKED -> when {
                 hasAudioOptions -> null
+                audioRead != null -> HomeNotice(
+                    if (audioRead == AudioOptionsRead.READING) R.string.home_switching_device else R.string.home_options_unavailable,
+                    reading = audioRead == AudioOptionsRead.READING,
+                )
                 connection.readingAudioOptions -> HomeNotice(R.string.home_switching_device, reading = true)
-                connection.homeAssociation == HomeAssociation.ASSOCIATED ->
-                    HomeNotice(R.string.home_options_unavailable, action = HomeRecovery.RELOAD_AUDIO)
                 hasDeviceContent -> null
                 else -> HomeNotice(R.string.home_audio_options)
             }
         }
     }
 
-internal val HomeState.profileNotice: HomeNotice?
+private val HomeState.profileNotice: HomeNotice?
     get() = when {
-        screen?.connectedSelection == null || facts != null -> null
-        profiles.readFailed -> HomeNotice(R.string.home_profiles_read_failed, action = HomeRecovery.RETRY_PROFILES)
+        readAddress == null || facts != null -> null
+        profiles.readFailed -> HomeNotice(R.string.home_profiles_read_failed)
         profiles == ProfileObservation.Reading || hasAudioOptions ->
             HomeNotice(R.string.home_profiles_loading, reading = true)
         else -> null

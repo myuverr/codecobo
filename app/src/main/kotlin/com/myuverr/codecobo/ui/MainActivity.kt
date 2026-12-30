@@ -160,9 +160,9 @@ internal class MainActivity : ComponentActivity(), LibraryPanel.Actions, Setting
     private fun submit(submission: HomeSubmission) = when (submission) {
         is HomeSubmission.DisableRestore -> enabled(submission.address, false)
         is HomeSubmission.Submit -> {
-            val editor = home.state.editor
-            controller.submit(submission.request, submission.intent, submission.explicitLhdcEdit, submission.probeSource,
-                ::submissionCompleted) { id -> home.submissionAccepted(id, editor) }
+            val state = home.state
+            controller.submit(submission.address, submission.request, submission.intent, state.parameters.submissionProbeSource,
+                ::submissionCompleted) { id -> home.submissionAccepted(id, state.editor) }
         }
     }
 

@@ -11,33 +11,20 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.size
-import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
-import androidx.compose.material3.LoadingIndicator
-import androidx.compose.material3.LoadingIndicatorDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.MotionDurationScale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.semantics.ProgressBarRangeInfo
-import androidx.compose.ui.semantics.clearAndSetSemantics
-import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.unit.dp
 import com.myuverr.codecobo.R
-import com.myuverr.codecobo.controller.SubmissionFeedback
-import kotlin.coroutines.coroutineContext
-
-/** Which of the button's three faces is showing: the ask, the work, or the receipt. */
-private enum class SubmitStage { SUBMIT, SAVING, SAVED }
 
 /**
  * The faces' box. Icon Monks' floppy inks more of its artboard than the tab glyphs do and sits white on
@@ -52,21 +39,13 @@ private val FaceSize = 18.dp
 private val SavingSize = 22.dp
 
 @Composable
-internal fun SubmitFeedback(state: HomeState) {
-    val stage = when {
-        state.submitting -> SubmitStage.SAVING
-        state.showCompletedPackage -> SubmitStage.SAVED
-        else -> SubmitStage.SUBMIT
-    }
-    // A receipt is inked once, and only while its face is on screen: editing the draft away and back
-    // cancels the reveal midway, so that receipt shows up finished rather than half drawn.
-    val receipt = state.currentSubmission?.takeIf { it.status != SubmissionFeedback.Status.RUNNING }
-    val shown = state.showCompletedPackage
+internal fun SubmitFeedback(presentation: SubmitPresentation, modifier: Modifier = Modifier) {
+    // Only a new verified save inks the package. Coming back to a receipt shows it finished.
+    val receipt = presentation.savedReceipt
     val walk = remember { Animatable(1f) }
     var inked by remember { mutableStateOf(receipt) }
-    LaunchedEffect(receipt, shown) {
-        if (receipt == null || !shown) return@LaunchedEffect
-        if (receipt == inked) {
+    LaunchedEffect(receipt) {
+        if (receipt == null || receipt == inked) {
             walk.snapTo(1f)
             return@LaunchedEffect
         }
@@ -76,35 +55,18 @@ internal fun SubmitFeedback(state: HomeState) {
     }
     val effects = MaterialTheme.motionScheme.fastEffectsSpec<Float>()
     AnimatedContent(
-        targetState = stage,
-        modifier = Modifier.size(SavingSize),
+        targetState = presentation.face,
+        modifier = modifier.size(SavingSize),
         transitionSpec = { fadeIn(effects) togetherWith fadeOut(effects) },
         contentAlignment = Alignment.Center,
         label = "submit-stage",
     ) { face ->
         when (face) {
-            SubmitStage.SUBMIT -> Icon(
-                painterResource(R.drawable.ic_action_save), null,
-                Modifier.size(FaceSize).testTag("submit-save"),
-            )
-            SubmitStage.SAVING -> SavingIndicator()
-            SubmitStage.SAVED -> SavedPackage(walk.asState(), Modifier.size(FaceSize).testTag("submit-package"))
+            SubmitFace.SUBMIT -> Icon(painterResource(R.drawable.ic_action_save), null, Modifier.size(FaceSize).testTag("submit-save"))
+            SubmitFace.APPLY_ONLY -> Icon(painterResource(R.drawable.ic_home_target), null, Modifier.size(FaceSize).testTag("submit-apply"))
+            SubmitFace.SAVING -> HomeLoadingIndicator(Modifier.fillMaxSize().testTag("submit-loading"))
+            SubmitFace.APPLIED -> Icon(painterResource(R.drawable.ic_choice_check), null, Modifier.size(FaceSize))
+            SubmitFace.SAVED -> SavedPackage(walk.asState(), Modifier.size(FaceSize).testTag("submit-package"))
         }
     }
-}
-
-/** An indeterminate spinner never settles, so a held frame stands in its place when animations are off. */
-@OptIn(ExperimentalMaterial3ExpressiveApi::class)
-@Composable
-private fun SavingIndicator() {
-    val spinning = (rememberCoroutineScope().coroutineContext[MotionDurationScale]?.scaleFactor ?: 1f) > 0f
-    val color = MaterialTheme.colorScheme.primary
-    val busy = Modifier.fillMaxSize()
-        .clearAndSetSemantics { progressBarRangeInfo = ProgressBarRangeInfo.Indeterminate }
-        .testTag("submit-loading")
-    if (spinning) LoadingIndicator(modifier = busy, color = color)
-    else LoadingIndicator(
-        progress = { 0f }, modifier = busy, color = color,
-        polygons = LoadingIndicatorDefaults.IndeterminateIndicatorPolygons,
-    )
 }

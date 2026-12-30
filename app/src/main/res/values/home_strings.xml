@@ -38,13 +38,15 @@
     <string name="home_association_failed">Couldn’t confirm device access</string>
     <string name="home_associate">Associate device</string>
     <string name="home_associate_retry">Retry association</string>
-    <string name="home_options_reload">Reload audio options</string>
     <string name="home_bluetooth_off">Bluetooth is off</string>
     <string name="home_bluetooth_unavailable">Bluetooth unavailable</string>
     <string name="home_devices_read_failed">Couldn’t read connected devices</string>
     <string name="home_bluetooth_audio_not_ready">Bluetooth audio isn’t ready yet</string>
     <string name="home_profiles_loading">Reading saved configurations</string>
     <string name="home_profiles_read_failed">Couldn’t read saved configurations</string>
+    <string name="home_apply_once">Apply to audio only</string>
+    <string name="home_apply_only_hint">Changes apply to audio only and won’t update saved settings.</string>
+    <string name="home_retry_profiles">Retry reading saved configurations</string>
     <string name="home_retry">Retry</string>
     <string name="home_association_hint">Associate this device to change its audio settings.</string>
     <string name="home_nav_control">Home</string>

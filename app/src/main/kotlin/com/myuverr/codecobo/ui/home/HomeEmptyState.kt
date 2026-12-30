@@ -6,15 +6,20 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.MotionDurationScale
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -27,8 +32,14 @@ import com.myuverr.codecobo.ui.theme.LocalPageSurface
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-internal fun HomeEmptyState(notice: HomeNotice, state: HomeState, actions: HomeActions, viewportHeight: Dp) {
+internal fun HomeEmptyState(state: HomeState, actions: HomeActions, viewportHeight: Dp) {
+    val notices = state.notices
+    val notice = notices.device ?: return
     val type = LocalAppTypeScale.current
+    val audioRead = state.audioOptionsRead != null
+    val profileNotice = notices.profiles
+    val related = profileNotice.takeIf { audioRead }
+    val compactStatus = notice.reading || audioRead
     Box(Modifier.fillMaxWidth().testTag("offline-viewport"), contentAlignment = Alignment.TopCenter) {
         BoxWithConstraints(Modifier.widthIn(max = type.offlineMaxWidth).fillMaxWidth()) {
             val backdropSize = (maxWidth - type.gutter * 2).coerceAtLeast(0.dp) * 2f / 3f
@@ -39,18 +50,7 @@ internal fun HomeEmptyState(notice: HomeNotice, state: HomeState, actions: HomeA
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(type.gutter),
             ) {
-                if (notice.reading) {
-                    Column(
-                        Modifier.fillMaxWidth().heightIn(min = progressHeight),
-                        verticalArrangement = Arrangement.spacedBy(type.gutter, Alignment.CenterVertically),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                    ) {
-                        CircularProgressIndicator()
-                        Text(stringResource(notice.title), Modifier.semantics { liveRegion = LiveRegionMode.Polite },
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
-                    }
-                } else {
+                if (!compactStatus) {
                     // The artwork closes the upper half; the title and action start the lower half.
                     val backdrop = lerp(LocalPageSurface.current.value, MaterialTheme.colorScheme.primary, .12f)
                     Box(Modifier.heightIn(min = viewportHeight / 2), contentAlignment = Alignment.BottomCenter) {
@@ -64,24 +64,44 @@ internal fun HomeEmptyState(notice: HomeNotice, state: HomeState, actions: HomeA
                             )
                         }
                     }
-                    Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text(stringResource(notice.title), Modifier.semantics {
-                            heading()
-                            liveRegion = LiveRegionMode.Polite
-                        },
-                            style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.SemiBold,
-                            textAlign = TextAlign.Center)
-                        notice.description?.let {
-                            Text(stringResource(it), style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
-                        }
-                    }
-                    notice.action?.let { HomeRecoveryAction(it, state, actions, prominent = true) }
                 }
-                HomeInlineNotice(state.profileNotice, state, actions)
+                Column(
+                    Modifier.fillMaxWidth().heightIn(min = if (compactStatus) progressHeight else 0.dp),
+                    verticalArrangement = Arrangement.spacedBy(if (audioRead) 12.dp else type.gutter, Alignment.CenterVertically),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    if (notice.reading || related?.reading == true) HomeLoadingIndicator()
+                    EmptyNoticeText(notice, related)
+                    (notice.action ?: related?.action)?.let { HomeRecoveryAction(it, state, actions, prominent = true) }
+                }
+                if (!audioRead) HomeInlineNotice(profileNotice, state, actions)
             }
         }
     }
+}
+
+@Composable
+private fun EmptyNoticeText(notice: HomeNotice, related: HomeNotice? = null) {
+    Column(
+        Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        if (notice.reading) {
+            CenteredStatusText(stringResource(notice.title))
+        } else {
+            Text(stringResource(notice.title), Modifier.semantics { heading() },
+                style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.SemiBold,
+                textAlign = TextAlign.Center)
+        }
+        (related?.title ?: notice.description)?.let { CenteredStatusText(stringResource(it)) }
+    }
+}
+
+@Composable
+private fun CenteredStatusText(text: String) {
+    Text(text, style = MaterialTheme.typography.bodyMedium,
+        color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
 }
 
 @Composable
@@ -98,23 +118,28 @@ internal fun HomeInlineNotice(notice: HomeNotice?, state: HomeState, actions: Ho
 }
 
 @Composable
-private fun HomeRecoveryAction(recovery: HomeRecovery, state: HomeState, actions: HomeActions, prominent: Boolean) {
+internal fun HomeRecoveryAction(
+    recovery: HomeRecovery,
+    state: HomeState,
+    actions: HomeActions,
+    prominent: Boolean,
+    modifier: Modifier = Modifier,
+) {
     val address = state.selectedAddress
     val onClick: () -> Unit = when (recovery) {
         HomeRecovery.BLUETOOTH_SETTINGS -> actions.onOpenBluetooth
         HomeRecovery.NEARBY_ACCESS -> actions.onOpenSettings
         HomeRecovery.DEVICE_ACCESS -> actions.onOpenDeviceAccess
         HomeRecovery.ASSOCIATE, HomeRecovery.RETRY_ASSOCIATION -> { { actions.onAssociateDevice(checkNotNull(address)) } }
-        HomeRecovery.RELOAD_AUDIO -> { { actions.onReloadAudioOptions(checkNotNull(address)) } }
+        HomeRecovery.RETRY_READS -> { { actions.onRetryReads(checkNotNull(address)) } }
         HomeRecovery.RETRY_BLUETOOTH -> actions.onRetryBluetooth
-        HomeRecovery.RETRY_PROFILES -> actions.onRetryProfiles
     }
     val enabled = when (recovery) {
-        HomeRecovery.ASSOCIATE, HomeRecovery.RETRY_ASSOCIATION, HomeRecovery.RELOAD_AUDIO, HomeRecovery.RETRY_BLUETOOTH -> !state.busy
+        HomeRecovery.ASSOCIATE, HomeRecovery.RETRY_ASSOCIATION, HomeRecovery.RETRY_BLUETOOTH -> !state.busy
         else -> true
     }
     if (prominent) {
-        Button(onClick, Modifier.heightIn(min = 48.dp), enabled = enabled) {
+        Button(onClick, modifier.heightIn(min = 48.dp), enabled = enabled) {
             Text(stringResource(recovery.label), Modifier.weight(1f, fill = false), textAlign = TextAlign.Center)
             if (recovery == HomeRecovery.BLUETOOTH_SETTINGS) {
                 Spacer(Modifier.width(ButtonDefaults.IconSpacing))
@@ -122,6 +147,22 @@ private fun HomeRecoveryAction(recovery: HomeRecovery, state: HomeState, actions
             }
         }
     } else {
-        TextButton(onClick, enabled = enabled) { Text(stringResource(recovery.label)) }
+        TextButton(onClick, modifier, enabled = enabled) { Text(stringResource(recovery.label)) }
+    }
+}
+
+/** Hold a frame when motion is disabled without announcing completion of an indeterminate read. */
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+internal fun HomeLoadingIndicator(modifier: Modifier = Modifier) {
+    val spinning = (rememberCoroutineScope().coroutineContext[MotionDurationScale]?.scaleFactor ?: 1f) > 0f
+    val color = MaterialTheme.colorScheme.primary
+    if (spinning) {
+        LoadingIndicator(modifier = modifier, color = color)
+    } else {
+        LoadingIndicator(
+            progress = { 0f }, color = color, polygons = LoadingIndicatorDefaults.IndeterminateIndicatorPolygons,
+            modifier = modifier.clearAndSetSemantics { progressBarRangeInfo = ProgressBarRangeInfo.Indeterminate },
+        )
     }
 }
