@@ -104,6 +104,7 @@ class HomeViewModelTest {
         viewModel.updateSources(screen(address = null, connected = listOf(first, second)), ProfileObservation.Unread)
 
         assertTrue(viewModel.state.hasConnectedDevices)
+        assertNull(viewModel.state.notices.device)
         assertFalse(viewModel.state.showsSubmit)
         assertTrue(viewModel.selectDevice(second))
         val selected = screen(address = second, connected = listOf(first, second))

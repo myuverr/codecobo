@@ -63,7 +63,7 @@
     <string name="home_permission_title">付近のデバイスの権限が必要です</string>
     <string name="home_permission_hint">ヘッドホンを表示するには、付近のデバイスへのアクセスを許可してください。</string>
     <string name="home_permissions">権限とアクセス</string>
-    <string name="home_disconnected">接続中のオーディオデバイスが見つかりません</string>
+    <string name="home_disconnected">オーディオ機器が接続されていません</string>
     <string name="home_bluetooth">システムの Bluetooth 設定を開く</string>
     <string name="home_select_device">オーディオデバイスを選択</string>
     <string name="home_codec">Bluetooth オーディオ コーデック</string>
@@ -103,11 +103,11 @@
     <string name="home_bluetooth_audio_not_ready">Bluetooth オーディオはまだ利用できません</string>
     <string name="home_profiles_loading">保存済みの設定を読み込んでいます</string>
     <string name="home_profiles_read_failed">保存済みの設定を読み込めませんでした</string>
-    <string name="home_apply_once">音声にのみ適用</string>
-    <string name="home_apply_only_hint">変更は音声にのみ適用され、保存済みの設定は更新されません。</string>
+    <string name="home_apply_once">保存せずに適用</string>
+    <string name="home_apply_only_hint">保存済みの設定は更新されません。</string>
     <string name="home_retry_profiles">保存済みの設定の読み込みを再試行</string>
     <string name="home_retry">再試行</string>
-    <string name="home_association_hint">音声設定を変更するには、このデバイスを関連付けてください。</string>
+    <string name="home_preparing_audio">音声設定を準備中…</string>
     <string name="home_nav_control">ホーム</string>
     <string name="home_nav_headphones">ライブラリ</string>
     <string name="home_nav_settings">設定</string>

@@ -4,7 +4,7 @@
     <string name="home_permission_title">Nearby devices permission needed</string>
     <string name="home_permission_hint">Allow Nearby devices access to see your headphones.</string>
     <string name="home_permissions">Permissions and access</string>
-    <string name="home_disconnected">No connected audio devices found</string>
+    <string name="home_disconnected">No audio device connected</string>
     <string name="home_bluetooth">Open system Bluetooth settings</string>
     <string name="home_select_device">Select an audio device</string>
     <string name="home_codec">Bluetooth Audio Codec</string>
@@ -44,11 +44,11 @@
     <string name="home_bluetooth_audio_not_ready">Bluetooth audio isn’t ready yet</string>
     <string name="home_profiles_loading">Reading saved configurations</string>
     <string name="home_profiles_read_failed">Couldn’t read saved configurations</string>
-    <string name="home_apply_once">Apply to audio only</string>
-    <string name="home_apply_only_hint">Changes apply to audio only and won’t update saved settings.</string>
+    <string name="home_apply_once">Apply without saving</string>
+    <string name="home_apply_only_hint">This won’t update saved settings.</string>
     <string name="home_retry_profiles">Retry reading saved configurations</string>
     <string name="home_retry">Retry</string>
-    <string name="home_association_hint">Associate this device to change its audio settings.</string>
+    <string name="home_preparing_audio">Preparing audio settings…</string>
     <string name="home_nav_control">Home</string>
     <string name="home_nav_headphones">Library</string>
     <string name="home_nav_settings">Settings</string>

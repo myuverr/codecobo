@@ -4,7 +4,7 @@
     <string name="home_permission_title">需要附近设备权限</string>
     <string name="home_permission_hint">允许附近设备权限后，即可查看耳机。</string>
     <string name="home_permissions">查看权限与工作模式</string>
-    <string name="home_disconnected">未找到已连接的音频设备</string>
+    <string name="home_disconnected">未连接音频设备</string>
     <string name="home_bluetooth">打开系统蓝牙设置</string>
     <string name="home_select_device">选择音频设备</string>
     <string name="home_codec">蓝牙音频编解码器</string>
@@ -44,11 +44,11 @@
     <string name="home_bluetooth_audio_not_ready">蓝牙音频尚未就绪</string>
     <string name="home_profiles_loading">正在读取已保存的配置</string>
     <string name="home_profiles_read_failed">无法读取已保存的配置</string>
-    <string name="home_apply_once">仅应用到音频</string>
-    <string name="home_apply_only_hint">更改仅应用到音频，不会更新已保存的配置。</string>
+    <string name="home_apply_once">应用但不保存</string>
+    <string name="home_apply_only_hint">不会更新已保存的配置。</string>
     <string name="home_retry_profiles">重试读取已保存的配置</string>
     <string name="home_retry">重试</string>
-    <string name="home_association_hint">关联此设备后即可更改其音频设置。</string>
+    <string name="home_preparing_audio">正在准备音频设置…</string>
     <string name="home_nav_control">主页</string>
     <string name="home_nav_headphones">配置库</string>
     <string name="home_nav_settings">设置</string>

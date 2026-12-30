@@ -63,7 +63,7 @@
     <string name="home_permission_title">需要附近裝置權限</string>
     <string name="home_permission_hint">請允許存取附近裝置，以顯示耳機。</string>
     <string name="home_permissions">權限與存取</string>
-    <string name="home_disconnected">找不到已連線的音訊裝置</string>
+    <string name="home_disconnected">未連線音訊裝置</string>
     <string name="home_bluetooth">開啟系統 Bluetooth 設定</string>
     <string name="home_select_device">選擇音訊裝置</string>
     <string name="home_codec">藍牙音訊轉碼器</string>
@@ -103,11 +103,11 @@
     <string name="home_bluetooth_audio_not_ready">藍牙音訊尚未就緒</string>
     <string name="home_profiles_loading">正在讀取已儲存的設定</string>
     <string name="home_profiles_read_failed">無法讀取已儲存的設定</string>
-    <string name="home_apply_once">只套用至音訊</string>
-    <string name="home_apply_only_hint">變更只會套用至音訊，不會更新已儲存的設定。</string>
+    <string name="home_apply_once">套用但不儲存</string>
+    <string name="home_apply_only_hint">不會更新已儲存的設定。</string>
     <string name="home_retry_profiles">重試讀取已儲存的設定</string>
     <string name="home_retry">重試</string>
-    <string name="home_association_hint">關聯此裝置後即可變更其音訊設定。</string>
+    <string name="home_preparing_audio">正在準備音訊設定…</string>
     <string name="home_nav_control">首頁</string>
     <string name="home_nav_headphones">設定庫</string>
     <string name="home_nav_settings">設定</string>

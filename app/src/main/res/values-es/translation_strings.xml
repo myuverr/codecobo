@@ -63,7 +63,7 @@
     <string name="home_permission_title">Se necesita permiso de dispositivos cercanos</string>
     <string name="home_permission_hint">Permite el acceso a dispositivos cercanos para ver tus auriculares.</string>
     <string name="home_permissions">Permisos y acceso</string>
-    <string name="home_disconnected">No se encontraron dispositivos de audio conectados</string>
+    <string name="home_disconnected">No hay ningún dispositivo de audio conectado</string>
     <string name="home_bluetooth">Abrir los ajustes de Bluetooth del sistema</string>
     <string name="home_select_device">Selecciona un dispositivo de audio</string>
     <string name="home_codec">Códec de audio de Bluetooth</string>
@@ -103,11 +103,11 @@
     <string name="home_bluetooth_audio_not_ready">El audio Bluetooth aún no está disponible</string>
     <string name="home_profiles_loading">Cargando configuraciones guardadas</string>
     <string name="home_profiles_read_failed">No se pudieron leer las configuraciones guardadas</string>
-    <string name="home_apply_once">Aplicar solo al audio</string>
-    <string name="home_apply_only_hint">Los cambios solo se aplican al audio y no actualizan los ajustes guardados.</string>
+    <string name="home_apply_once">Aplicar sin guardar</string>
+    <string name="home_apply_only_hint">No se actualizarán los ajustes guardados.</string>
     <string name="home_retry_profiles">Volver a intentar leer los ajustes guardados</string>
     <string name="home_retry">Reintentar</string>
-    <string name="home_association_hint">Asocia este dispositivo para cambiar sus ajustes de audio.</string>
+    <string name="home_preparing_audio">Preparando los ajustes de audio…</string>
     <string name="home_nav_control">Inicio</string>
     <string name="home_nav_headphones">Biblioteca</string>
     <string name="home_nav_settings">Ajustes</string>

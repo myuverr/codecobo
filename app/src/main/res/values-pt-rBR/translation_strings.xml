@@ -63,7 +63,7 @@
     <string name="home_permission_title">É necessária a permissão de dispositivos por perto</string>
     <string name="home_permission_hint">Permita o acesso a dispositivos por perto para ver seus fones.</string>
     <string name="home_permissions">Permissões e acesso</string>
-    <string name="home_disconnected">Nenhum dispositivo de áudio conectado foi encontrado</string>
+    <string name="home_disconnected">Nenhum dispositivo de áudio conectado</string>
     <string name="home_bluetooth">Abrir as configurações de Bluetooth do sistema</string>
     <string name="home_select_device">Selecione um dispositivo de áudio</string>
     <string name="home_codec">Codec de áudio Bluetooth</string>
@@ -103,11 +103,11 @@
     <string name="home_bluetooth_audio_not_ready">O áudio Bluetooth ainda não está disponível</string>
     <string name="home_profiles_loading">Carregando configurações salvas</string>
     <string name="home_profiles_read_failed">Não foi possível ler as configurações salvas</string>
-    <string name="home_apply_once">Aplicar apenas ao áudio</string>
-    <string name="home_apply_only_hint">As alterações afetam apenas o áudio e não atualizam as configurações salvas.</string>
+    <string name="home_apply_once">Aplicar sem salvar</string>
+    <string name="home_apply_only_hint">As configurações salvas não serão atualizadas.</string>
     <string name="home_retry_profiles">Tentar ler as configurações salvas novamente</string>
     <string name="home_retry">Tentar novamente</string>
-    <string name="home_association_hint">Associe este dispositivo para alterar as configurações de áudio.</string>
+    <string name="home_preparing_audio">Preparando as configurações de áudio…</string>
     <string name="home_nav_control">Início</string>
     <string name="home_nav_headphones">Biblioteca</string>
     <string name="home_nav_settings">Configurações</string>

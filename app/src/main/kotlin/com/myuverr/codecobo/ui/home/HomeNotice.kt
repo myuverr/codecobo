@@ -54,20 +54,19 @@ private val HomeState.deviceNotice: HomeNotice?
             DeviceListStatus.READ -> HomeNotice(R.string.home_disconnected, action = HomeRecovery.BLUETOOTH_SETTINGS)
         }
         if (changingDevice) return if (hasDeviceContent) null else HomeNotice(R.string.home_switching_device, reading = true)
-        if (connection.connectedSelection == null) return HomeNotice(R.string.home_connected_devices)
+        if (connection.connectedSelection == null) return null
         val accessMissing = connection.shizukuRequested && !connection.shizukuReady
         val audioRead = audioOptionsRead
         return when (connection.homeAssociation) {
             HomeAssociation.REQUIRED, HomeAssociation.PAUSED -> HomeNotice(
                 if (connection.homeAssociation == HomeAssociation.PAUSED) R.string.home_association_paused
                 else R.string.home_association_required,
-                R.string.home_association_hint,
-                if (accessMissing) HomeRecovery.DEVICE_ACCESS else HomeRecovery.ASSOCIATE,
+                action = if (accessMissing) HomeRecovery.DEVICE_ACCESS else HomeRecovery.ASSOCIATE,
             )
             HomeAssociation.FAILED -> HomeNotice(R.string.home_association_failed,
                 action = if (accessMissing) HomeRecovery.DEVICE_ACCESS else HomeRecovery.RETRY_ASSOCIATION)
             HomeAssociation.CHECKING ->
-                if (hasAudioOptions) null else HomeNotice(R.string.controller_checking_association, reading = true)
+                if (hasAudioOptions) null else HomeNotice(R.string.home_preparing_audio, reading = true)
             HomeAssociation.REQUESTING ->
                 if (hasAudioOptions) null else HomeNotice(R.string.home_association_requesting, reading = true)
             HomeAssociation.ASSOCIATED, HomeAssociation.UNCHECKED -> when {

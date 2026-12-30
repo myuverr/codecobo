@@ -34,12 +34,12 @@ import com.myuverr.codecobo.ui.theme.LocalPageSurface
 @Composable
 internal fun HomeEmptyState(state: HomeState, actions: HomeActions, viewportHeight: Dp) {
     val notices = state.notices
-    val notice = notices.device ?: return
+    val notice = notices.device
     val type = LocalAppTypeScale.current
     val audioRead = state.audioOptionsRead != null
     val profileNotice = notices.profiles
     val related = profileNotice.takeIf { audioRead }
-    val compactStatus = notice.reading || audioRead
+    val compactStatus = notice?.reading == true || audioRead
     Box(Modifier.fillMaxWidth().testTag("offline-viewport"), contentAlignment = Alignment.TopCenter) {
         BoxWithConstraints(Modifier.widthIn(max = type.offlineMaxWidth).fillMaxWidth()) {
             val backdropSize = (maxWidth - type.gutter * 2).coerceAtLeast(0.dp) * 2f / 3f
@@ -65,14 +65,16 @@ internal fun HomeEmptyState(state: HomeState, actions: HomeActions, viewportHeig
                         }
                     }
                 }
-                Column(
-                    Modifier.fillMaxWidth().heightIn(min = if (compactStatus) progressHeight else 0.dp),
-                    verticalArrangement = Arrangement.spacedBy(if (audioRead) 12.dp else type.gutter, Alignment.CenterVertically),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                ) {
-                    if (notice.reading || related?.reading == true) HomeLoadingIndicator()
-                    EmptyNoticeText(notice, related)
-                    (notice.action ?: related?.action)?.let { HomeRecoveryAction(it, state, actions, prominent = true) }
+                if (notice != null) {
+                    Column(
+                        Modifier.fillMaxWidth().heightIn(min = if (compactStatus) progressHeight else 0.dp),
+                        verticalArrangement = Arrangement.spacedBy(if (audioRead) 12.dp else type.gutter, Alignment.CenterVertically),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                    ) {
+                        if (notice.reading || related?.reading == true) HomeLoadingIndicator()
+                        EmptyNoticeText(notice, related)
+                        (notice.action ?: related?.action)?.let { HomeRecoveryAction(it, state, actions, prominent = true) }
+                    }
                 }
                 if (!audioRead) HomeInlineNotice(profileNotice, state, actions)
             }
