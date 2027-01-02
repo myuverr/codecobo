@@ -132,7 +132,7 @@ jobs:
               subprocess.run([str(tools / "zipalign"), "-c", "-P16", "4", str(apk)], check=True)
           if versions["debug"] != versions["release"]:
               raise SystemExit("Debug and Release versions differ")
-          version, _ = versions["release"]
+          version, version_code = versions["release"]
           if os.environ["GITHUB_REF"].startswith("refs/tags/") and os.environ["GITHUB_REF_NAME"] != "v" + version:
               raise SystemExit("Tag does not match the APK version")
           source_sha = subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip()
@@ -144,8 +144,8 @@ jobs:
               shutil.copyfile(apk, target / (prefix + "-" + variant + ".apk"))
           release_apk = target / (prefix + "-release.apk")
           (target / "release.json").write_text(json.dumps({
-              "source_sha": source_sha, "version": version, "apk": release_apk.name,
-              "sha256": hashlib.sha256(release_apk.read_bytes()).hexdigest(),
+              "source_sha": source_sha, "version": version, "version_code": int(version_code),
+              "apk": release_apk.name, "sha256": hashlib.sha256(release_apk.read_bytes()).hexdigest(),
           }) + "\n")
           with open(os.environ["GITHUB_OUTPUT"], "a") as output:
               output.write("prefix=" + prefix + "\n")
