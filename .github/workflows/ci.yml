@@ -8,6 +8,7 @@ on:
     # If CI starts using an ignored path, remove its exclusion in the same PR.
     paths-ignore:
       - 'docs/**'
+      - 'fastlane/metadata/**'
       - README.md
       - TODO.md
       - .github/PULL_REQUEST_TEMPLATE.md
