@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-License-Identifier: MPL-2.0 -->
+<resources>
+    <string name="home_absolute_volume_hint">Einstellungen zur absoluten Lautstärke</string>
+    <string name="home_device_picker_hint">Geräteauswahl und absolute Lautstärke</string>
+    <string name="home_device_preferences_for">Einstellungen für %1$s</string>
+    <string name="volume_disable">Absolute Lautstärke deaktivieren</string>
+    <string name="volume_access_required">Shizuku erforderlich</string>
+    <string name="volume_access_unavailable">Die Einstellung lässt sich gerade nicht anwenden, da Shizuku nicht verfügbar ist.</string>
+    <string name="volume_check_access">Zugriffseinstellungen prüfen</string>
+    <string name="volume_turned_off">Deaktiviert. Falls die Lautstärkeregelung noch nicht wie zuvor funktioniert, verbinde das Gerät erneut.</string>
+    <string name="volume_not_applied">Gespeichert, aber diesmal nicht angewendet.</string>
+    <string name="volume_save_failed">Speichern fehlgeschlagen. Versuche es erneut.</string>
+    <string name="notification_volume_title">Lautstärkeeinstellungen werden angewendet</string>
+    <string name="volume_reading">Einstellung wird ausgelesen…</string>
+    <string name="volume_read_failed">Einstellung konnte nicht ausgelesen werden.</string>
+</resources>

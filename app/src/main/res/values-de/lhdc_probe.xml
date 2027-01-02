@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-License-Identifier: MPL-2.0 -->
+<resources>
+    <string name="probe_intro">Nur verfügbare LHDC-Bitraten anzeigen</string>
+    <string name="probe_dismiss_intro">Diesen Hinweis für dieses Gerät nicht mehr anzeigen</string>
+    <string name="probe_filter_lhdc">LHDC-Bitraten filtern</string>
+    <string name="probe_explain">Mit einem Test kannst du nicht verfügbare Bitraten ausblenden.</string>
+    <string name="probe_start">Test starten</string>
+    <string name="probe_start_unavailable">Für dieses Gerät ist derzeit kein Test möglich.</string>
+    <string name="probe_authorizing">Gerätezugriff wird autorisiert…</string>
+    <string name="probe_stopping">Test wird abgebrochen…</string>
+    <string name="probe_finishing">Test wird abgeschlossen…</string>
+    <string name="probe_restoring">Ursprüngliche Audioeinstellungen werden wiederhergestellt…</string>
+    <string name="configuration_not_achieved">Die Einstellungen wurden nicht übernommen. Möglicherweise unterstützt das Gerät diese Kombination nicht.</string>
+    <string name="probe_updated">Bitratenfilter aktualisiert.</string>
+    <string name="probe_not_updated">Der Test hat den Filter nicht aktualisiert. Versuche es erneut.</string>
+    <string name="probe_updated_restore_unverified">Die LHDC-Bitraten wurden aktualisiert. Ob die ursprünglichen Audioeinstellungen wiederhergestellt wurden, ließ sich nicht bestätigen.</string>
+    <string name="probe_not_updated_restore_unverified">Die Bitraten wurden nicht aktualisiert. Ob die ursprünglichen Audioeinstellungen wiederhergestellt wurden, ließ sich nicht bestätigen.</string>
+    <string name="probe_unfiltered">Ungefiltert</string>
+    <string name="probe_filtered">Gefiltert</string>
+    <string name="probe_needs_retest">Erneuter Test nötig</string>
+    <string name="probe_saved_title">Filter gespeichert</string>
+    <string name="probe_saved_body">Das gespeicherte Ergebnis deckt die aktuellen Zielwerte nicht ab.</string>
+    <string name="probe_retest_title">Erneuter Test erforderlich</string>
+    <string name="probe_retest_body">Eine Einstellung wurde nicht übernommen. Das bisherige Ergebnis bleibt gespeichert.</string>
+    <string name="probe_sound_hint">Während des Tests kann der Ton kurz aussetzen oder sich verändern.</string>
+    <string name="probe_retest">Erneut testen</string>
+    <string name="probe_clear">Filter löschen</string>
+    <string name="probe_clear_failed">Filter konnte nicht gelöscht werden. Versuche es erneut.</string>
+    <string name="probe_preparing">Test wird vorbereitet…</string>
+    <string name="probe_testing_target">Test läuft · %1$s</string>
+    <string name="probe_kept_result">Test nicht abgeschlossen. Das bisherige Ergebnis wurde beibehalten.</string>
+</resources>
