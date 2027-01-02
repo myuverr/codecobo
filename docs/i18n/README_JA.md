@@ -1,6 +1,6 @@
 # Codecobo
 
-[English](../../README.md) | [Español](README_ES.md) | **日本語** | [Português](README_PT.md) | [简体中文](README_ZH_HANS.md) | [繁體中文](README_ZH_HANT.md)
+[English](../../README.md) | [Deutsch](README_DE.md) | [Español](README_ES.md) | **日本語** | [Português](README_PT.md) | [简体中文](README_ZH_HANS.md) | [繁體中文](README_ZH_HANT.md)
 
 > Android の Bluetooth オーディオ設定を調整し、デバイスごとに保存して再接続時に自動復元。
 

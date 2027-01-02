@@ -1,6 +1,6 @@
 # Codecobo
 
-[English](../../README.md) | [Español](README_ES.md) | [日本語](README_JA.md) | [Português](README_PT.md) | [简体中文](README_ZH_HANS.md) | **繁體中文**
+[English](../../README.md) | [Deutsch](README_DE.md) | [Español](README_ES.md) | [日本語](README_JA.md) | [Português](README_PT.md) | [简体中文](README_ZH_HANS.md) | **繁體中文**
 
 > 在 Android 上調整藍牙音訊參數，儲存裝置設定並在重新連線時自動還原。
 

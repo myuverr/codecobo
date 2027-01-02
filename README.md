@@ -1,6 +1,6 @@
 # Codecobo
 
-**English** | [Español](docs/i18n/README_ES.md) | [日本語](docs/i18n/README_JA.md) | [Português](docs/i18n/README_PT.md) | [简体中文](docs/i18n/README_ZH_HANS.md) | [繁體中文](docs/i18n/README_ZH_HANT.md)
+**English** | [Deutsch](docs/i18n/README_DE.md) | [Español](docs/i18n/README_ES.md) | [日本語](docs/i18n/README_JA.md) | [Português](docs/i18n/README_PT.md) | [简体中文](docs/i18n/README_ZH_HANS.md) | [繁體中文](docs/i18n/README_ZH_HANT.md)
 
 > Adjust Bluetooth audio settings on Android, save per-device configurations, and restore them on reconnect.
 

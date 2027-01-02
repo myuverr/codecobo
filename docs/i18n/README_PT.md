@@ -1,6 +1,6 @@
 # Codecobo
 
-[English](../../README.md) | [Español](README_ES.md) | [日本語](README_JA.md) | **Português** | [简体中文](README_ZH_HANS.md) | [繁體中文](README_ZH_HANT.md)
+[English](../../README.md) | [Deutsch](README_DE.md) | [Español](README_ES.md) | [日本語](README_JA.md) | **Português** | [简体中文](README_ZH_HANS.md) | [繁體中文](README_ZH_HANT.md)
 
 > Ajuste o áudio Bluetooth no Android, salve configurações por dispositivo e restaure-as automaticamente ao reconectar.
 
