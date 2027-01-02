@@ -1,6 +1,6 @@
 # Codecobo
 
-[English](../../README.md) | [Español](README_ES.md) | [日本語](README_JA.md) | [Português](README_PT.md) | **简体中文** | [繁體中文](README_ZH_HANT.md)
+[English](../../README.md) | [Deutsch](README_DE.md) | [Español](README_ES.md) | [日本語](README_JA.md) | [Português](README_PT.md) | **简体中文** | [繁體中文](README_ZH_HANT.md)
 
 > 在 Android 上调整蓝牙音频参数，保存设备配置并在重连时自动恢复。
 
