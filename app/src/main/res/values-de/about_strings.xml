@@ -1,0 +1,18 @@
+<!-- SPDX-License-Identifier: MPL-2.0 -->
+<resources>
+    <string name="about_project">Projekt</string>
+    <string name="about_developer">Entwickler</string>
+    <string name="about_source">Quellcode</string>
+    <string name="about_issues">Problem melden</string>
+    <string name="about_releases">Versionshinweise</string>
+    <string name="about_legal">Lizenzen und Datenschutz</string>
+    <string name="about_project_license">Projektlizenz</string>
+    <string name="about_third_party">Lizenzen Dritter und Danksagungen</string>
+    <string name="about_notices">Hinweise zu Drittanbietern</string>
+    <string name="about_privacy">Datenschutzerklärung</string>
+    <string name="about_link_error_title">Link lässt sich nicht öffnen</string>
+    <string name="about_link_error_message">Öffne diese Adresse im Browser:\n%1$s</string>
+    <string name="about_privacy_body">Codecobo erhebt keine Daten und lädt keine Daten hoch. Die App hat keine Netzwerkberechtigung und enthält weder Werbung noch Komponenten zur Analyse oder zur Meldung von Abstürzen. Du brauchst kein Konto.\n\nAuf diesem Gerät gespeicherte Daten\n• Namen und Adressen verknüpfter Geräte\n• Gespeicherte Audiokonfigurationen und Einstellungen zur automatischen Wiederherstellung\n• App-Einstellungen wie Design, Sprache, Zugriffsart und Statusbenachrichtigung\n• Diagnosedaten in einem fortlaufenden Protokoll, in dem neue Einträge die ältesten ersetzen. Du kannst es unter „Diagnose“ löschen.\nDie App verwendet diese Daten ausschließlich, um Audioeinstellungen auszulesen und wiederherzustellen, die Statusbenachrichtigung anzuzeigen und Probleme zu untersuchen. Unter „Diagnose“ kannst du die Protokolle exportieren. Die exportierte Datei enthält weder Namen noch Adressen von Bluetooth-Geräten.\n\nBerechtigungen\n• Geräte in der Nähe: Audioeinstellungen verbundener Geräte auslesen\n• Benachrichtigungen: dauerhafte Statusbenachrichtigung anzeigen\n• Akkuoptimierung und Hintergrundaktivität: Einstellungen wiederherstellen, sobald sich ein Gerät erneut verbindet\nDie App fragt erst nach einer Berechtigung, wenn du die zugehörige Funktion nutzt. Du kannst Berechtigungen jederzeit in den Android-Einstellungen widerrufen.\n\nExterne Links\nLinks zum Projekt öffnen sich im Standardbrowser. Für die jeweiligen Websites gelten eigene Datenschutzbestimmungen.\n\nKontakt\nFragen zum Datenschutz: %1$s</string>
+    <string name="about_document_loading">Text wird geladen…</string>
+    <string name="about_document_error">Text konnte nicht geladen werden</string>
+</resources>
