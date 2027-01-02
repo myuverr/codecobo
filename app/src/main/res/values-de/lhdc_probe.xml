@@ -14,8 +14,8 @@
     <string name="configuration_not_achieved">Die Einstellungen wurden nicht übernommen. Möglicherweise unterstützt das Gerät diese Kombination nicht.</string>
     <string name="probe_updated">Bitratenfilter aktualisiert.</string>
     <string name="probe_not_updated">Der Test hat den Filter nicht aktualisiert. Versuche es erneut.</string>
-    <string name="probe_updated_restore_unverified">Die LHDC-Bitraten wurden aktualisiert. Ob die ursprünglichen Audioeinstellungen wiederhergestellt wurden, ließ sich nicht bestätigen.</string>
-    <string name="probe_not_updated_restore_unverified">Die Bitraten wurden nicht aktualisiert. Ob die ursprünglichen Audioeinstellungen wiederhergestellt wurden, ließ sich nicht bestätigen.</string>
+    <string name="probe_updated_restore_unverified">Der LHDC-Bitratenfilter wurde aktualisiert. Ob die ursprünglichen Audioeinstellungen wiederhergestellt wurden, ließ sich nicht bestätigen.</string>
+    <string name="probe_not_updated_restore_unverified">Der LHDC-Bitratenfilter wurde nicht aktualisiert. Ob die ursprünglichen Audioeinstellungen wiederhergestellt wurden, ließ sich nicht bestätigen.</string>
     <string name="probe_unfiltered">Ungefiltert</string>
     <string name="probe_filtered">Gefiltert</string>
     <string name="probe_needs_retest">Erneuter Test nötig</string>
