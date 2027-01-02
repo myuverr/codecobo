@@ -125,6 +125,13 @@ jobs:
           mv -- "$ARTIFACT.apk" "$apk"
           sha256sum -- "$apk" > "$apk.sha256"
           flags=()
+          version_code="$(jq -r '.version_code | numbers' release.json)"
+          changelog="fastlane/metadata/android/en-US/changelogs/$version_code.txt"
+          if [[ "$version_code" =~ ^[1-9][0-9]*$ ]] &&
+             notes="$(git -C "$GITHUB_WORKSPACE" show "$SOURCE_SHA:$changelog" 2>/dev/null)" &&
+             [[ "$notes" == *[![:space:]]* ]]; then
+            flags+=(--notes "$(printf '## Highlights\n\n%s' "$notes")")
+          fi
           if [[ "$version" == *-* ]]; then
             flags+=(--prerelease)
           fi
